@@ -15,6 +15,9 @@ public struct ComponentRegistry: Sendable {
 
     public init()
     public static let standard: ComponentRegistry
+    public static let screen: ComponentRegistry
+
+    public var appliesStyleModifiers: Bool
 
     public var types: [String] { get }
     public func renderer(for type: String) -> Renderer?
@@ -36,6 +39,8 @@ public struct ComponentRegistry: Sendable {
 | `Renderer` | `@MainActor @Sendable (ComponentContext) -> AnyView` | A registered renderer. |
 | `init()` | | An empty registry. |
 | `standard` | `ComponentRegistry` | Renderers for all 15 catalog components: `Form`, `Section`, `VStack`, `HStack`, `Text`, `LabeledContent`, `Divider`, `TextField`, `SecureField`, `Toggle`, `Picker`, `DatePicker`, `Stepper`, `Slider`, `Button`. The default value of [`EnvironmentValues.jsonRenderRegistry`](/json-render-swift/api/swift/json-render-view/#environmentvaluesjsonrenderregistry). |
+| `screen` | `ComponentRegistry` | Every `standard` renderer plus the [screen components](/json-render-swift/screens/components/) (`ScrollView`, `ZStack`, `Grid`, `GridRow`, `Spacer`, `Card`, `DisclosureGroup`, `Markdown`, `Label`, `Icon`, `Image`, `Badge`, `ProgressView`), with screen variants of `VStack`, `HStack`, `Text` and `Button`, and `appliesStyleModifiers` on. Use it for specs of the `swiftui-screen` catalog. |
+| `appliesStyleModifiers` | `Bool` | Whether the [style modifier props](/json-render-swift/screens/styling/#modifier-props) are applied around every element, host components included. `true` for `screen`; `false` for `standard` and `init()`. Copies keep the value. |
 | `types` | `[String]` | The registered type names, sorted. |
 | `renderer(for:)` | `(String) -> Renderer?` | The renderer for a type, or `nil`. |
 | `register(_:content:)` | `mutating` | Registers the renderer for a type, replacing any existing one. The view is wrapped in `AnyView`. |

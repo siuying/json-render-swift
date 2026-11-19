@@ -16,6 +16,11 @@ json-render-ios/
   packages/swift/                       # @json-render/swift (TypeScript)
     src/schema.ts                       # defineSchema(...) for the SwiftUI spec
     src/catalog.ts                      # component + action definitions (zod v4)
+    src/screen-catalog.ts               # swiftui-screen components (composes the forms + chart definitions)
+    src/screen-style.ts                 # style tokens + modifier props shared by every screen component
+    src/screen-schema.ts                # screen prompt template, rules and JSONL example
+    src/prompt-sections.ts              # prompt sections shared by the forms and screen templates
+    src/contract.ts, src/contract-swift.ts  # native renderer contract, written as Swift for the Swift tests
     src/index.ts                        # public exports (schema, catalog, prompt helpers, PDF catalog)
     src/pdf.ts                          # PDF schema + catalog (upstream @json-render/react-pdf definitions)
     src/validate.ts                     # catalog-generic spec validation / autofix
@@ -24,10 +29,13 @@ json-render-ios/
     scripts/build-bridge.mjs            # esbuild IIFE -> dist/json-render-bridge.js, copies into Swift Resources;
                                         #   also builds fixtures/bridge/test-catalog-bridge.js
     scripts/gen-parity-fixtures.ts      # runs @json-render/core over cases -> fixtures/parity/*.json
-    scripts/gen-system-prompt.ts        # docs/system-prompt*.sample.txt
+    scripts/gen-system-prompt.ts        # docs/system-prompt*.sample.txt (forms, screen, PDF)
+    scripts/gen-swift-contract.ts       # Tests/JSONRenderSwiftUITests/Generated/CatalogContract.generated.swift
+                                        #   (--check: fail when stale; run by pnpm test)
     test/                               # vitest
   fixtures/
     specs/*.json                        # hand-authored sample form specs (also bundled in the demo as offline examples)
+    screens/*.json, *.jsonl             # hand-authored swiftui-screen specs (validated by TS, rendered by Swift tests)
     parity/*.json                       # generated: expected results from @json-render/core
     pdf/*.json, pdf/reference/          # PDF fixture specs + upstream react-pdf reference renders
     bridge/test-catalog-bridge.js       # generated: bridge with an extra "test" catalog (Swift tests)
@@ -139,6 +147,41 @@ follow core's `ValidationConfig`. Built-in check types are exactly core's `built
 (required, email, minLength, maxLength, pattern, min, max, numeric, url, matches, ... — mirror core's list).
 `args` values may be expressions (e.g. `matches: { "other": { "$state": "/form/password" } }`).
 
+## Screen catalog (`swiftui-screen`, opt-in)
+
+General screens. Same spec grammar and actions as forms; the root may be any component. Components: every forms
+and chart component (with their forms props) plus `ScrollView`, `ZStack`, `Grid`/`GridRow` (native SwiftUI grid),
+`Spacer`, `Card` (`press`), `DisclosureGroup` (bindable `isExpanded`), `Markdown` (inline; links run the `openURL`
+action), `Label`, `Icon`, `Image` (SF Symbol or bundled asset name only; path/URL-shaped names refused), `Badge`,
+`ProgressView`. Screen-only props: `VStack`/`HStack` `spacing` takes tokens, `Text` gains `weight`/`alignment`/
+`lineLimit` and drops `color`, `Button` gains `fullWidth`.
+
+Styling is a fixed token set (spacing `none…xl`, corner radius `none…xl|full`, colours `primary, secondary, accent,
+success, warning, danger, background, surface, surfaceSecondary`) and eight modifier props every screen component
+accepts, applied by the renderer outside the component in this order: `padding`, `frame` (min/max points or
+`"fill"`, alignment), `background`, `cornerRadius` (clips), `foreground`, `opacity`, `accessibilityLabel`,
+`accessibilityHidden`. Values resolve through `JSONRenderTheme` (environment, host-themeable). The prompt describes
+the modifiers once; `docs/system-prompt-screen.sample.txt` is checked in and tested for freshness.
+
+Swift: `ComponentRegistry.screen` (= standard + screen renderers, `appliesStyleModifiers = true`; components that
+need the modifiers inside a tappable area, i.e. `Card`, apply them themselves). `ComponentRegistry.standard` is
+unchanged and ignores modifier props. `JSONRenderBridge.Catalog.screen`.
+
+## Renderer contract
+
+`pnpm gen:contract` writes, from the TS catalogs, per component: prop keys, enum string values, events,
+children, bindable props (+ screen modifiers and tokens) as Swift for the test target. Each built-in renderer is
+registered with a hand-declared `ComponentContract`; `ContractTests` assert declared == generated for both registries,
+and record the prop keys each screen renderer reads through `Props` (DEBUG-only task-local hook) to catch unread
+or undeclared props.
+
+## Render limits
+
+`JSONRenderView` renders within `RenderLimits` (environment; default `maxDepth` 32 levels, `maxElements` 10,000
+instances, counted depth-first from the root, hidden elements included, an element once per place it appears).
+`RenderPlan` (cached per spec + limits on the session) records, for the path to the last rendered instance, how many
+children of each ancestor render; `ElementChildren` renders that prefix plus one placeholder (DEBUG caption).
+
 ## Actions
 
 Bindings: `on: { <event>: { action, params?, confirm? } | [ ... ] }`; params are expression-resolved.
@@ -161,8 +204,9 @@ shows a confirmation dialog before dispatching. Unknown actions → logged, no c
 Object arguments may be plain JS values or JSON strings (`compilerPush`'s chunk is raw stream text). Return
 values are plain JSON-serialisable values. The Swift SDK calls everything through `invoke`, which takes a
 JSON array of arguments and returns a JSON string `{"result": …}` or `{"error": {"message", "stack"}}`.
-`catalog` selects `"swiftui"` (forms, the default), `"pdf"`, or a catalog the bundle added with `installBridge`;
-an unknown name throws `Unknown catalog: <name> (expected swiftui | pdf | …)`, listing the available names.
+`catalog` selects `"swiftui"` (forms, the default), `"pdf"`, `"swiftui-screen"` (screens), or a catalog the bundle
+added with `installBridge`; an unknown name throws `Unknown catalog: <name> (expected swiftui | pdf | swiftui-screen | …)`,
+listing the available names.
 
 ```
 version(): string
@@ -182,7 +226,7 @@ invoke(method: string, argsJSON?: string): string          // {"result"} or {"er
 The API object is built by `installBridge(options?: { catalogs?: Record<string, Catalog> })`, exported from
 `@json-render/swift/bridge` (`src/bridge.ts`) with the types `Catalog`, `CatalogName`, `CatalogOptions` and
 `InstallBridgeOptions`. It merges `catalogs` after the built-ins, installs `globalThis.JSONRenderBridge` and
-returns the API. A custom name equal to a built-in (`swiftui`, `pdf`) or a value that is not a catalog throws.
+returns the API. A custom name equal to a built-in (`swiftui`, `pdf`, `swiftui-screen`) or a value that is not a catalog throws.
 Importing the module installs nothing; the shipped bundle's entry `src/bridge-entry.ts` calls `installBridge()`.
 An app with its own catalogs bundles its own entry the same way and loads it with
 `JSONRenderBridge(script:sourceURL:)`; on the Swift side `JSONRenderBridge.Catalog` is an open

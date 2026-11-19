@@ -81,7 +81,8 @@ public struct Catalog: RawRepresentable, Hashable, Sendable, CaseIterable, Expre
 
     public static let swiftui: Catalog
     public static let pdf: Catalog
-    public static let allCases: [Catalog]   // [.swiftui, .pdf]
+    public static let screen: Catalog       // "swiftui-screen"
+    public static let allCases: [Catalog]   // [.swiftui, .pdf, .screen]
 }
 ```
 
@@ -91,6 +92,7 @@ The catalog a call targets, by its name in the bridge script. Every catalog-depe
 |---|---|---|
 | `swiftui` | `"swiftui"` | The SwiftUI forms catalog: 15 components and 7 actions, rendered by [`JSONRenderView`](/json-render-swift/api/swift/json-render-view/). The default. |
 | `pdf` | `"pdf"` | The PDF catalog: 14 document components and no actions, rendered by [`PDFRenderer`](/json-render-swift/api/swift/pdf-renderer/). See the [PDF catalog](/json-render-swift/pdf/catalog/). |
+| `screen` | `"swiftui-screen"` | The screen catalog: layout, display and action components, style tokens and modifiers, plus every forms and chart component, with the forms actions. Rendered by `JSONRenderView` with [`ComponentRegistry.screen`](/json-render-swift/api/swift/component-registry/#componentregistry). See [Screens](/json-render-swift/screens/). |
 | any other | the name | A catalog added by the script with `installBridge({ catalogs })`. Make one with `Catalog("database")` or the literal `"database"`. |
 
 `allCases` lists the built-in catalogs only; Swift doesn't know which catalogs a custom script adds. `init?(rawValue:)` never fails. It is failable so that code written when `Catalog` was an enum (`if let`, `Catalog(rawValue: "pdf")!`) still compiles.
@@ -109,7 +111,7 @@ The catalog a call targets, by its name in the bridge script. Every catalog-depe
 | `buildUserPrompt(_:currentSpec:state:maxPromptLength:)` | No: the user prompt doesn't depend on the catalog. |
 | `makeStreamCompiler(initial:)` | No: the compiler applies JSON patches to any spec. |
 
-The raw value is sent to JavaScript as the `catalog` option. A name the script doesn't have throws `.javaScript(message:stack:)` with `Unknown catalog: <name> (expected swiftui | pdf)`, where the list names every catalog the script has.
+The raw value is sent to JavaScript as the `catalog` option. A name the script doesn't have throws `.javaScript(message:stack:)` with `Unknown catalog: <name> (expected swiftui | pdf | swiftui-screen)`, where the list names every catalog the script has.
 
 ```swift
 let bridge = try JSONRenderBridge()

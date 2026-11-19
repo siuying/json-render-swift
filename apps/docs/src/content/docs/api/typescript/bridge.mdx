@@ -5,7 +5,7 @@ description: The globalThis.JSONRenderBridge API that the JavaScriptCore bundle 
 
 import { Aside } from "@astrojs/starlight/components";
 
-`packages/swift/src/bridge.ts` builds `globalThis.JSONRenderBridge`, an object of plain functions over the catalogs (SwiftUI forms, PDF documents, and any an app adds), core's prompt builders, the spec validator and core's stream compiler. The shipped `json-render-bridge.js` is bundled from `src/bridge-entry.ts`, which calls [`installBridge()`](#installbridge) with the built-in catalogs. The Swift [`JSONRenderBridge`](/json-render-swift/api/swift/json-render-bridge/) actor calls it through `invoke`; you can also call it directly from any JavaScript host.
+`packages/swift/src/bridge.ts` builds `globalThis.JSONRenderBridge`, an object of plain functions over the catalogs (SwiftUI forms, SwiftUI screens, PDF documents, and any an app adds), core's prompt builders, the spec validator and core's stream compiler. The shipped `json-render-bridge.js` is bundled from `src/bridge-entry.ts`, which calls [`installBridge()`](#installbridge) with the built-in catalogs. The Swift [`JSONRenderBridge`](/json-render-swift/api/swift/json-render-bridge/) actor calls it through `invoke`; you can also call it directly from any JavaScript host.
 
 ## Conventions
 
@@ -97,9 +97,9 @@ interface InstallBridgeOptions {
 function installBridge(options?: InstallBridgeOptions): JSONRenderBridgeAPI;
 ```
 
-`installBridge` builds a bridge over the built-in catalogs (`swiftui`, `pdf`) followed by `options.catalogs`, assigns it to `globalThis.JSONRenderBridge` (replacing any bridge already there) and returns it. Each call makes a new object with its own compiler handles. It throws, and installs nothing, when:
+`installBridge` builds a bridge over the built-in catalogs (`swiftui`, `pdf`, `swiftui-screen`) followed by `options.catalogs`, assigns it to `globalThis.JSONRenderBridge` (replacing any bridge already there) and returns it. Each call makes a new object with its own compiler handles. It throws, and installs nothing, when:
 
-- a custom name is built in: `Catalog name "pdf" is built in and cannot be replaced; choose another name (built-in catalogs: swiftui, pdf)`,
+- a custom name is built in: `Catalog name "pdf" is built in and cannot be replaced; choose another name (built-in catalogs: swiftui, pdf, swiftui-screen)`,
 - a value isn't a catalog (no `prompt`, `validate`, `jsonSchema`, `componentNames` or `actionNames`): `Catalog "<name>" is not a catalog; create it with defineCatalog from @json-render/core`.
 
 Importing `@json-render/swift/bridge` has no side effects. An app with its own catalogs writes an entry that calls `installBridge`, bundles it like [the shipped bundle](#bundle) and loads it in Swift with `JSONRenderBridge(script:sourceURL:)`:
@@ -137,7 +137,7 @@ bridge.invoke("catalogManifest", JSON.stringify([{ catalog: "pdf" }]));
 // '{"result":{"components":["Document","Page","View",...,"PageNumber"],"actions":[]}}'
 
 bridge.invoke("catalogManifest", JSON.stringify([{ catalog: "html" }]));
-// '{"error":{"message":"Unknown catalog: html (expected swiftui | pdf)","stack":"..."}}'
+// '{"error":{"message":"Unknown catalog: html (expected swiftui | pdf | swiftui-screen)","stack":"..."}}'
 
 bridge.invoke("compilerPush", JSON.stringify([handle, '{"op":"add","path":"/root","value":"x"}\n']));
 // '{"result":{"spec":{"root":"x","elements":{}},"newPatches":[{"op":"add","path":"/root","value":"x"}]}}'

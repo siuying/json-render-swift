@@ -292,6 +292,29 @@ export const pdfPromptExampleJsonl: string;
 
 The example in the PDF system prompt, as JSONL: a one-page statement with a `$template` summary, a `Column` that repeats a `Row` per transaction with `$item` fields, and a `PageNumber`. Patches come top-down, with each `/state` value right after the element that first reads it; the transactions array is added empty, then one item per patch.
 
+## Screen catalog
+
+### screenCatalog
+
+```ts
+import { screenCatalog } from "@json-render/swift";
+const prompt = screenCatalog.prompt();
+```
+
+The `swiftui-screen` catalog (`defineCatalog(screenSchema, { components: screenComponentDefinitions, actions: actionDefinitions, checkTypes })`). The bridge selects it with `{ "catalog": "swiftui-screen" }`. See [Screens](/json-render-swift/screens/).
+
+### screenSchema and swiftUIScreenRules
+
+The SwiftUI spec grammar (the same element fields and state as `schema`) with the screen prompt template, and the screen rules that template numbers before any `customRules`. `screenPromptExampleJsonl` is the example screen the prompt shows.
+
+### screenComponentDefinitions and screenBindableProps
+
+The screen components: layout (`ScrollView`, `VStack`, `HStack`, `ZStack`, `Grid`, `GridRow`, `Spacer`, `Card`, `DisclosureGroup`, `Divider`), display (`Text`, `Markdown`, `Label`, `Icon`, `Image`, `Badge`, `ProgressView`, `LabeledContent`), `Button`, the forms components and the charts, each with the style modifier props. `screenBindableProps` lists the props each component binds two-way (`bindableProps` is the forms equivalent).
+
+### Style tokens and modifiers
+
+`spacingTokens`, `cornerRadiusTokens`, `colorTokens` and `alignmentTokens` are the token names; `styleModifierProps` the Zod schemas of the modifier props, `styleModifierNames` their names in application order and `styleModifierDescriptions` how the prompt describes them. `withStyleModifiers(definitions)` adds the modifier props to every definition and throws when a component already has a prop with a modifier's name. See [Styling screens](/json-render-swift/screens/styling/).
+
 ## validateSpecForCatalog
 
 ```ts
@@ -450,10 +473,11 @@ Run these in `packages/swift` with `pnpm <script>`, or from the repository root 
 | `build` | Builds `dist/` (ESM, CommonJS and declarations for `index`, `schema`, `catalog`, `pdf` and `bridge`), then the bridge bundle. |
 | `build:bridge` | Bundles `src/bridge-entry.ts` into `dist/json-render-bridge.js` and copies it to `swift/JSONRender/Sources/JSONRenderSwiftUI/Resources/`, and rebuilds the Swift test fixture `fixtures/bridge/test-catalog-bridge.js`. Pass `--no-minify` for readable output. See [the bundle](/json-render-swift/api/typescript/bridge/#bundle). |
 | `gen:fixtures` | Internal dev tooling: regenerates the JSON test fixtures that the Swift runtime tests read. |
-| `gen:prompt` | Writes `catalog.prompt()` to `docs/system-prompt.sample.txt` and `pdfCatalog.prompt()` to `docs/system-prompt-pdf.sample.txt`, and prints each prompt's length. A test fails when either sample is stale. |
+| `gen:prompt` | Writes `catalog.prompt()` to `docs/system-prompt.sample.txt`, `screenCatalog.prompt()` to `docs/system-prompt-screen.sample.txt` and `pdfCatalog.prompt()` to `docs/system-prompt-pdf.sample.txt`, and prints each prompt's length. A test fails when a sample is stale. |
+| `gen:contract` | Writes the native renderer contract of the forms and screen catalogs as Swift to `swift/JSONRender/Tests/JSONRenderSwiftUITests/Generated/CatalogContract.generated.swift`. `check:contract` fails when that file is stale. |
 | `gen:pdf-stream` | Writes `fixtures/pdf/statement.jsonl`: `statement.json` as the patch stream a model would emit (root, elements top-down, each top-level state key after the first element that reads it, arrays one item per patch). |
 | `check-types` | Type-checks `src`, `scripts` and `test`. |
-| `test` | Runs the catalog, prompt, stream, runtime fixture, PDF and bridge tests. The PDF tests validate every PDF fixture, check that `statement.jsonl` compiles to `statement.json`, and compare the PDF prompt with its sample. The bridge test needs a built `dist/json-render-bridge.js`. |
+| `test` | Runs `check:bridge` and `check:contract`, then the catalog, screen, prompt, stream, runtime fixture, PDF and bridge tests. The PDF tests validate every PDF fixture, check that `statement.jsonl` compiles to `statement.json`, and compare the PDF prompt with its sample. The bridge test needs a built `dist/json-render-bridge.js`. |
 
 After changing the catalog or the prompt, run `pnpm build` (or `pnpm build:bridge`), `pnpm gen:prompt` and `pnpm test`, then commit the regenerated bundle and samples. [Extending the catalog](/json-render-swift/guides/extending-the-catalog/) walks through it.
 

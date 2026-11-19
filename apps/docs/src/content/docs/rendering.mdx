@@ -42,8 +42,9 @@ Each element key goes through the same steps:
 4. **Props.** Every prop is resolved against state (`$state`, `$bindState`, `$template`, `$cond`). Props that resolve to absent are dropped. `$bindState` props are also recorded as bindings (prop name to state pointer).
 5. **Context.** A `ComponentContext` is built with the key, the raw `Element`, the resolved `Props`, the session and the bindings.
 6. **Registry.** The renderer registered for `element.type` is called with the context. An unknown type renders a small "Unknown component" label in DEBUG builds and nothing in release builds.
+7. **Style modifiers.** When the registry's `appliesStyleModifiers` is on (`ComponentRegistry.screen`), the element's `padding`, `frame`, `background`, `cornerRadius`, `foreground`, `opacity` and accessibility props are applied around the rendered view. See [Styling screens](/json-render-swift/screens/styling/).
 
-Children render in the order of the element's `children` array. A key listed twice in the same `children` array renders once.
+Children render in the order of the element's `children` array. A key listed twice in the same `children` array renders once. Children past the [render limits](#render-limits) are replaced by one placeholder.
 
 <Aside>
 None of these steps throws. Malformed props, wrong types and dangling keys degrade to absent values or empty views, so you can assign any spec the stream produces. Use [`validateSpec`](/json-render-swift/generation/#validate-and-auto-fix-the-result) to find problems.
@@ -59,7 +60,7 @@ None of these steps throws. Malformed props, wrong types and dangling keys degra
 | `Section` | `Section` | `header` and `footer` become text in the section header and footer. |
 | `VStack` | `VStack` | `alignment` `leading`, `center` (default) or `trailing`; `spacing` in points. |
 | `HStack` | `HStack` | `alignment` `top`, `center` (default) or `bottom`; `spacing` in points. |
-| `Text` | `Text` | `style` maps to the matching `Font` text style; `color` to `.primary`, `.secondary`, `.tint` (`accent`) or a system color. |
+| `Text` | `Text` | `style` maps to the matching `Font` text style; `color` to `.primary`, `.secondary`, `.tint` (`accent`) or a system color. Without `color` the text uses the surrounding foreground style (primary by default). |
 | `LabeledContent` | `LabeledContent` | `label` and `value` as strings. |
 | `Divider` | `Divider` | No props. |
 | `TextField` | `TextField` | `label` shows as a caption above the field (form rows hide `TextField` labels); `placeholder` is the prompt. `multiline` uses a vertical axis with 3+ lines, or `1...lineLimit`. Focus loss counts as blur. Return emits `submit`. |
@@ -72,6 +73,8 @@ None of these steps throws. Malformed props, wrong types and dangling keys degra
 | `Button` | `Button` | Emits `press`. `role`, `style` and `systemImage` map to SwiftUI. Shows a spinner and disables itself while one of its `press` actions is in `session.runningActions`. |
 
 [Catalog](/json-render-swift/catalog/) lists every prop each component accepts.
+
+`ComponentRegistry.screen` starts from these renderers, adds the [screen components](/json-render-swift/screens/components/) (`ScrollView`, `Grid`, `Card`, `Markdown`, `Image`, …), accepts spacing tokens in `VStack` and `HStack`, adds `weight`, `alignment` and `lineLimit` to `Text` and `fullWidth` to `Button`, and applies the style modifiers. Render screen specs with it: `.jsonRenderRegistry(.screen)`.
 
 ### Errors under fields
 
@@ -112,6 +115,24 @@ JSONRenderView(session: session)
 Both are environment modifiers, so they also work on an ancestor (for example a `NavigationStack` that contains several forms). Order matters: `.jsonRenderRegistry` replaces whatever it receives, so put `.jsonRenderComponent` calls between `JSONRenderView` and `.jsonRenderRegistry`. A `.jsonRenderComponent` applied outside `.jsonRenderRegistry` is discarded.
 
 To decorate a standard renderer instead of replacing it, call it from your override. The demo app does this for buttons: see [Custom Components](/json-render-swift/guides/custom-components/#example-a-prominent-submit-button).
+
+## Render limits
+
+A generated spec can nest very deeply, or reuse keys so that a few elements expand into an enormous tree (an element listing two children that each list the same two children, forty levels down, is a trillion views). `JSONRenderView` bounds both with `RenderLimits`:
+
+| Limit | Default | Counts |
+|---|---|---|
+| `maxDepth` | 32 | Levels that render, the root included. Children of an element at the last level don't render. |
+| `maxElements` | 10,000 | Rendered element instances: an element counts once for every place it appears. |
+
+Elements are counted in render order (depth first, children in order) from the root, hidden elements included, so the same spec always cuts at the same place. Where rendering stops, the remaining children of each affected parent are replaced by a single placeholder: a caption in DEBUG builds, nothing in release builds. A warning is logged under the `JSONRenderSwiftUI` subsystem. Missing keys and reference cycles render nothing and don't count.
+
+```swift
+JSONRenderView(session: session)
+    .jsonRenderLimits(RenderLimits(maxDepth: 16, maxElements: 2_000))
+```
+
+`RenderLimits` raises limits below 1 to 1, so the root always renders. The count is computed once per spec and limits, so streaming a spec recounts once per patch.
 
 ## Observation and performance
 

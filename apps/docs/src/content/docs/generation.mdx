@@ -8,7 +8,7 @@ import RepoFile from "../../components/RepoFile.astro";
 
 This page covers the text you send to a model and what you do with its reply: the system prompt, the two output modes, the user prompt for new forms and edits, and validating and repairing the result. The prompt builders run `@json-render/core` code inside `JSONRenderBridge`, so the prompts are the same ones a TypeScript app would send.
 
-The bridge holds two catalogs: the SwiftUI forms catalog (the default) and the PDF catalog. The examples here are forms; pass `catalog: .pdf` to generate documents ([Choosing a catalog](#choosing-a-catalog)).
+The bridge holds three catalogs: the SwiftUI forms catalog (the default), the SwiftUI screen catalog and the PDF catalog. The examples here are forms; pass `catalog: .screen` to generate screens or `catalog: .pdf` to generate documents ([Choosing a catalog](#choosing-a-catalog)).
 
 ## The flow
 
@@ -34,6 +34,7 @@ let report = try await bridge.validateSpec(spec)
 | Case | Catalog | Rendered by |
 |---|---|---|
 | `.swiftui` (default) | The SwiftUI forms catalog: 19 components, 7 actions. | `JSONRenderView` ([Catalog](/json-render-swift/catalog/)) |
+| `.screen` | The SwiftUI screen catalog: layout, display and action components with style tokens, plus every forms and chart component; 7 actions. | `JSONRenderView` with `ComponentRegistry.screen` ([Screens](/json-render-swift/screens/)) |
 | `.pdf` | The PDF document catalog: document components, no actions. | `JSONRenderPDFView` and `PDFRenderer` ([PDF catalog](/json-render-swift/pdf/catalog/)) |
 
 ```swift
@@ -43,7 +44,7 @@ let fixed = try await bridge.autoFixSpec(spec, catalog: .pdf)
 let manifest = try await bridge.catalogManifest(catalog: .pdf)   // components, actions: []
 ```
 
-Use the same catalog for the prompt and for validation: a PDF spec validated against the forms catalog gets a `schema` error for every element whose type the forms catalog lacks (`Document`, `Page`, `Row`, …). `buildUserPrompt` and `makeStreamCompiler` have no `catalog:` parameter; they work the same for both. The JavaScript bridge takes the same option as `{ "catalog": "pdf" }` and throws `Unknown catalog` for any other name.
+Use the same catalog for the prompt and for validation: a PDF spec validated against the forms catalog gets a `schema` error for every element whose type the forms catalog lacks (`Document`, `Page`, `Row`, …). `buildUserPrompt` and `makeStreamCompiler` have no `catalog:` parameter; they work the same for both. The JavaScript bridge takes the same option as `{ "catalog": "pdf" }` (or `"swiftui-screen"`) and throws `Unknown catalog` for any other name.
 
 ## The system prompt
 

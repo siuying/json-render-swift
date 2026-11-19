@@ -9,6 +9,7 @@ spec. Swift renders it natively, as a SwiftUI form or a PDF. The model can only 
 catalog, and every spec is validated before it renders.
 
 - **SwiftUI forms**: real controls with two-way binding, validation, conditional fields and actions.
+- **SwiftUI screens**: dashboards, detail pages and onboarding from stacks, grids, cards, Markdown and symbols, styled with themeable tokens.
 - **PDF documents**: paginated layout, tables, images and page numbers.
 - **Charts**: bar, line, area and pie charts from inline or state data, in forms and PDFs.
 - **Fillable PDFs**: form fields people can fill in, and you can read back as JSON.
@@ -21,7 +22,7 @@ catalog, and every spec is validated before it renders.
 | Path | Contents |
 | --- | --- |
 | `swift/JSONRender/` | Swift package with the `JSONRenderSwiftUI` and `JSONRenderPDF` libraries (iOS 26 / macOS 26). |
-| `packages/swift/` | `@json-render/swift`: forms and PDF catalogs, validator, and the JavaScriptCore bridge bundle. |
+| `packages/swift/` | `@json-render/swift`: forms, screen and PDF catalogs, validator, and the JavaScriptCore bridge bundle. |
 | `ios/` | FormDemo, an iOS app that generates forms and documents with OpenAI or Claude (XcodeGen). |
 | `apps/docs/` | Documentation site (Astro + Starlight). |
 | `fixtures/` | Sample specs, recorded streams and parity fixtures shared by the tests and the demo. |
@@ -34,9 +35,11 @@ Requirements: Node 24+, pnpm 11, Xcode 27, XcodeGen for the demo app.
 ```sh
 pnpm install
 pnpm build              # TypeScript package, bridge bundle and docs site
-pnpm test               # bridge freshness check (pnpm check:bridge), then vitest
+pnpm test               # bridge and contract freshness checks, then vitest
 pnpm build:bridge       # rebuild json-render-bridge.js into the Swift package
 pnpm check:bridge       # fail if the checked-in bridge bundle or test fixture is stale
+pnpm gen:contract       # regenerate the Swift renderer contract from the TS catalogs
+pnpm check:contract     # fail if the generated Swift contract is stale
 
 # Swift package tests
 cd swift/JSONRender && xcrun swift test

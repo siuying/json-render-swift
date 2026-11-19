@@ -9,6 +9,16 @@ import {
   componentDefinitions,
 } from "../../../../packages/swift/src/catalog";
 import { pdfComponentDefinitions } from "../../../../packages/swift/src/pdf";
+import { screenComponentDefinitions } from "../../../../packages/swift/src/screen-catalog";
+import {
+  alignmentTokens,
+  colorTokens,
+  cornerRadiusTokens,
+  spacingTokens,
+  styleModifierDescriptions,
+  styleModifierNames,
+  styleModifierProps,
+} from "../../../../packages/swift/src/screen-style";
 import { pdfFormComponentDefinitions } from "../../../../packages/swift/src/pdf-forms";
 
 type ZodLike = { _zod: { def: Record<string, unknown> & { type: string } } };
@@ -100,7 +110,10 @@ export interface ComponentInfo {
   example?: unknown;
 }
 
-function componentInfos(definitions: Record<string, unknown>): ComponentInfo[] {
+function componentInfos(
+  definitions: Record<string, unknown>,
+  omit: ReadonlySet<string> = new Set(),
+): ComponentInfo[] {
   return Object.entries(definitions).map(([name, def]) => {
     const d = def as {
       props: unknown;
@@ -112,7 +125,7 @@ function componentInfos(definitions: Record<string, unknown>): ComponentInfo[] {
     return {
       name,
       description: d.description,
-      props: rows(d.props),
+      props: rows(d.props).filter((p) => !omit.has(p.name)),
       events: d.events ?? [],
       acceptsChildren: (d.slots?.length ?? 0) > 0,
       example: d.example,
@@ -122,6 +135,34 @@ function componentInfos(definitions: Record<string, unknown>): ComponentInfo[] {
 
 /** The SwiftUI forms catalog (packages/swift/src/catalog.ts). */
 export const components = componentInfos(componentDefinitions);
+
+/**
+ * The screen catalog's own components (packages/swift/src/screen-catalog.ts), without the style
+ * modifier props every component shares and without the forms and chart components it reuses.
+ */
+export const screenComponents = componentInfos(
+  screenComponentDefinitions as Record<string, unknown>,
+  new Set(styleModifierNames),
+).filter(
+  (c) =>
+    !["Form", "Section", "TextField", "SecureField", "Toggle", "Picker", "DatePicker", "Stepper", "Slider", "BarChart", "LineChart", "AreaChart", "PieChart"].includes(c.name),
+);
+
+/** Every component name in the screen catalog, in catalog order. */
+export const screenComponentNames = Object.keys(screenComponentDefinitions);
+
+/** The screen style modifiers with their types and descriptions. */
+export const styleModifiers = rows({ shape: styleModifierProps }).map((row) => ({
+  ...row,
+  description: styleModifierDescriptions[row.name as keyof typeof styleModifierDescriptions],
+}));
+
+export const styleTokens = {
+  spacing: [...spacingTokens],
+  cornerRadius: [...cornerRadiusTokens],
+  color: [...colorTokens],
+  alignment: [...alignmentTokens],
+};
 
 /** The 14 PDF document components (packages/swift/src/pdf.ts). */
 export const pdfComponents = componentInfos(pdfComponentDefinitions as Record<string, unknown>);

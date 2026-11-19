@@ -1,0 +1,113 @@
+---
+title: Generating Screens
+description: Generate SwiftUI screens with the swiftui-screen catalog - the screen system prompt, streaming, follow-up edits, validation, custom rules and render limits.
+---
+
+import { Aside, Steps } from "@astrojs/starlight/components";
+import RepoFile from "../../../components/RepoFile.astro";
+
+This guide generates a screen from a request such as "a dashboard for today's orders", streams it into a `JSONRenderView`, and refines it with follow-up requests. It uses the same bridge, stream compiler and session as forms; only the catalog and the registry differ.
+
+<Steps>
+
+1. ### Get the screen prompt
+
+   ```swift
+   let bridge = try JSONRenderBridge()
+   let instructions = try await bridge.systemPrompt(
+       customRules: ["Use the brand name Northwind in titles."],
+       catalog: .screen
+   )
+   ```
+
+   The prompt teaches the JSONL patch format, lists every screen component with its props (the style modifiers are described once, in a STYLE section, instead of on every component), the tokens, dynamic values, validation, visibility and actions, and the screen rules. Custom rules are numbered after the built-in ones. The checked-in sample is <RepoFile path="docs/system-prompt-screen.sample.txt" />.
+
+   The rules steer the model to:
+
+   - use a `ScrollView` with one padded `VStack` as the root of most screens, and a `Form` as the root of data-entry screens (never nested in a scroll view or stack);
+   - lay out with stacks, `Grid`/`GridRow`, `Spacer` and `Card`s, and keep nesting shallow;
+   - style only with tokens and modifier props, with semantic colours;
+   - pick the most specific display component, and prefer SF Symbols over bundled images unless the user names an asset;
+   - seed every state path it reads or binds, with data under descriptive roots (`/order`, `/user`), entered values under `/form` and UI state under `/ui`;
+   - label meaningful images for VoiceOver and hide decorative ones.
+
+   The prompt emits `/root`, then `/state` with the screen's data, then elements parent first, so a streamed screen fills in from the top.
+
+2. ### Stream the reply
+
+   ```swift
+   let input = try await bridge.buildUserPrompt("A dashboard for today's orders and revenue")
+   let compiler = try await bridge.makeStreamCompiler()
+   for try await chunk in model.stream(system: instructions, user: input) {
+       session.spec = try await compiler.push(chunk).spec
+   }
+   session.spec = try await compiler.finish()
+   ```
+
+   Every intermediate spec renders: children that haven't arrived yet are skipped, and state streamed in later is merged without overwriting what the user has typed ([Streaming](/json-render-swift/streaming/)).
+
+3. ### Render it
+
+   ```swift
+   NavigationStack {
+       JSONRenderView(session: session)
+           .jsonRenderRegistry(.screen)
+           .jsonRenderTheme(theme)
+           .onJSONRenderAction("openURL") { params, _ in
+               // Decide which links (Markdown links included) may open.
+           }
+   }
+   ```
+
+4. ### Validate and repair
+
+   ```swift
+   var spec = session.spec!
+   var report = try await bridge.validateSpec(spec, hostActions: ["signOut"], catalog: .screen)
+   if !report.valid {
+       spec = try await bridge.autoFixSpec(spec, catalog: .screen)
+       report = try await bridge.validateSpec(spec, hostActions: ["signOut"], catalog: .screen)
+   }
+   ```
+
+   Validation reports unknown components, props and tokens, hex colours in `background` or `foreground`, unknown `frame` or `padding` members, out-of-range `opacity`, events a component doesn't emit and actions the catalog doesn't have. Send the issues back to the model to repair what auto-fix can't.
+
+5. ### Refine with follow-ups
+
+   ```swift
+   let edit = try await bridge.buildUserPrompt(
+       "Add a card with this week's refunds",
+       currentSpec: session.spec,
+       state: session.store.peek(at: "")
+   )
+   ```
+
+   The model answers with patches against the current spec: new elements appended to their parent's `children`, `replace` for changed props and `remove` for deleted elements. Apply them with a compiler seeded with the current spec (`bridge.makeStreamCompiler(initial: session.spec)`).
+
+</Steps>
+
+## Forms or screens
+
+Use the forms catalog (`.swiftui`) when the whole result is a form: its prompt insists on a `Form` root with `Section`s, which keeps generated forms consistent. Use the screen catalog when the result is anything else, or a mix, such as a profile with an edit button, a dashboard with a filter `Picker`, or a settings screen with a summary header. The screen catalog contains every forms component, so a data-entry screen can still be a `Form`.
+
+## Render limits
+
+`JSONRenderView` stops descending past 32 levels or 10,000 rendered element instances. An instance counts every place an element appears, so a spec whose elements share children can't expand into millions of views. Lower the limits for untrusted input, or raise them for large trusted specs:
+
+```swift
+JSONRenderView(session: session)
+    .jsonRenderRegistry(.screen)
+    .jsonRenderLimits(RenderLimits(maxDepth: 16, maxElements: 2_000))
+```
+
+See [Rendering](/json-render-swift/rendering/#render-limits).
+
+<Aside type="note">
+`Image` loads only SF Symbols and images bundled with the app. The prompt tells the model so, and a name shaped like a path or URL renders a placeholder.
+</Aside>
+
+## Next
+
+- [Screens](/json-render-swift/screens/): the catalog at a glance.
+- [Styling](/json-render-swift/screens/styling/): tokens, modifiers and themes.
+- [Prompts and Generation](/json-render-swift/generation/): the prompt machinery shared by every catalog.

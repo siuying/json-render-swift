@@ -1,0 +1,73 @@
+---
+/**
+ * The swiftui-screen style modifiers or style tokens, generated from
+ * packages/swift/src/screen-style.ts.
+ */
+import { styleModifiers, styleTokens } from "../lib/catalog";
+
+interface Props {
+  /** "modifiers" (default): every modifier prop; "tokens": every token set. */
+  kind?: "modifiers" | "tokens";
+}
+
+const { kind = "modifiers" } = Astro.props;
+const tokenSets = [
+  { name: "Spacing", usedBy: "padding, stack spacing, Spacer minLength", values: styleTokens.spacing },
+  { name: "Corner radius", usedBy: "cornerRadius", values: styleTokens.cornerRadius },
+  { name: "Colour", usedBy: "background, foreground, Badge tone", values: styleTokens.color },
+  { name: "Alignment", usedBy: "frame alignment, ZStack, Grid", values: styleTokens.alignment },
+];
+---
+
+{
+  kind === "modifiers" ? (
+    <table>
+      <thead>
+        <tr>
+          <th>Prop</th>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+        {styleModifiers.map((m) => (
+          <tr>
+            <td>
+              <code>{m.name}</code>
+            </td>
+            <td>
+              <code>{m.type}</code>
+            </td>
+            <td>{m.description}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  ) : (
+    <table>
+      <thead>
+        <tr>
+          <th>Tokens</th>
+          <th>Values</th>
+          <th>Used by</th>
+        </tr>
+      </thead>
+      <tbody>
+        {tokenSets.map((set) => (
+          <tr>
+            <td>{set.name}</td>
+            <td>
+              {set.values.map((v, i) => (
+                <>
+                  {i > 0 && " "}
+                  <code>{v}</code>
+                </>
+              ))}
+            </td>
+            <td>{set.usedBy}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}

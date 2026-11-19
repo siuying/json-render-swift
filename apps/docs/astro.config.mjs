@@ -24,7 +24,7 @@ export default defineConfig({
     starlight({
       title: "json-render for Swift",
       description:
-        "Render LLM-generated json-render specs natively in Swift: SwiftUI forms with two-way binding, validation and actions, and paginated PDF documents.",
+        "Render LLM-generated json-render specs natively in Swift: SwiftUI forms and screens with two-way binding, validation and actions, and paginated PDF documents.",
       logo: {
         light: "./src/assets/logo-light.svg",
         dark: "./src/assets/logo-dark.svg",
@@ -91,6 +91,14 @@ export default defineConfig({
           items: ["rendering", "streaming", "generation"],
         },
         {
+          label: "Screens",
+          items: [
+            { label: "Overview", slug: "screens" },
+            "screens/components",
+            "screens/styling",
+          ],
+        },
+        {
           label: "PDF",
           items: [
             { label: "Overview", slug: "pdf" },
@@ -128,6 +136,7 @@ export default defineConfig({
           items: [
             "guides/custom-components",
             "guides/custom-actions-and-validators",
+            "guides/generating-screens",
             "guides/openai",
             "guides/extending-the-catalog",
             "guides/testing",

@@ -1,0 +1,157 @@
+---
+title: Screen Components
+description: Props, events and rendering of the swiftui-screen components - ScrollView, stacks, Grid, Card, DisclosureGroup, Text, Markdown, Label, Icon, Image, Badge, ProgressView and Button.
+---
+
+import ComponentTable from "../../../components/ComponentTable.astro";
+
+Each component below is rendered by `ComponentRegistry.screen`. Every component also accepts the [style modifiers](/json-render-swift/screens/styling/) (`padding`, `frame`, `background`, …), which are left out of the tables. Spacing props take a spacing token (`"none"`, `"xs"`, `"sm"`, `"md"`, `"lg"`, `"xl"`) or a number of points.
+
+## Layout
+
+### ScrollView
+
+<ComponentTable catalog="swiftui-screen" name="ScrollView" />
+
+A SwiftUI `ScrollView`. Its children are stacked along `axis` in a `VStack` (vertical, the default) or a top-aligned `HStack` (horizontal) with `spacing`. Use it as the root of a screen that can be taller than the display, usually with a single `VStack` child; a horizontal one holds a row of `Card`s.
+
+### VStack and HStack
+
+<ComponentTable catalog="swiftui-screen" name="VStack" />
+
+<ComponentTable catalog="swiftui-screen" name="HStack" />
+
+SwiftUI stacks. `alignment` places children narrower (or shorter) than the stack. Add `"frame": { "maxWidth": "fill", "alignment": "leading" }` to make a vertical stack span the screen.
+
+### ZStack
+
+<ComponentTable catalog="swiftui-screen" name="ZStack" />
+
+Overlays its children, the first at the back, aligned by `alignment` (`"center"` by default). A `Badge` or `Icon` over an `Image` with `"topTrailing"` or `"bottomTrailing"` is the common case.
+
+### Grid and GridRow
+
+<ComponentTable catalog="swiftui-screen" name="Grid" />
+
+<ComponentTable catalog="swiftui-screen" name="GridRow" />
+
+A SwiftUI `Grid`. Each `GridRow` child is one row, and the cells of all rows line up in columns, sized by the widest cell in each column. A child that isn't a `GridRow` spans every column. Use it for a 2×2 block of stat `Card`s or a label/value table:
+
+```json
+{ "type": "Grid", "props": { "horizontalSpacing": "md", "verticalSpacing": "md" }, "children": ["row-1", "row-2"] }
+{ "type": "GridRow", "props": {}, "children": ["visits", "orders"] }
+```
+
+### Spacer
+
+<ComponentTable catalog="swiftui-screen" name="Spacer" />
+
+Flexible space in a `VStack` or `HStack` that pushes its siblings apart, e.g. a title on the leading edge and a `Badge` on the trailing edge.
+
+### Card
+
+<ComponentTable catalog="swiftui-screen" name="Card" />
+
+Groups related content. It stacks its children vertically (`alignment` `"leading"` and `spacing` `"sm"` by default), fills the available width, and draws a `"surface"` background with `"md"` padding and an `"lg"` corner radius. The `padding`, `background` and `cornerRadius` modifiers replace those defaults.
+
+With an `on.press` binding the whole card, padding included, is a single button (plain style). Don't put `Button`s or inputs inside a tappable card.
+
+```json
+{
+  "type": "Card",
+  "props": { "spacing": "xs" },
+  "on": { "press": { "action": "showAlert", "params": { "title": "Refunds" } } },
+  "children": ["refunds-label", "refunds-value"]
+}
+```
+
+### DisclosureGroup
+
+<ComponentTable catalog="swiftui-screen" name="DisclosureGroup" />
+
+A SwiftUI `DisclosureGroup`: `label` toggles its children. It starts collapsed. Bind `isExpanded` to state (`{ "$bindState": "/ui/detailsExpanded" }`) to start it expanded or to show other elements depending on it; unbound, it keeps its state locally.
+
+### Divider
+
+A thin line: horizontal in a `VStack`, vertical in an `HStack`. No props of its own.
+
+## Display
+
+### Text
+
+<ComponentTable catalog="swiftui-screen" name="Text" />
+
+A SwiftUI `Text` with the text style `style`, the weight `weight`, `alignment` for wrapped lines and `lineLimit`. Colour it with the `foreground` modifier; without one it uses the surrounding foreground style. Unlike the forms catalog's `Text`, the screen `Text` has no `color` prop.
+
+### Markdown
+
+<ComponentTable catalog="swiftui-screen" name="Markdown" />
+
+Inline Markdown parsed into an `AttributedString`: `**bold**`, `_italic_`, `` `code` ``, `~~strikethrough~~` and `[links](https://…)`. Line breaks are kept; block syntax such as headings and lists shows as plain text. Text that doesn't parse is shown as written.
+
+Tapping a link runs the `openURL` action with the link's URL, the same path as a `Button` bound to `openURL`. A host `openURL` handler (`.onJSONRenderAction("openURL")`) or `FormSession.urlOpener` therefore decides what opens; without either, the URL goes to the SwiftUI environment's `openURL`.
+
+### Label
+
+<ComponentTable catalog="swiftui-screen" name="Label" />
+
+A SwiftUI `Label`: the SF Symbol `systemImage` followed by `title`, in the text style `style`.
+
+### Icon
+
+<ComponentTable catalog="swiftui-screen" name="Icon" />
+
+A standalone SF Symbol, sized like text of the given `style`. Colour it with `foreground`. An unknown symbol name draws `questionmark.square.dashed`.
+
+### Image
+
+<ComponentTable catalog="swiftui-screen" name="Image" />
+
+A resizable image that scales to the frame it gets: `contentMode` `"fit"` (default) shows all of it, `"fill"` covers the frame. Size it with the `frame` modifier and round it with `cornerRadius`:
+
+```json
+{
+  "type": "Image",
+  "props": {
+    "name": "OnboardingHero",
+    "systemName": "sparkles",
+    "contentMode": "fill",
+    "frame": { "maxWidth": "fill", "maxHeight": 180 },
+    "cornerRadius": "lg",
+    "accessibilityLabel": "A notebook on a desk"
+  }
+}
+```
+
+`name` is an image in the app's asset catalog or bundle, looked up in `EnvironmentValues.jsonRenderImageBundle` (the main bundle unless set with `.jsonRenderImageBundle(_:)`). Names that start with `/` or `~`, contain `..`, `\` or `:`, or are longer than 200 characters are refused, so a spec can't name a file path or URL. When the asset is missing or refused, `systemName` is used, and when that is missing or unknown too, the `photo` symbol.
+
+### Badge
+
+<ComponentTable catalog="swiftui-screen" name="Badge" />
+
+A one-line capsule tag in the caption font, semibold: text in the `tone` colour (`"accent"` by default) on the same colour at 15% opacity.
+
+### ProgressView
+
+<ComponentTable catalog="swiftui-screen" name="ProgressView" />
+
+A SwiftUI `ProgressView`. With a numeric `value` it shows `value` out of `total` (default 1), clamped to that range; without one it is an indeterminate spinner. `style` picks `"linear"` or `"circular"`; by default SwiftUI picks (a bar with a value, a spinner without).
+
+### LabeledContent
+
+<ComponentTable catalog="swiftui-screen" name="LabeledContent" />
+
+A label with its value on the trailing side, e.g. "Total" and "$42.00".
+
+## Actions
+
+### Button
+
+<ComponentTable catalog="swiftui-screen" name="Button" />
+
+The forms `Button` plus `fullWidth`: `true` stretches the label, and the bordered background with it, across the available width. Use it for a call to action at the bottom of a screen.
+
+## Next
+
+- [Styling](/json-render-swift/screens/styling/): tokens, modifier props and themes.
+- [Generating screens](/json-render-swift/guides/generating-screens/).

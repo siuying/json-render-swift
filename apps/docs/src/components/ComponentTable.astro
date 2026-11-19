@@ -3,24 +3,33 @@
  * Props table for one catalog component (or every component), generated from
  * packages/swift/src/catalog.ts.
  */
-import { components as formComponents, pdfComponents, pdfFormComponents } from "../lib/catalog";
+import { components as formComponents, pdfComponents, pdfFormComponents, screenComponents } from "../lib/catalog";
 
 interface Props {
   /** Component name; omit to render a summary of every component. */
   name?: string;
-  /** Which component set: "swiftui" (forms, default), "pdf" (document components) or "pdf-forms" (fillable fields). */
-  catalog?: "swiftui" | "pdf" | "pdf-forms";
+  /**
+   * Which component set: "swiftui" (forms, default), "swiftui-screen" (the screen catalog's own
+   * components), "pdf" (document components) or "pdf-forms" (fillable fields).
+   */
+  catalog?: "swiftui" | "swiftui-screen" | "pdf" | "pdf-forms";
 }
 
 const { name, catalog = "swiftui" } = Astro.props;
 const components =
-  catalog === "pdf" ? pdfComponents : catalog === "pdf-forms" ? pdfFormComponents : formComponents;
+  catalog === "pdf"
+    ? pdfComponents
+    : catalog === "pdf-forms"
+      ? pdfFormComponents
+      : catalog === "swiftui-screen"
+        ? screenComponents
+        : formComponents;
 /** Summary rows link to the component's heading on its reference page. */
 const base = import.meta.env.BASE_URL.replace(/\/$/, "");
 const anchorBase = catalog === "pdf-forms" ? `${base}/pdf/forms/` : "";
 const component = name ? components.find((c) => c.name === name) : undefined;
 if (name && !component) throw new Error(`Unknown ${catalog} catalog component: ${name}`);
-const showEvents = catalog === "swiftui";
+const showEvents = catalog === "swiftui" || catalog === "swiftui-screen";
 ---
 
 {
