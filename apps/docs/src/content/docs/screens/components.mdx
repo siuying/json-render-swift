@@ -89,7 +89,13 @@ A SwiftUI `Text` with the text style `style`, the weight `weight`, `alignment` f
 
 Inline Markdown parsed into an `AttributedString`: `**bold**`, `_italic_`, `` `code` ``, `~~strikethrough~~` and `[links](https://…)`. Line breaks are kept; block syntax such as headings and lists shows as plain text. Text that doesn't parse is shown as written.
 
-Tapping a link runs the `openURL` action with the link's URL, the same path as a `Button` bound to `openURL`. A host `openURL` handler (`.onJSONRenderAction("openURL")`) or `FormSession.urlOpener` therefore decides what opens; without either, the URL goes to the SwiftUI environment's `openURL`.
+A tapped link first goes through the environment's [`JSONRenderURLPolicy`](/json-render-swift/api/swift/json-render-view/#jsonrenderurlpolicy). By default only `http`, `https` and `mailto` links are used; any other link (`javascript:`, `file:`, `tel:`, an app scheme, a relative path) does nothing and logs a warning. An allowed link runs the `openURL` action with the link's URL, the same path as a `Button` bound to `openURL`. A host `openURL` handler (`.onJSONRenderAction("openURL")`) or `FormSession.urlOpener` therefore decides what opens; without either, the URL goes to the SwiftUI environment's `openURL`. The system never opens a link directly.
+
+```swift
+JSONRenderView(session: session)
+    .jsonRenderRegistry(.screen)
+    .jsonRenderURLPolicy(JSONRenderURLPolicy(allowedSchemes: ["https", "myapp"]))
+```
 
 ### Label
 

@@ -151,8 +151,8 @@ follow core's `ValidationConfig`. Built-in check types are exactly core's `built
 
 General screens. Same spec grammar and actions as forms; the root may be any component. Components: every forms
 and chart component (with their forms props) plus `ScrollView`, `ZStack`, `Grid`/`GridRow` (native SwiftUI grid),
-`Spacer`, `Card` (`press`), `DisclosureGroup` (bindable `isExpanded`), `Markdown` (inline; links run the `openURL`
-action), `Label`, `Icon`, `Image` (SF Symbol or bundled asset name only; path/URL-shaped names refused), `Badge`,
+`Spacer`, `Card` (`press`), `DisclosureGroup` (bindable `isExpanded`), `Markdown` (inline; links allowed by the
+`JSONRenderURLPolicy` run the `openURL` action), `Label`, `Icon`, `Image` (SF Symbol or bundled asset name only; path/URL-shaped names refused), `Badge`,
 `ProgressView`. Screen-only props: `VStack`/`HStack` `spacing` takes tokens, `Text` gains `weight`/`alignment`/
 `lineLimit` and drops `color`, `Button` gains `fullWidth`.
 
@@ -161,26 +161,50 @@ success, warning, danger, background, surface, surfaceSecondary`) and eight modi
 accepts, applied by the renderer outside the component in this order: `padding`, `frame` (min/max points or
 `"fill"`, alignment), `background`, `cornerRadius` (clips), `foreground`, `opacity`, `accessibilityLabel`,
 `accessibilityHidden`. Values resolve through `JSONRenderTheme` (environment, host-themeable). The prompt describes
-the modifiers once; `docs/system-prompt-screen.sample.txt` is checked in and tested for freshness.
+the modifiers once; `docs/system-prompt-screen.sample.txt` is checked in and tested for freshness. Every modifier is
+always applied, with a neutral value when its prop is unset (zero padding, no fill, unbounded
+clip, hierarchical `.primary` foreground, disabled accessibility overrides), so a modifier appearing or disappearing
+never changes the element's structural identity and children keep their state. `frame` is the exception: an
+always-on flexible frame makes alternating nested stacks re-measure exponentially, so the flex frame is applied only to
+elements whose raw props contain `frame` (neutral when it resolves to nothing), and a `frame` inside 12 framed
+ancestors is ignored (`ElementStyle.maxNestedFrames`), bounding layout work for specs that frame every level.
 
 Swift: `ComponentRegistry.screen` (= standard + screen renderers, `appliesStyleModifiers = true`; components that
 need the modifiers inside a tappable area, i.e. `Card`, apply them themselves). `ComponentRegistry.standard` is
-unchanged and ignores modifier props. `JSONRenderBridge.Catalog.screen`.
+unchanged and ignores modifier props. Renderers shared by both (`Text`, `VStack`, `HStack`, `Button`) take a
+`CatalogVariant` at registration and read only that catalog's props (forms `Text` keeps its `.primary` default).
+`JSONRenderBridge.Catalog.screen`.
+
+URLs from specs are untrusted: `JSONRenderURLPolicy` (environment, `.jsonRenderURLPolicy(_:)`) decides each one by
+`Source` (`markdownLink` today) as `allow`, `reject` (inert, logged) or `handled` (host took it). Default: `http`,
+`https`, `mailto`. The explicit `openURL` action is not filtered yet (forms compatibility); `Source` is an open struct
+so the policy can later cover `openURL` and remote images.
 
 ## Renderer contract
 
 `pnpm gen:contract` writes, from the TS catalogs, per component: prop keys, enum string values, events,
 children, bindable props (+ screen modifiers and tokens) as Swift for the test target. Each built-in renderer is
 registered with a hand-declared `ComponentContract`; `ContractTests` assert declared == generated for both registries,
-and record the prop keys each screen renderer reads through `Props` (DEBUG-only task-local hook) to catch unread
-or undeclared props.
+and (DEBUG only: a task-local hook in `Props`) render every component of each registry with that catalog's sample
+props and record the keys it reads, to catch unread or undeclared props per registry. The shared chart model's
+BarChart-only reads for line/area/pie charts are pinned exactly as a compatibility exception.
+`InteractionContractTests` (macOS) drive each component with events or bindable props through its real control
+(AppKit views, or SwiftUI accessibility nodes with `AXEnhancedUserInterface`) and require every declared event to
+dispatch and every bindable prop to write its `$bindState` path.
 
 ## Render limits
 
-`JSONRenderView` renders within `RenderLimits` (environment; default `maxDepth` 32 levels, `maxElements` 10,000
-instances, counted depth-first from the root, hidden elements included, an element once per place it appears).
-`RenderPlan` (cached per spec + limits on the session) records, for the path to the last rendered instance, how many
-children of each ancestor render; `ElementChildren` renders that prefix plus one placeholder (DEBUG caption).
+`FormSession.renderLimits` (`RenderLimits`; default `maxDepth` 32 levels, `maxElements` 10,000 instances, counted
+depth-first from the root, hidden elements included, an element once per place it appears) is the single source of
+the limits. `RenderPlan` (cached on the session per spec + limits) is the only traversal of the element graph: an
+iterative pre-order walk that stops at `maxElements` instances or `maxElements` child references that render nothing
+(repeated, missing or cyclic keys), records every rendered instance (key + parent index) and, for the path to the
+last visited reference, the prefix of each ancestor's `children` list that renders. `ElementChildren` renders that
+prefix plus one placeholder (DEBUG caption). The session's validation (`visibleFields`, `validateAll`, `submit`,
+same-root spec reconciliation) and `watch` dispatch use the plan's instances filtered by visibility
+(`mountedElements`), so cut-off elements never validate or fire, and no session code recurses through the raw graph.
+Repeated children (`repeat`, later) should become plan instances with their item scope, so they count against the
+same budget and validation can be keyed per instance.
 
 ## Actions
 

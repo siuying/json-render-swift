@@ -130,13 +130,13 @@ The registry `JSONRenderView` renders with. It defaults to [`ComponentRegistry.s
 ```swift
 extension EnvironmentValues {
     @Entry public var jsonRenderTheme: JSONRenderTheme = .standard
-    @Entry public var jsonRenderLimits: RenderLimits = .standard
+    @Entry public var jsonRenderURLPolicy: JSONRenderURLPolicy = .standard
     @Entry public var jsonRenderImageBundle: Bundle = .main
 }
 
 extension View {
     public func jsonRenderTheme(_ theme: JSONRenderTheme) -> some View
-    public func jsonRenderLimits(_ limits: RenderLimits) -> some View
+    public func jsonRenderURLPolicy(_ policy: JSONRenderURLPolicy) -> some View
     public func jsonRenderImageBundle(_ bundle: Bundle) -> some View
 }
 ```
@@ -144,17 +144,65 @@ extension View {
 | Value | Description |
 |---|---|
 | `jsonRenderTheme` | The values behind the screen style tokens: spacing, corner radii and colours. See [Styling screens](/json-render-swift/screens/styling/#themes). |
-| `jsonRenderLimits` | The depth and element budgets `JSONRenderView` renders within (`RenderLimits(maxDepth: 32, maxElements: 10_000)` by default). See [Render limits](/json-render-swift/rendering/#render-limits). |
+| `jsonRenderURLPolicy` | Which URLs from the spec are used, e.g. tapped `Markdown` links (`http`, `https` and `mailto` by default). See [JSONRenderURLPolicy](#jsonrenderurlpolicy). |
 | `jsonRenderImageBundle` | The bundle the screen `Image` component loads named images from. |
+
+## JSONRenderURLPolicy
+
+```swift
+public struct JSONRenderURLPolicy: Sendable {
+    public struct Source: RawRepresentable, Hashable, Sendable, ExpressibleByStringLiteral {
+        public static let markdownLink: Self
+    }
+    public enum Decision: Sendable, Hashable { case allow, reject, handled }
+    public typealias Decide = @MainActor @Sendable (_ url: URL, _ source: Source) -> Decision
+
+    public let allowedSchemes: Set<String>
+    public init(allowedSchemes: Set<String> = ["http", "https", "mailto"])
+    public init(_ decide: @escaping Decide)
+    public static let standard: JSONRenderURLPolicy
+    @MainActor public func decision(for url: URL, from source: Source) -> Decision
+}
+```
+
+Specs are usually generated, so the URLs in them are untrusted. Before a component acts on one, it asks the environment's policy:
+
+| Decision | Effect |
+|---|---|
+| `allow` | The URL is used. For a `Markdown` link, the `openURL` action runs with it. |
+| `reject` | Nothing happens. A warning with the URL's scheme is logged under the `JSONRenderSwiftUI` subsystem. |
+| `handled` | The policy dealt with the URL itself, for example by routing it inside the app. Nothing else happens. |
+
+`JSONRenderURLPolicy.standard` allows `http`, `https` and `mailto` (case-insensitive) and rejects everything else, including `javascript:`, `file:`, `tel:`, app schemes and relative links. Widen or narrow the schemes, or decide each URL yourself:
+
+```swift
+JSONRenderView(session: session)
+    .jsonRenderURLPolicy(JSONRenderURLPolicy(allowedSchemes: ["https", "myapp"]))
+
+JSONRenderView(session: session)
+    .jsonRenderURLPolicy(JSONRenderURLPolicy { url, source in
+        if url.scheme == "myapp" {
+            router.open(url)
+            return .handled
+        }
+        return JSONRenderURLPolicy.standard.decision(for: url, from: source)
+    })
+```
+
+`Source` tells the policy where the URL came from; `markdownLink` is a link tapped in `Markdown` content. More sources may be added, so `switch` over them with a `default`. The explicit `openURL` action is not filtered by the policy: a host `openURL` handler or [`FormSession.urlOpener`](/json-render-swift/api/swift/form-session/) decides what it opens.
+
+## RenderLimits
 
 ```swift
 public struct RenderLimits: Sendable, Hashable {
     public var maxDepth: Int      // levels that render, root included; default 32
-    public var maxElements: Int   // rendered element instances; default 10,000
+    public var maxElements: Int   // rendered element instances (and skipped child references); default 10,000
     public init(maxDepth: Int = 32, maxElements: Int = 10_000)   // values below 1 become 1
     public static let standard: RenderLimits
 }
 ```
+
+Set on the session with [`FormSession(renderLimits:)`](/json-render-swift/api/swift/form-session/#initspecvalidatorsrenderlimits) or `session.renderLimits`. See [Render limits](/json-render-swift/rendering/#render-limits).
 
 ## AlertRequest
 

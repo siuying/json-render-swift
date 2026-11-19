@@ -118,21 +118,24 @@ To decorate a standard renderer instead of replacing it, call it from your overr
 
 ## Render limits
 
-A generated spec can nest very deeply, or reuse keys so that a few elements expand into an enormous tree (an element listing two children that each list the same two children, forty levels down, is a trillion views). `JSONRenderView` bounds both with `RenderLimits`:
+A generated spec can nest very deeply, list a key thousands of times, or reuse keys so that a few elements expand into an enormous tree (an element listing two children that each list the same two children, forty levels down, is a trillion views). The session bounds all of them with its `RenderLimits`:
 
 | Limit | Default | Counts |
 |---|---|---|
 | `maxDepth` | 32 | Levels that render, the root included. Children of an element at the last level don't render. |
-| `maxElements` | 10,000 | Rendered element instances: an element counts once for every place it appears. |
+| `maxElements` | 10,000 | Rendered element instances: an element counts once for every place it appears. The same number bounds child references that render nothing: a key repeated in one `children` list, a missing key, a reference cycle. |
 
-Elements are counted in render order (depth first, children in order) from the root, hidden elements included, so the same spec always cuts at the same place. Where rendering stops, the remaining children of each affected parent are replaced by a single placeholder: a caption in DEBUG builds, nothing in release builds. A warning is logged under the `JSONRenderSwiftUI` subsystem. Missing keys and reference cycles render nothing and don't count.
+Elements are counted in render order (depth first, children in order) from the root, hidden elements included, so the same spec always cuts at the same place. Where rendering stops, the remaining children of each affected parent are replaced by a single placeholder: a caption in DEBUG builds, nothing in release builds. A warning is logged under the `JSONRenderSwiftUI` subsystem.
+
+The limits belong to the `FormSession`, so rendering and the session agree on what exists: an element that is cut off takes no part in validation, `submit` or `watch`, and a required field the user can't see never blocks `submit`. Spec updates walk the same bounded plan, so a hostile spec streamed into a session can't exhaust the stack.
 
 ```swift
-JSONRenderView(session: session)
-    .jsonRenderLimits(RenderLimits(maxDepth: 16, maxElements: 2_000))
+let session = FormSession(spec: spec, renderLimits: RenderLimits(maxDepth: 16, maxElements: 2_000))
+// or later:
+session.renderLimits = RenderLimits(maxDepth: 16, maxElements: 2_000)
 ```
 
-`RenderLimits` raises limits below 1 to 1, so the root always renders. The count is computed once per spec and limits, so streaming a spec recounts once per patch.
+`RenderLimits` raises limits below 1 to 1, so the root always renders. The plan is computed once per spec and limits, so streaming a spec recounts once per patch.
 
 ## Observation and performance
 

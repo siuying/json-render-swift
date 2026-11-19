@@ -198,11 +198,13 @@ This walk-through adds the `Rating` input from [Custom Components](/json-render-
 
    ```swift title="Components/StandardComponents.swift" ins={3}
    registry.register("Slider", contract: SliderComponent.contract) { SliderComponent(context: $0) }
-   registry.register("Button", contract: ButtonComponent.formsContract) { ButtonComponent(context: $0) }
+   registry.register("Button", contract: ButtonComponent.formsContract) { ButtonComponent(context: $0, variant: .forms) }
    registry.register("Rating", contract: RatingComponent.contract) { RatingComponent(context: $0) }
    ```
 
-   List `Rating: ["value"]` in `bindableProps` in `catalog.ts` too.
+   List `Rating: ["value"]` in `bindableProps` in `catalog.ts` too (the screen catalog's `screenBindableProps` includes every forms entry).
+
+   A renderer shared by both registries whose props differ between the catalogs (`Text`, `VStack`, `HStack`, `Button`) takes a `CatalogVariant` at registration and reads only that catalog's props, so `ComponentRegistry.standard` renders exactly the forms catalog.
 
 8. ### Regenerate the Swift contract
 
@@ -218,7 +220,7 @@ This walk-through adds the `Rating` input from [Custom Components](/json-render-
    cd swift/JSONRender && xcrun swift test
    ```
 
-   `SpecAndBridgeTests` loads the new bundle and fails if `catalogManifest().components` and `ComponentRegistry.standard.types` differ. `ContractTests` compares every registered renderer's declared contract with the generated one, so a prop, enum value, event or binding added on only one side fails. It also renders each screen component with a sample of every prop and records the keys it reads through `Props`: reading a key the catalog doesn't declare, or never reading one it does, fails.
+   `SpecAndBridgeTests` loads the new bundle and fails if `catalogManifest().components` and `ComponentRegistry.standard.types` differ. `ContractTests` compares every registered renderer's declared contract with the generated one, so a prop, enum value, event or binding added on only one side fails. In DEBUG builds it also renders every component of each registry with a sample of every prop of that registry's catalog and records the keys it reads through `Props`: reading a key the catalog doesn't declare, or never reading one it does, fails. `InteractionContractTests` (macOS) hosts every component that declares events or bindable props, drives its real control (pressing, toggling, typing, stepping) and fails unless each declared event dispatches its action and each bindable prop writes its `$bindState` path. Add a driver for `Rating` there; a component with events or bindable props and no driver fails.
 
    The screen catalog (`screen-catalog.ts`) picks the forms components it includes by name, so `test/screen.test.ts` fails until you add `Rating` there as well (or decide it stays forms-only and update the test's expected list); register it in `ComponentRegistry.screen` the same way.
 

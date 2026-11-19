@@ -45,12 +45,14 @@ flowchart LR
 So `padding` is inside the `background`, a `frame` with `"maxWidth": "fill"` paints the background across the full width, and `cornerRadius` rounds the background and clips the content (an `Image`, for instance). `cornerRadius` `"full"` is a capsule.
 
 - `padding` is one token for every edge, or an object with `horizontal`, `vertical`, `top`, `bottom`, `leading` and `trailing`; a specific edge overrides its axis.
-- `frame` takes `minWidth`, `maxWidth`, `minHeight` and `maxHeight` in points, `"fill"` for a maximum that takes all the space offered, and an `alignment` for the content inside. Sizes are clamped to 0–10,000 points, and a maximum smaller than its minimum is raised to it.
-- `foreground` sets the foreground style for the element and everything inside it, e.g. all text in a stack.
+- `frame` takes `minWidth`, `maxWidth`, `minHeight` and `maxHeight` in points, `"fill"` for a maximum that takes all the space offered, and an `alignment` for the content inside. Sizes are clamped to 0–10,000 points, and a maximum smaller than its minimum is raised to it. A `frame` inside 12 other elements that declare a `frame` is ignored: every nested flexible frame roughly doubles layout work, so this keeps a spec that frames every level from stalling the screen.
+- `foreground` sets the foreground style for the element and everything inside it, e.g. all text in a stack. Without it, the element keeps the foreground style it inherits (a host's colour, gradient or tint), resolved at its primary level.
 - `opacity` is clamped to 0–1.
 - `accessibilityLabel` replaces what VoiceOver reads; `accessibilityHidden: true` hides decorative elements.
 
 Unknown tokens and malformed values are ignored when rendering, and reported by `validateSpec` with the screen catalog.
+
+Adding or removing a modifier doesn't rebuild the element's content: when a streamed patch or a `$state` value gives a stack a `padding` or `background`, the inputs inside keep their focus and any text typed into unbound fields. `frame` is the exception: it is applied only to elements whose props contain a `frame` key, so a value that changes or resolves to nothing (`"frame": { "$state": "/layout/frame" }`) keeps the content, but a patch that adds or removes the `frame` key itself rebuilds that element once.
 
 ### Components that style themselves
 
