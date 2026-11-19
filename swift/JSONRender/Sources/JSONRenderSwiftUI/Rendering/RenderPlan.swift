@@ -12,7 +12,7 @@ import OSLog
 ///
 /// The walk also indexes what the session looks up on every state change, so that work grows
 /// with the number of fields and watchers, not with the size of the spec: the instances of each
-/// key, the instances of fields, and the instances watching each state pointer.
+/// key, the instances of fields, and the elements watching each state pointer.
 struct RenderPlan: Equatable {
     enum Truncation: Equatable {
         /// Children below `maxDepth` were not rendered.
@@ -51,8 +51,10 @@ struct RenderPlan: Equatable {
     private(set) var instancesByKey: [String: [Int]] = [:]
     /// Instances of elements that are validation fields (``FormField``), in render order.
     private(set) var fieldInstances: [Int] = []
-    /// Watched state pointer → instances of the elements watching it, in render order.
-    private(set) var watchers: [String: [Int]] = [:]
+    /// Watched state pointer → keys of the elements watching it, in the order of their first
+    /// instance. A watcher is one per element, however many places it renders in, so an element
+    /// is listed once (its instances are in ``instancesByKey``).
+    private(set) var watchers: [String: [String]] = [:]
     private var edges: [Edge: Int] = [:]
 
     /// Instances that render.
@@ -125,14 +127,17 @@ struct RenderPlan: Equatable {
     private mutating func add(_ key: String, parent: Int?, spec: Spec) -> Int {
         let index = instances.count
         instances.append(Instance(key: key, parent: parent))
+        let isFirstInstance = instancesByKey[key] == nil
         instancesByKey[key, default: []].append(index)
         if let parent { edges[Edge(parent: parent, key: key)] = index }
         if let element = spec.elements[key] {
             if element.props["checks"] != nil, FormField(key: key, element: element) != nil {
                 fieldInstances.append(index)
             }
-            for pointer in element.watch.keys {
-                watchers[pointer, default: []].append(index)
+            if isFirstInstance {
+                for pointer in element.watch.keys {
+                    watchers[pointer, default: []].append(key)
+                }
             }
         }
         return index

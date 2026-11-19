@@ -134,3 +134,21 @@ enum ScreenHosting {
 func screenSpec(_ elements: [String: JSONValue], root: String = "root", state: JSONValue = [:]) -> Spec {
     Spec(json: ["root": .string(root), "elements": .object(elements), "state": state])
 }
+
+/// Waits until `condition` holds, yielding and then sleeping briefly between checks, for at most
+/// `timeout`. Returns whether it held, so a dropped watcher or action fails instead of hanging.
+@MainActor
+func eventually(timeout: Duration = .seconds(10), _ condition: () -> Bool) async -> Bool {
+    let deadline = ContinuousClock.now + timeout
+    var attempts = 0
+    while !condition() {
+        guard ContinuousClock.now < deadline else { return false }
+        attempts += 1
+        if attempts < 1_000 {
+            await Task.yield()
+        } else {
+            try? await Task.sleep(for: .milliseconds(1))
+        }
+    }
+    return true
+}

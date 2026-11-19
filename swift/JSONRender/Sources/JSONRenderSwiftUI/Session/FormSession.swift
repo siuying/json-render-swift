@@ -300,11 +300,14 @@ public final class FormSession {
         let plan = mounts.plan
         let changed = plan.watchers.filter { change.oldState.value(at: $0.key) != change.newState.value(at: $0.key) }
         guard !changed.isEmpty else { return }
-        var started: Set<String> = []
-        for instance in Set(changed.values.joined()).sorted() {
-            let key = plan.instances[instance].key
-            guard !started.contains(key), mounts.isMounted(instance), let element = mounts.spec.elements[key] else { continue }
-            started.insert(key)
+        // Each element starts at its first mounted instance, in render order.
+        var due: [(instance: Int, key: String)] = []
+        for key in Set(changed.values.joined()) {
+            guard let instance = plan.instancesByKey[key]?.first(where: { mounts.isMounted($0) }) else { continue }
+            due.append((instance, key))
+        }
+        for (_, key) in due.sorted(by: { $0.instance < $1.instance }) {
+            guard let element = mounts.spec.elements[key] else { continue }
             let triggered = element.watch.sorted(by: { $0.key < $1.key })
                 .filter { changed[$0.key] != nil }
                 .flatMap(\.value)

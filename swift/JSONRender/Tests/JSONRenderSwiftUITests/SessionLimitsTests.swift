@@ -15,8 +15,8 @@ enum HostileSpecs {
     }
 
     /// Each level lists the next level's two keys, so `levels` levels expand to 2^levels leaves.
-    /// The leaves list `fanOut` references to one Text.
-    static func exponential(levels: Int, fanOut: Int = 1) -> Spec {
+    /// The leaves list `fanOut` references to one `leaf` (a Text by default), keyed `x`.
+    static func exponential(levels: Int, fanOut: Int = 1, leaf: JSONValue = ["type": "Text", "props": ["content": "x"]]) -> Spec {
         var elements: [String: JSONValue] = [:]
         for level in 0..<levels {
             let children: JSONValue = [.string("a\(level + 1)"), .string("b\(level + 1)")]
@@ -26,7 +26,7 @@ enum HostileSpecs {
         let leaves = JSONValue.array(Array(repeating: "x", count: fanOut))
         elements["a\(levels)"] = ["type": "VStack", "children": leaves]
         elements["b\(levels)"] = ["type": "VStack", "children": leaves]
-        elements["x"] = ["type": "Text", "props": ["content": "x"]]
+        elements["x"] = leaf
         return screenSpec(elements, root: "a0")
     }
 
@@ -239,6 +239,32 @@ struct SessionScalingTests {
         // Four times the watchers: linear work grows about 4×, per-check rescans 16×.
         #expect(large <= small * 5, "dispatch cost \(small) → \(large)")
         #expect(large <= 1_000 * 8, "a few checks per watcher, each of its instance and the root: \(large)")
+    }
+
+    /// An element shared by many parents is one watcher: the index lists each watched pointer
+    /// once per element, not once per place the element renders.
+    @Test func sharedWatchersAreIndexedOncePerElement() async {
+        let pointers = 200
+        var watch: [String: JSONValue] = [:]
+        for index in 0..<pointers {
+            watch["/p\(index)"] = ["action": "ping"]
+        }
+        let leaf: JSONValue = ["type": "Text", "watch": .object(watch)]
+        let session = FormSession(
+            spec: HostileSpecs.exponential(levels: 10, leaf: leaf), renderLimits: RenderLimits(maxDepth: 32)
+        )
+        let plan = session.renderPlan
+        #expect(plan.instancesByKey["x"]?.count == 1_024, "the leaf renders in 1,024 places")
+        let entries = plan.watchers.values.reduce(0) { $0 + $1.count }
+        #expect(entries == pointers, "index entries: \(entries)")
+
+        var pings = 0
+        session.actions.register("ping") { _, _ in pings += 1 }
+        session.store.set(true, at: "/p7")
+        let fired = await eventually { pings >= 1 }
+        #expect(fired)
+        for _ in 0..<20 { await Task.yield() }
+        #expect(pings == 1, "one watcher, fired once")
     }
 
     @Test func watcherDispatchIgnoresElementsThatDontWatch() async {
