@@ -152,7 +152,7 @@ const displayComponents = {
       style: textStyle,
     }),
     description:
-      "Inline Markdown: **bold**, _italic_, `code`, ~~strikethrough~~ and [links](https://example.com). Line breaks are kept; no headings, lists or images. Links run the openURL action.",
+      "Inline Markdown: **bold**, _italic_, `code`, ~~strikethrough~~ and [links](https://example.com). Line breaks are kept; no headings, lists or images. Links run the openURL action; use https (or mailto) links, other schemes are not opened.",
     example: {
       content: "By continuing you accept the [terms](https://example.com/terms).",
       style: "footnote",

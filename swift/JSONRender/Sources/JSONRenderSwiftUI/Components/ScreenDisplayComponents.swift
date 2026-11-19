@@ -1,8 +1,10 @@
 import SwiftUI
 
 /// `Markdown` — `content`, `style`. Inline Markdown (emphasis, code, strikethrough, links) with
-/// line breaks kept. Tapping a link runs the spec's `openURL` action, so a host `openURL`
-/// handler or ``FormSession/urlOpener`` decides what opens.
+/// line breaks kept. A tapped link goes through the environment's ``JSONRenderURLPolicy``
+/// (`http`, `https` and `mailto` by default); an allowed link runs the spec's `openURL` action,
+/// so a host `openURL` handler or ``FormSession/urlOpener`` decides what opens. The system never
+/// opens a link directly.
 struct MarkdownComponent: View {
     let context: ComponentContext
 
@@ -11,13 +13,16 @@ struct MarkdownComponent: View {
     var body: some View {
         Text(Self.attributed(context.props.string("content") ?? ""))
             .font(context.props.enum("style", as: TextStyleToken.self)?.font)
-            .environment(\.openURL, Self.linkAction(session: context.session))
+            .modifier(MarkdownLinkHandling(session: context.session))
     }
 
-    /// Opens tapped links through the session's `openURL` action instead of the system.
-    static func linkAction(session: FormSession) -> OpenURLAction {
+    /// Opens tapped links that `policy` allows through the session's `openURL` action instead of
+    /// the system; other links do nothing.
+    static func linkAction(session: FormSession, policy: JSONRenderURLPolicy = .standard) -> OpenURLAction {
         OpenURLAction { url in
-            Task { await session.perform("openURL", params: ["url": .string(url.absoluteString)]) }
+            if policy.permits(url, from: .markdownLink) {
+                Task { await session.perform("openURL", params: ["url": .string(url.absoluteString)]) }
+            }
             return .handled
         }
     }
@@ -26,6 +31,17 @@ struct MarkdownComponent: View {
     static func attributed(_ markdown: String) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         return (try? AttributedString(markdown: markdown, options: options)) ?? AttributedString(markdown)
+    }
+}
+
+/// Routes links tapped in the content through the environment's ``JSONRenderURLPolicy`` and
+/// the session's `openURL` action.
+struct MarkdownLinkHandling: ViewModifier {
+    let session: FormSession
+    @Environment(\.jsonRenderURLPolicy) private var policy
+
+    func body(content: Content) -> some View {
+        content.environment(\.openURL, MarkdownComponent.linkAction(session: session, policy: policy))
     }
 }
 
