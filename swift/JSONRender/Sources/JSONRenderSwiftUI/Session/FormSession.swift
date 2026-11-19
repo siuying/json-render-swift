@@ -147,6 +147,7 @@ public final class FormSession {
     /// Seeding and merging `spec.state` is initialization, not a user change: it neither
     /// triggers change-validation nor fires `watch` bindings.
     private func specDidChange(from oldSpec: Spec?) {
+        let previousPlan = renderPlanCache
         renderPlanCache = nil
         let newSeed = spec?.state ?? .object([:])
         if spec?.root != oldSpec?.root {
@@ -163,11 +164,24 @@ public final class FormSession {
             return
         }
         if newSeed != initialState {
-            let merged = StateMerge.merge(current: store.peek(at: "") ?? .object([:]), oldSeed: initialState, newSeed: newSeed)
+            let merged = StateMerge.merge(
+                current: store.peek(at: "") ?? .object([:]), oldSeed: initialState, newSeed: newSeed,
+                keyedArrays: Self.keyedArrays(in: previousPlan)
+            )
             initialState = newSeed
             seeding { store.replace(with: merged) }
         }
         planDidChange()
+    }
+
+    /// The state arrays the plan expands with a `repeat.key`, so streamed state merges their
+    /// items by key (read from the plan, so bounded by the render limits).
+    private static func keyedArrays(in plan: RenderPlan?) -> [String: RepeatConfig] {
+        var arrays: [String: RepeatConfig] = [:]
+        for source in plan?.repeatSources ?? [] where source.config.key != nil {
+            arrays[source.pointer] = source.config
+        }
+        return arrays
     }
 
     /// Re-plans after the spec (same root), the limits, the child policy or a repeated array
