@@ -67,7 +67,8 @@ struct ContractTests {
     ]
 
     #if DEBUG
-    /// Props a renderer may leave to the runtime: validation reads them from the element.
+    /// Props a renderer may leave to the runtime when its component declares them: validation
+    /// reads them from the element.
     private static let runtimeProps: Set<String> = ["checks", "enabled", "validateOn"]
 
     /// Declared props a renderer reads where the recording cannot see them, by component.
@@ -114,7 +115,8 @@ struct ContractTests {
         let session = FormSession(spec: screenSpec(
             [
                 "root": ["type": .string(type), "props": .object(props), "children": children, "on": ["press": ["action": "noop"]]],
-                "child": ["type": "Text", "props": ["content": "Child", PropReadRecorder.markerKey: marker]],
+                // Not marked: only the component under test is recorded.
+                "child": ["type": "Text", "props": ["content": "Child"]],
             ],
             state: Self.state
         ))
@@ -123,14 +125,12 @@ struct ContractTests {
         Props.$readRecorder.withValue(recorder) {
             ScreenHosting.mount(session, registry: catalog.registry, settle: 0.1)
         }
-        var allowed = Set(declared.props.keys).union(Self.runtimeProps)
+        var allowed = Set(declared.props.keys)
         if catalog.registry.appliesStyleModifiers {
             // `frame` members are read through a nested Props.
             allowed.formUnion(ElementStyle.keys)
             allowed.formUnion(ElementStyle.frameKeys)
         }
-        // The child Text's reads are part of the recording.
-        if contract.acceptsChildren { allowed.formUnion(catalog.registry.contracts["Text"].map { Array($0.props.keys) } ?? []) }
         let unexpected = recorder.recorded.subtracting(allowed)
         #expect(unexpected == Self.chartCompatibilityReads[type] ?? [],
                 "\(name) reads props outside its catalog definition: \(unexpected.sorted())")
@@ -138,10 +138,11 @@ struct ContractTests {
             #expect(recorder.recorded.isDisjoint(with: ElementStyle.keys), "\(name) reads screen style modifiers")
         }
 
-        // Bound props are read through the binding (the state store), not `Props`.
+        // Bound props are read through the binding (the state store), not `Props`; validation
+        // props of the components that declare them are read by the runtime.
         let unread = Set(contract.props.keys)
             .subtracting(recorder.recorded)
-            .subtracting(Self.runtimeProps)
+            .subtracting(Self.runtimeProps.intersection(declared.props.keys))
             .subtracting(contract.bindable)
             .subtracting(Self.unrecordedReads[type] ?? [])
         #expect(unread.isEmpty, "\(name) never reads declared props: \(unread.sorted())")
