@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { componentDefinitions as formComponents } from "./catalog";
+import { bindableProps, componentDefinitions as formComponents } from "./catalog";
 import { chartComponentDefinitions } from "./charts";
 import {
   alignmentToken,
@@ -33,11 +33,9 @@ const layoutComponents = {
     example: { axis: "vertical" },
   },
 
+  // The forms stacks, with token-aware spacing.
   VStack: {
-    props: z.object({
-      spacing,
-      alignment: horizontalAlignment,
-    }),
+    props: formComponents.VStack.props.extend({ spacing }),
     slots: ["default"],
     description:
       'Stacks children vertically. spacing is a spacing token ("md") or points; alignment places narrower children.',
@@ -45,10 +43,7 @@ const layoutComponents = {
   },
 
   HStack: {
-    props: z.object({
-      spacing,
-      alignment: verticalAlignment,
-    }),
+    props: formComponents.HStack.props.extend({ spacing }),
     slots: ["default"],
     description:
       "Stacks children horizontally, e.g. an Icon beside a title, or two Buttons. Add a Spacer to push the following children to the trailing edge.",
@@ -273,11 +268,5 @@ export type ScreenComponentName = keyof typeof screenComponentDefinitions;
  */
 export const screenBindableProps: Partial<Record<ScreenComponentName, string[]>> = {
   DisclosureGroup: ["isExpanded"],
-  TextField: ["value"],
-  SecureField: ["value"],
-  Toggle: ["isOn"],
-  Picker: ["selection"],
-  DatePicker: ["selection"],
-  Stepper: ["value"],
-  Slider: ["value"],
+  ...bindableProps,
 };
