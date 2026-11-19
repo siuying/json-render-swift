@@ -168,7 +168,7 @@ fill, unbounded clip, disabled accessibility overrides), so they never change th
 exponentially; any foreground, `.primary` included, replaces an inherited hierarchical style such as `.secondary`), so
 each is applied only while it resolves to a valid value. Gaining or losing one rebuilds the element's subtree once;
 values survive because bound values live in state and unbound ones in the session (see Render limits), only
-focus and scroll position reset. Only applied frames count towards `RenderLimits.maxNestedFrames` (default 4); a
+focus and scroll position reset. Only applied frames count towards `RenderLimits.maxNestedFrames` (default 8); a
 frame nested deeper is ignored and logged at debug level in DEBUG builds.
 
 Swift: `ComponentRegistry.screen` (= standard + screen renderers, `appliesStyleModifiers = true`; components that
@@ -197,17 +197,16 @@ dispatch and every bindable prop to write its `$bindState` path.
 
 ## Render limits
 
-`FormSession.renderLimits` (`RenderLimits`: `maxDepth` 11 levels, `maxElements` 10,000 instances counted
-depth-first from the root, hidden elements included, an element once per place it appears; `maxNestedFrames` 4) is
+`FormSession.renderLimits` (`RenderLimits`: `maxDepth` 16 levels, `maxElements` 10,000 instances counted
+depth-first from the root, hidden elements included, an element once per place it appears; `maxNestedFrames` 8) is
 the single source of the limits. They are traversal ceilings, normalized on every write (`maxDepth`/`maxElements`
 ≥ 1, `maxNestedFrames` ≥ 0). An unreleased M1 build had a `.jsonRenderLimits(_:)` environment modifier; it is
 replaced by `FormSession(renderLimits:)` / `session.renderLimits`, so rendering, validation and `watch` share them.
 
-Defaults are measured with `fixtures/benchmarks/alternating-stacks.json` (alternating `HStack`/`VStack` with a `Text`
-per level) and `LayoutDepthBenchmark` (`JSONRENDER_BENCHMARK=1`). On the iOS 26.2 simulator layout time roughly
-doubles per level, in both registries, and flexible frames multiply it; iOS 27.0 and macOS are roughly linear.
-Target: the worst case the defaults admit lays out within 250 ms in a release build on iOS 26.2. Measured there:
-45 ms (forms 35 ms), 147 ms with a frame on every element; 12 levels with 4 frames took 324 ms.
+The limits bound traversal, not layout time: deeply nested alternating `HStack`/`VStack` still lays out slowly on
+the iOS 26.2 simulator (roughly doubling per level), while iOS 27.0 and macOS stay roughly linear. That is not
+treated as a priority; `fixtures/benchmarks/alternating-stacks.json` and the opt-in `LayoutDepthBenchmark`
+(`JSONRENDER_BENCHMARK=1`) measure it if it becomes one.
 
 `RenderPlan` (cached on the session per spec, limits and `ChildPolicy`) is the only traversal of the element graph:
 an iterative pre-order walk that stops at `maxElements` instances or `maxElements` child references that render

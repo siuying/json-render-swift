@@ -157,9 +157,9 @@ struct StyleIdentityTests {
     /// The cap is the session's ``RenderLimits/maxNestedFrames``: a host can raise it.
     @Test func theFrameCapFollowsTheSessionLimits() {
         let wide: JSONValue = ["minWidth": 600]
-        let spec = framedChain(6, frame: ["minWidth": 1], leafFrame: wide)
-        #expect(ScreenHosting.fittingSize(FormSession(spec: spec)).width < 600, "6 framed ancestors exceed the default 4")
-        let raised = FormSession(spec: spec, renderLimits: RenderLimits(maxNestedFrames: 7))
+        let spec = framedChain(10, frame: ["minWidth": 1], leafFrame: wide)
+        #expect(ScreenHosting.fittingSize(FormSession(spec: spec)).width < 600, "10 framed ancestors exceed the default 8")
+        let raised = FormSession(spec: spec, renderLimits: RenderLimits(maxNestedFrames: 11))
         #expect(ScreenHosting.fittingSize(raised).width >= 600)
         let none = FormSession(spec: framedChain(0, frame: nil, leafFrame: wide), renderLimits: RenderLimits(maxNestedFrames: 0))
         #expect(ScreenHosting.fittingSize(none).width < 600, "0 applies no frame")

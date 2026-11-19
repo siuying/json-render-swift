@@ -122,9 +122,9 @@ A generated spec can nest very deeply, list a key thousands of times, or reuse k
 
 | Limit | Default | Counts |
 |---|---|---|
-| `maxDepth` | 11 | Levels that render, the root included. Children of an element at the last level don't render. |
+| `maxDepth` | 16 | Levels that render, the root included. Children of an element at the last level don't render. |
 | `maxElements` | 10,000 | Rendered element instances: an element counts once for every place it appears. The same number bounds child references that render nothing: a key repeated in one `children` list, a missing key, a reference cycle. |
-| `maxNestedFrames` | 4 | `frame` style modifiers that apply along one path from the root (`ComponentRegistry.screen`). A `frame` inside 4 applied frames is ignored. See [Styling](/json-render-swift/screens/styling/#order). |
+| `maxNestedFrames` | 8 | `frame` style modifiers that apply along one path from the root (`ComponentRegistry.screen`). A `frame` inside 8 applied frames is ignored. See [Styling](/json-render-swift/screens/styling/#order). |
 
 Elements are counted in render order (depth first, children in order) from the root, hidden elements included, so the same spec always cuts at the same place. Where rendering stops, the remaining children of each affected parent are replaced by a single placeholder: a caption in DEBUG builds, nothing in release builds. A warning is logged under the `JSONRenderSwiftUI` subsystem.
 
@@ -140,9 +140,7 @@ session.renderLimits.maxDepth = 16
 
 ### Choosing the limits
 
-The limits are traversal ceilings: they decide which elements render, not how long layout takes. The defaults come from a layout benchmark: `fixtures/benchmarks/alternating-stacks.json` nests `HStack` and `VStack` alternately with a `Text` beside each level, the worst shape for SwiftUI layout. On the iOS 26 runtime its layout time roughly doubles with every level, and flexible frames multiply it further. At the default limits its first layout takes about 45 ms, and about 150 ms with a `frame` on every element, in a release build on an iOS 26.2 simulator, within a 250 ms target. iOS 27 and macOS lay the same shape out in roughly linear time.
-
-Typical screens nest 3 to 6 levels. Raise the limits for specs you trust that nest deeper, especially when your app requires iOS 27 or later.
+The limits are traversal ceilings: they decide which elements render, not how long layout takes. Typical screens nest 3 to 6 levels. Very deep nesting of alternating `HStack` and `VStack` can lay out slowly within the limits, notably on the iOS 26 runtime; lower `maxDepth` if your specs come from an untrusted source and that matters to you, or raise it for trusted specs that nest deeper.
 
 ### Which children count
 
