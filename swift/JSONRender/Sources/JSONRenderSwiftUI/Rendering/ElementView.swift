@@ -41,25 +41,25 @@ struct ElementView: View {
     }
 }
 
-/// An element's children, in order. Duplicate keys render once. Children past the
-/// ``RenderLimits`` render as one placeholder.
+/// An element's children, in order. Duplicate keys render once. Children past the session's
+/// ``RenderLimits`` render as one placeholder; only the prefix of `keys` the ``RenderPlan``
+/// visited is looked at, so a huge `children` list costs no more than the plan allows.
 public struct ElementChildren: View {
     let keys: [String]
     let ancestors: [String]
 
     @Environment(FormSession.self) private var session
-    @Environment(\.jsonRenderLimits) private var limits
 
     public var isEmpty: Bool { keys.isEmpty }
 
     public var body: some View {
+        let limit = session.renderPlan.childLimit(at: ancestors) ?? keys.count
         var seen: Set<String> = []
-        let unique = keys.filter { seen.insert($0).inserted }
-        let limit = session.renderPlan(limits: limits).childLimit(at: ancestors) ?? unique.count
-        ForEach(unique.prefix(limit), id: \.self) { key in
+        let unique = keys.prefix(limit).filter { seen.insert($0).inserted }
+        ForEach(unique, id: \.self) { key in
             ElementView(key: key, ancestors: ancestors)
         }
-        if limit < unique.count {
+        if limit < keys.count {
             RenderLimitPlaceholder()
         }
     }

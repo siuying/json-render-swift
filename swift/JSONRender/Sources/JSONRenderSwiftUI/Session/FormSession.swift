@@ -39,6 +39,12 @@ public final class FormSession {
         }
     }
 
+    /// How much of the spec renders. The single source of the limits: the renderer draws, and
+    /// validation, `submit` and `watch` cover, only the elements within them.
+    public var renderLimits: RenderLimits {
+        didSet { renderPlanCache = nil }
+    }
+
     /// The state the form resets to (`spec.state` of the current spec).
     public private(set) var initialState: JSONValue
 
@@ -64,9 +70,14 @@ public final class FormSession {
     @ObservationIgnored private var watchTasks: [String: (id: UUID, task: Task<Void, Never>)] = [:]
     @ObservationIgnored private var renderPlanCache: RenderPlan?
 
-    public init(spec: Spec? = nil, validators: [String: ValidationFunction] = [:]) {
+    public init(
+        spec: Spec? = nil,
+        validators: [String: ValidationFunction] = [:],
+        renderLimits: RenderLimits = .standard
+    ) {
         self.spec = spec
         self.validators = validators
+        self.renderLimits = renderLimits
         let seed = spec?.state ?? .object([:])
         initialState = seed
         store = StateStore(initialState: seed)
@@ -97,22 +108,27 @@ public final class FormSession {
         reconcileValidation()
     }
 
-    /// After a same-root spec update: clears state of fields no longer in the spec (removed
-    /// or rebound) and re-runs validation for validated fields, whose checks may have
-    /// changed. Hidden-but-present fields keep their state.
+    /// After a same-root spec update: clears state of fields no longer rendered (removed,
+    /// rebound or cut off by ``renderLimits``) and re-runs validation for validated fields,
+    /// whose checks may have changed. Hidden-but-present fields keep their state.
     private func reconcileValidation() {
         guard let spec else { return }
         let state = store.peek(at: "") ?? .object([:])
-        let declaredPaths = Set(FormField.fields(in: spec, state: state, includeHidden: true).map(\.path))
+        let plan = renderPlan
+        let declaredPaths = Set(FormField.fields(in: plan, spec: spec, state: state, includeHidden: true).map(\.path))
         for field in validation.fieldsWithState where !declaredPaths.contains(field.path) {
             field.reset()
         }
-        for field in FormField.fields(in: spec, state: state) where validation.field(field.path).validated {
+        for field in FormField.fields(in: plan, spec: spec, state: state) where validation.field(field.path).validated {
             validate(field)
         }
     }
 
     // MARK: Rendering
+
+    /// Which parts of the spec render within ``renderLimits``; cached until the spec or the
+    /// limits change. Reading it observes both.
+    var renderPlan: RenderPlan { renderPlan(limits: renderLimits) }
 
     /// Which parts of the spec render within `limits`; cached until the spec changes. Reading
     /// it observes ``spec``.
@@ -124,12 +140,19 @@ public final class FormSession {
         return plan
     }
 
+    /// Elements mounted with the current state (see ``RenderPlan/mountedElements(in:state:includeHidden:)``).
+    private func mountedElements(state: JSONValue) -> [(key: String, element: Element)] {
+        guard let spec else { return [] }
+        return renderPlan.mountedElements(in: spec, state: state)
+    }
+
     // MARK: Fields
 
-    /// Fields (elements with `checks` bound via `$bindState`) currently visible.
+    /// Fields (elements with `checks` bound via `$bindState`) currently visible and within
+    /// ``renderLimits``.
     public var visibleFields: [FormField] {
         guard let spec else { return [] }
-        return FormField.fields(in: spec, state: store.peek(at: "") ?? .object([:]))
+        return FormField.fields(in: renderPlan, spec: spec, state: store.peek(at: "") ?? .object([:]))
     }
 
     /// Runs validation for one field and records the result.
@@ -147,7 +170,8 @@ public final class FormSession {
         return result
     }
 
-    /// Validates every visible field; returns `true` when all pass (core `validateAll`).
+    /// Validates every visible field within ``renderLimits``; returns `true` when all pass
+    /// (core `validateAll`).
     @discardableResult
     public func validateAll() -> Bool {
         var allValid = true
@@ -217,12 +241,12 @@ public final class FormSession {
         await actions.dispatch(ActionBinding(action: action, params: params))
     }
 
-    /// Fires `watch` bindings of mounted (visible) elements whose watched value changed.
+    /// Fires `watch` bindings of mounted (visible, within ``renderLimits``) elements whose
+    /// watched value changed.
     /// Each element runs one chain at a time (a newer change cancels the older chain), and
     /// a chain stops once its element is removed, hidden or a new root is loaded.
     private func fireWatchers(_ change: StateStore.Change) {
-        guard let spec else { return }
-        for (key, element) in FormField.visibleElements(in: spec, state: change.newState) where !element.watch.isEmpty {
+        for (key, element) in mountedElements(state: change.newState) where !element.watch.isEmpty {
             let triggered = element.watch.sorted(by: { $0.key < $1.key })
                 .filter { change.oldState.value(at: $0.key) != change.newState.value(at: $0.key) }
                 .flatMap(\.value)
@@ -243,9 +267,10 @@ public final class FormSession {
     }
 
     private func isWatcherCurrent(key: String, generation: Int) -> Bool {
-        guard !Task.isCancelled, generation == self.generation, let spec,
-              spec.elements[key]?.watch.isEmpty == false else { return false }
-        return FormField.visibleElements(in: spec, state: store.peek(at: "") ?? .object([:])).contains { $0.key == key }
+        guard !Task.isCancelled, generation == self.generation, spec?.elements[key]?.watch.isEmpty == false else {
+            return false
+        }
+        return mountedElements(state: store.peek(at: "") ?? .object([:])).contains { $0.key == key }
     }
 
     private func cancelWatchers(where shouldCancel: (String) -> Bool) {

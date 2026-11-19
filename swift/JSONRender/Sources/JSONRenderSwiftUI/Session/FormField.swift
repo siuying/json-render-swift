@@ -31,28 +31,18 @@ public struct FormField: Sendable, Hashable {
         return bindings.sorted(by: { $0.key < $1.key }).first?.value
     }
 
-    /// Fields reachable from the root, in document order: through visible elements only
-    /// (what validation covers), or through every element when `includeHidden`.
-    static func fields(in spec: Spec, state: JSONValue, includeHidden: Bool = false) -> [FormField] {
-        visibleElements(in: spec, state: state, includeHidden: includeHidden)
-            .compactMap { FormField(key: $0.key, element: $0.element) }
+    /// Fields the renderer mounts within `limits`, in render order: elements in the
+    /// ``RenderPlan`` whose own and ancestors' `visible` conditions pass (what validation
+    /// covers), or every element in the plan when `includeHidden`.
+    static func fields(
+        in spec: Spec, state: JSONValue, includeHidden: Bool = false, limits: RenderLimits = .standard
+    ) -> [FormField] {
+        fields(in: RenderPlan(spec: spec, limits: limits), spec: spec, state: state, includeHidden: includeHidden)
     }
 
-    /// Elements reachable from the root whose own and ancestors' `visible` conditions pass
-    /// (i.e. the elements a renderer mounts). Cycles and dangling keys are skipped.
-    static func visibleElements(
-        in spec: Spec, state: JSONValue, includeHidden: Bool = false
-    ) -> [(key: String, element: Element)] {
-        guard let root = spec.root else { return [] }
-        var result: [(key: String, element: Element)] = []
-        var visited: Set<String> = []
-        func visit(_ key: String) {
-            guard visited.insert(key).inserted, let element = spec.elements[key],
-                  includeHidden || Visibility.evaluate(element.visible, state: state) else { return }
-            result.append((key, element))
-            element.children.forEach(visit)
-        }
-        visit(root)
-        return result
+    /// Fields among the mounted elements of `plan` (computed for `spec`).
+    static func fields(in plan: RenderPlan, spec: Spec, state: JSONValue, includeHidden: Bool = false) -> [FormField] {
+        plan.mountedElements(in: spec, state: state, includeHidden: includeHidden)
+            .compactMap { FormField(key: $0.key, element: $0.element) }
     }
 }

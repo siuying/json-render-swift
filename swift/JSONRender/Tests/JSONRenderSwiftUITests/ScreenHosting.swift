@@ -9,21 +9,22 @@ import AppKit
 /// Mounts views in a real hosting view and forces layout, so every component body runs.
 @MainActor
 enum ScreenHosting {
-    /// Renders `session` with `registry` (screen components by default) in a 390×844 host.
+    /// Renders `session` with `registry` (screen components by default) in a 390×844 host;
+    /// `limits` replaces the session's ``RenderLimits``.
     /// `settle` keeps the host on screen and runs the main run loop that long, so updates
     /// SwiftUI defers to the next pass happen too.
     static func mount(
         _ session: FormSession,
         registry: ComponentRegistry = .screen,
-        limits: RenderLimits = .standard,
+        limits: RenderLimits? = nil,
         theme: JSONRenderTheme = .standard,
         settle: TimeInterval = 0
     ) {
+        if let limits { session.renderLimits = limits }
         layout(settle: settle,
             NavigationStack {
                 JSONRenderView(session: session)
                     .jsonRenderRegistry(registry)
-                    .jsonRenderLimits(limits)
                     .jsonRenderTheme(theme)
                     .onJSONRenderAction("submit") { _, _ in }
             }
