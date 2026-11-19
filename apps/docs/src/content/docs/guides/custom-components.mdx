@@ -160,6 +160,8 @@ registry.register("Rating", acceptsChildren: false) { context in RatingView(cont
 
 Then a field a model lists under a `Rating` is neither drawn nor validated, so it can't block `submit` with an error nobody can see. For such a component `context.children` is empty. `.jsonRenderComponent(_:acceptsChildren:content:)` takes the same parameter.
 
+Which children are planned comes from the registry of each `JSONRenderView` showing the session: the view commits its registry's rule to the session when it appears and whenever the registry changes, and the session reconciles validation, unbound values and watchers at once. When several views show one session, an element's children are planned when any of them renders them. When the last view goes away the session keeps the rule, so the values are still there when a view shows the session again. A registry you replace inside the rendered tree (for example with `.jsonRenderComponent` on a component's content) changes renderers there, but planning follows the registry at the `JSONRenderView`: children it doesn't plan don't render, so nothing appears that validation and `watch` don't cover.
+
 ## Inputs: errors and blur
 
 The standard inputs wrap their control in an internal `FieldContainer`, which isn't public. A custom input does two things itself:

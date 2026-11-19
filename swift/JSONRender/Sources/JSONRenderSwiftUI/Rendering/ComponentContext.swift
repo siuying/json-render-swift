@@ -19,10 +19,12 @@ public struct ComponentContext {
 
     /// Where this instance of the element renders (the keys from the root to it).
     let path: InstancePath
+    /// Whether the registry rendering this element renders its children.
+    let rendersChildren: Bool
 
     init(
         key: String, element: Element, props: Props, session: FormSession, bindings: [String: String],
-        path: InstancePath? = nil
+        path: InstancePath? = nil, rendersChildren: Bool = true
     ) {
         self.key = key
         self.element = element
@@ -30,12 +32,15 @@ public struct ComponentContext {
         self.session = session
         self.bindings = bindings
         self.path = path ?? [key]
+        self.rendersChildren = rendersChildren
     }
 
     /// The element's child elements, rendered in order. Missing keys are skipped. Empty for
-    /// components registered as not accepting children.
+    /// components registered as not accepting children, and for children the session does not
+    /// plan (so nothing renders that validation, `submit` and `watch` don't cover).
     public var children: ElementChildren {
-        ElementChildren(keys: session.childPolicy.rendersChildren(element.type) ? element.children : [], parent: path)
+        let renders = rendersChildren && session.childPolicy.rendersChildren(element.type)
+        return ElementChildren(keys: renders ? element.children : [], parent: path)
     }
 
     /// The validation field this element represents, if it has `checks` and a binding.

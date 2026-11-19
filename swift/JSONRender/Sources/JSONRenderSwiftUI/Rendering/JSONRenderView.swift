@@ -15,6 +15,7 @@ public struct JSONRenderView: View {
     @Environment(\.jsonRenderActionHandlers) private var actionHandlers
     @Environment(\.openURL) private var openURL
     @Environment(\.jsonRenderRegistry) private var registry
+    @State private var registration = ChildPolicyRegistration()
 
     public init(session: FormSession) {
         self.session = session
@@ -28,6 +29,10 @@ public struct JSONRenderView: View {
             }
         }
         .environment(session)
+        // Committed after the update, never during `body`; the session reconciles at once.
+        .onChange(of: ChildPolicyRegistration.Key(session: ObjectIdentifier(session), policy: registry.childPolicy), initial: true) {
+            registration.commit(registry.childPolicy, to: session)
+        }
         .alert(
             session.alert?.title ?? "",
             isPresented: Binding(
@@ -62,13 +67,35 @@ public struct JSONRenderView: View {
         )
     }
 
-    /// Hands environment-provided handlers to the session's (unobserved) dispatcher, and the
-    /// registry's ``ChildPolicy`` to the session, so the plan descends exactly where the
-    /// components render children.
+    /// Hands environment-provided handlers to the session's (unobserved) dispatcher.
     private func attachEnvironment() {
         session.actions.environmentHandlers = actionHandlers
         let openURL = openURL
         session.openURLAction = { openURL($0) }
-        session.adopt(registry.childPolicy)
+    }
+}
+
+/// A view's registration of its registry's ``ChildPolicy`` with the session it renders, for
+/// the view's lifetime: the session plans with the policies of its live views, so it plans
+/// exactly what they can render.
+@MainActor
+final class ChildPolicyRegistration {
+    struct Key: Equatable {
+        let session: ObjectIdentifier
+        let policy: ChildPolicy
+    }
+
+    private weak var session: FormSession?
+
+    func commit(_ policy: ChildPolicy, to session: FormSession) {
+        if let previous = self.session, previous !== session {
+            previous.withdrawPolicy(for: ObjectIdentifier(self))
+        }
+        self.session = session
+        session.commit(policy, for: ObjectIdentifier(self))
+    }
+
+    isolated deinit {
+        session?.withdrawPolicy(for: ObjectIdentifier(self))
     }
 }

@@ -64,9 +64,13 @@ public final class FormSession {
         }
     }
 
-    /// Which component types render their children, from the registry the view renders with
-    /// (see ``adopt(_:)``). Read by ``ComponentContext/children`` and the ``RenderPlan``.
+    /// Which component types render their children: the ``ChildPolicy/union(_:)`` of the
+    /// policies the live ``JSONRenderView``s committed (see ``commit(_:for:)``), ``ChildPolicy/builtIn``
+    /// before any did. When the last view goes away the policy stays, so values are kept for a
+    /// view shown again. Read by the ``RenderPlan``.
     private(set) var childPolicy: ChildPolicy = .builtIn
+    /// The policy each live view committed, by view.
+    @ObservationIgnored private var committedPolicies: [ObjectIdentifier: ChildPolicy] = [:]
 
     /// Values of unbound input props, per element instance.
     @ObservationIgnored let localValues = LocalValueStore()
@@ -160,14 +164,34 @@ public final class FormSession {
         }
     }
 
-    /// Uses `policy` to decide which elements' children render. ``JSONRenderView`` calls it with
-    /// its registry's policy on every render; a change re-plans and, once the current view
-    /// update is over, reconciles validation and watchers.
-    func adopt(_ policy: ChildPolicy) {
-        guard policy != childPolicy else { return }
-        childPolicy = policy
-        renderPlanCache = nil
-        Task { @MainActor [weak self] in self?.planDidChange() }
+    @ObservationIgnored private var pendingRemovalReconcile = false
+
+    /// Records the child policy of the registry a view renders with and, when the session's
+    /// policy changes, re-plans and reconciles validation, unbound values and watchers with that
+    /// plan right away. Called by ``JSONRenderView`` outside view updates, whenever its registry
+    /// changes, so every committed policy is reconciled with its own plan.
+    func commit(_ policy: ChildPolicy, for view: ObjectIdentifier) {
+        committedPolicies[view] = policy
+        reconcileCommittedPolicies()
+    }
+
+    /// Forgets the policy of a view that is gone. Views leaving in one update are one change:
+    /// the session reconciles once they all left, with the views that remain (keeping its
+    /// policy when none do), so the policy of a view about to leave too never evicts values.
+    func withdrawPolicy(for view: ObjectIdentifier) {
+        guard committedPolicies.removeValue(forKey: view) != nil, !pendingRemovalReconcile else { return }
+        pendingRemovalReconcile = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            pendingRemovalReconcile = false
+            reconcileCommittedPolicies()
+        }
+    }
+
+    private func reconcileCommittedPolicies() {
+        guard let effective = ChildPolicy.union(committedPolicies.values), effective != childPolicy else { return }
+        childPolicy = effective
+        planDidChange()
     }
 
     // MARK: Rendering

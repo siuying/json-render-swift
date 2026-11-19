@@ -61,22 +61,22 @@ enum ScreenHosting {
     final class Host {
         #if canImport(UIKit)
         private let window: UIWindow
-        private let controller: UIViewController
+        private let controller: UIHostingController<AnyView>
         #else
         private let window: NSWindow
-        private let view: NSView
+        private let view: NSHostingView<AnyView>
         #endif
 
         init(_ root: some View) {
             let frame = CGRect(x: 0, y: 0, width: 390, height: 844)
             #if canImport(UIKit)
-            controller = UIHostingController(rootView: root)
+            controller = UIHostingController(rootView: AnyView(root))
             window = UIWindow(frame: frame)
             window.rootViewController = controller
             window.isHidden = false
             controller.view.frame = frame
             #else
-            view = NSHostingView(rootView: root)
+            view = NSHostingView(rootView: AnyView(root))
             view.frame = frame
             window = NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
             window.contentView = view
@@ -94,19 +94,26 @@ enum ScreenHosting {
             #endif
         }
 
+        /// Removes the views (releasing their state) and hides the window.
         func close() {
             #if canImport(UIKit)
+            controller.rootView = AnyView(EmptyView())
+            controller.view.layoutIfNeeded()
             window.isHidden = true
             #else
+            view.rootView = AnyView(EmptyView())
+            view.layoutSubtreeIfNeeded()
             window.orderOut(nil)
             #endif
         }
     }
 
+    /// Lays `root` out, then removes it, so its views are gone (and their state released)
+    /// before the next mount.
     private static func layout(settle: TimeInterval, _ root: some View) {
         let frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         #if canImport(UIKit)
-        let controller = UIHostingController(rootView: root)
+        let controller = UIHostingController(rootView: AnyView(root))
         let window = UIWindow(frame: frame)
         window.rootViewController = controller
         window.isHidden = false
@@ -117,15 +124,19 @@ enum ScreenHosting {
             RunLoop.main.run(until: Date().addingTimeInterval(settle))
             controller.view.layoutIfNeeded()
         }
+        controller.rootView = AnyView(EmptyView())
+        controller.view.layoutIfNeeded()
         window.isHidden = true
         #else
-        let view = NSHostingView(rootView: root)
+        let view = NSHostingView(rootView: AnyView(root))
         view.frame = frame
         view.layoutSubtreeIfNeeded()
         if settle > 0 {
             RunLoop.main.run(until: Date().addingTimeInterval(settle))
             view.layoutSubtreeIfNeeded()
         }
+        view.rootView = AnyView(EmptyView())
+        view.layoutSubtreeIfNeeded()
         #endif
     }
 }

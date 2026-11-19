@@ -212,8 +212,13 @@ treated as a priority; `fixtures/benchmarks/alternating-stacks.json` and the opt
 an iterative pre-order walk that stops at `maxElements` instances or `maxElements` child references that render
 nothing (repeated, missing or cyclic keys). It follows an element's `children` only when its component renders them
 (`ChildPolicy`, from the registry: built-ins by contract `acceptsChildren`, host components as registered with
-`acceptsChildren:`, default `true`, unregistered types never; `JSONRenderView` hands its registry's policy to the
-session, which uses the built-in childless types until then). For the path to the last visited reference it stores
+`acceptsChildren:`, default `true`, unregistered types never). Each `JSONRenderView` commits its registry's policy
+to the session from `onChange(initial:)` (never during `body`) through a registration object it holds in `@State`;
+the session plans with the union of the policies of its live views, reconciles synchronously on every commit, and
+coalesces views leaving in one update into one reconcile against the views that remain (keeping the policy when none
+remain, so values survive a view being shown again). Before any view commits it uses the built-in childless types.
+A component renders its children only where both its registry and the session's policy do, so nothing renders that
+the plan does not cover; a registry overridden below the root changes renderers, not planning. For the path to the last visited reference it stores
 the prefix of each ancestor's `children` list that renders; `ElementChildren` renders that prefix plus one
 placeholder (DEBUG caption). The walk also indexes instances by key, field instances and watched pointers.
 

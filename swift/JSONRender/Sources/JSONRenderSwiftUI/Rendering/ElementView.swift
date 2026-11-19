@@ -23,7 +23,8 @@ struct ElementView: View {
                 props: Props(Expressions.resolveProps(element.props, state: session.store)),
                 session: session,
                 bindings: Expressions.bindings(in: element.props),
-                path: parent.appending(key)
+                path: parent.appending(key),
+                rendersChildren: registry.rendersChildren(of: element.type)
             )
             if let render = registry.renderer(for: element.type) {
                 // Whether modifiers apply depends only on the registry and the type, never on

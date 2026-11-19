@@ -90,4 +90,51 @@ struct ChildEligibilityTests {
             #expect(!registry.rendersChildren(of: "Unregistered"))
         }
     }
+
+    private var container: ComponentRegistry {
+        .screen.registering("Panel") { context in VStack { context.children } }
+    }
+
+    private var leaf: ComponentRegistry {
+        .screen.registering("Panel", acceptsChildren: false) { _ in Text("Panel") }
+    }
+
+    /// Each registry a view commits is reconciled with its own plan, synchronously: a value the
+    /// intermediate plan excluded is gone even when the policy changes back before any task runs.
+    @Test func everyCommittedPolicyIsReconciledWithItsPlan() async {
+        let session = FormSession(spec: panelWithField)
+        ScreenHosting.mount(session, registry: container)
+        session.localValues.set("typed", for: "value", at: ["root", "field"])
+        #expect(!session.validateAll())
+        #expect(session.validation.field("/name").errors == ["Required"])
+
+        ScreenHosting.mount(session, registry: leaf)
+        #expect(session.validation.field("/name").errors.isEmpty, "reconciled when committed, not later")
+        ScreenHosting.mount(session, registry: container)
+        for _ in 0..<20 { await Task.yield() }
+        #expect(session.localValues.value("value", at: ["root", "field"]) == nil,
+                "the leaf registry's plan excluded the field, so its value was evicted")
+        #expect(session.visibleFields.map(\.key) == ["field"])
+    }
+
+    /// Two views on one session: what either renders is planned (validated, watched, kept);
+    /// once a view is gone, only what the remaining views render is.
+    @Test func everyLiveViewContributesItsRegistry() async {
+        let session = FormSession(spec: panelWithField)
+        let leafHost = ScreenHosting.host(session, registry: leaf)
+        defer { leafHost.close() }
+        var containerHost: ScreenHosting.Host? = ScreenHosting.host(session, registry: container)
+        leafHost.layout()
+        #expect(session.visibleFields.map(\.key) == ["field"], "the container view renders the field")
+        #expect(!session.validateAll())
+
+        leafHost.layout()
+        #expect(session.visibleFields.map(\.key) == ["field"], "rendering the leaf view again changes nothing")
+
+        containerHost?.close()
+        containerHost = nil
+        leafHost.layout()
+        #expect(await eventually { session.visibleFields.isEmpty }, "only the leaf view is left")
+        #expect(session.validation.field("/name").errors.isEmpty)
+    }
 }
