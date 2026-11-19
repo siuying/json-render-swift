@@ -13,12 +13,6 @@ struct ElementStyle: Equatable {
     static let frameKeys = ["minWidth", "maxWidth", "minHeight", "maxHeight", "alignment"]
     /// The largest size a frame accepts, in points.
     static let maxDimension: CGFloat = 10_000
-    /// How many applied frames may nest: a frame inside this many applied frames is ignored
-    /// (logged in DEBUG builds). Each nested flexible frame in alternating stacks multiplies
-    /// layout work, so a spec framing every level could otherwise stall layout within the render
-    /// limits. Only frames that apply count: an unset expression, `null` or a value without a
-    /// valid size is no frame.
-    static let maxNestedFrames = 8
 
     struct Padding: Equatable {
         var top, leading, bottom, trailing: SpacingToken?
@@ -112,13 +106,15 @@ struct ElementStyle: Equatable {
 struct ElementStyleModifier: ViewModifier {
     let key: String
     let style: ElementStyle
+    /// ``RenderLimits/maxNestedFrames`` of the session.
+    let maxNestedFrames: Int
     @Environment(\.jsonRenderTheme) private var theme
 
     func body(content: Content) -> some View {
         let shape = style.cornerRadius.map(theme.shape)
         content
             .padding(padding)
-            .modifier(AppliedFrame(key: key, frame: style.frame))
+            .modifier(AppliedFrame(key: key, frame: style.frame, limit: maxNestedFrames))
             .background { BackgroundFill(color: style.background.map { theme.colors[$0] }, shape: shape) }
             .clipShape(OptionalClipShape(shape: shape))
             .modifier(AppliedForeground(color: style.foreground.map { theme.colors[$0] }))
@@ -136,15 +132,16 @@ struct ElementStyleModifier: ViewModifier {
     }
 }
 
-/// A flexible frame, when the element has a valid one and fewer than
-/// ``ElementStyle/maxNestedFrames`` applied frames around it; otherwise the content as is.
+/// A flexible frame, when the element has a valid one and fewer than `limit`
+/// (``RenderLimits/maxNestedFrames``) applied frames around it; otherwise the content as is.
 private struct AppliedFrame: ViewModifier {
     let key: String
     let frame: ElementStyle.Frame?
+    let limit: Int
     @Environment(\.jsonRenderFrameNesting) private var nesting
 
     func body(content: Content) -> some View {
-        if let frame, nesting < ElementStyle.maxNestedFrames {
+        if let frame, nesting < limit {
             content
                 .environment(\.jsonRenderFrameNesting, nesting + 1)
                 .frame(minWidth: frame.minWidth, maxWidth: frame.maxWidth,
@@ -154,7 +151,7 @@ private struct AppliedFrame: ViewModifier {
             #if DEBUG
             if frame != nil {
                 let _ = Logger.jsonRender.debug(
-                    "Ignoring the frame of \(key, privacy: .public): it is nested in \(ElementStyle.maxNestedFrames) framed elements"
+                    "Ignoring the frame of \(key, privacy: .public): it is nested in \(limit) framed elements (RenderLimits.maxNestedFrames)"
                 )
             }
             #endif
@@ -214,7 +211,7 @@ extension ComponentContext {
 
     /// Applies the element's style modifiers (see ``ElementStyleModifier``).
     func styleModifier(defaults: [String: JSONValue] = [:]) -> ElementStyleModifier {
-        ElementStyleModifier(key: key, style: style(defaults: defaults))
+        ElementStyleModifier(key: key, style: style(defaults: defaults), maxNestedFrames: session.renderLimits.maxNestedFrames)
     }
 }
 

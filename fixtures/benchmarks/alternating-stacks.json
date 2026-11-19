@@ -1,0 +1,613 @@
+{
+  "root": "n0",
+  "elements": {
+    "n0": {
+      "type": "HStack",
+      "props": {},
+      "children": [
+        "t0",
+        "n1"
+      ]
+    },
+    "t0": {
+      "type": "Text",
+      "props": {
+        "content": "Level 0"
+      },
+      "children": []
+    },
+    "n1": {
+      "type": "VStack",
+      "props": {},
+      "children": [
+        "t1",
+        "n2"
+      ]
+    },
+    "t1": {
+      "type": "Text",
+      "props": {
+        "content": "Level 1"
+      },
+      "children": []
+    },
+    "n2": {
+      "type": "HStack",
+      "props": {},
+      "children": [
+        "t2",
+        "n3"
+      ]
+    },
+    "t2": {
+      "type": "Text",
+      "props": {
+        "content": "Level 2"
+      },
+      "children": []
+    },
+    "n3": {
+      "type": "VStack",
+      "props": {},
+      "children": [
+        "t3",
+        "n4"
+      ]
+    },
+    "t3": {
+      "type": "Text",
+      "props": {
+        "content": "Level 3"
+      },
+      "children": []
+    },
+    "n4": {
+      "type": "HStack",
+      "props": {},
+      "children": [
+        "t4",
+        "n5"
+      ]
+    },
+    "t4": {
+      "type": "Text",
+      "props": {
+        "content": "Level 4"
+      },
+      "children": []
+    },
+    "n5": {
+      "type": "VStack",
+      "props": {},
+      "children": [
+        "t5",
+        "n6"
+      ]
+    },
+    "t5": {
+      "type": "Text",
+      "props": {
+        "content": "Level 5"
+      },
+      "children": []
+    },
+    "n6": {
+      "type": "HStack",
+      "props": {},
+      "children": [
+        "t6",
+        "n7"
+      ]
+    },
+    "t6": {
+      "type": "Text",
+      "props": {
+        "content": "Level 6"
+      },
+      "children": []
+    },
+    "n7": {
+      "type": "VStack",
+      "props": {},
+      "children": [
+        "t7",
+        "n8"
+      ]
+    },
+    "t7": {
+      "type": "Text",
+      "props": {
+        "content": "Level 7"
+      },
+      "children": []
+    },
+    "n8": {
+      "type": "HStack",
+      "props": {},
+      "children": [
+        "t8",
+        "n9"
+      ]
+    },
+    "t8": {
+      "type": "Text",
+      "props": {
+        "content": "Level 8"
+      },
+      "children": []
+    },
+    "n9": {
+      "type": "VStack",
+      "props": {},
+      "children": [
+        "t9",
+        "n10"
+      ]
+    },
+    "t9": {
+      "type": "Text",
+      "props": {
+        "content": "Level 9"
+      },
+      "children": []
+    },
+    "n10": {
+      "type": "HStack",
+      "props": {},
+      "children": [
+        "t10",
+        "n11"
+      ]
+    },
+    "t10": {
+      "type": "Text",
+      "props": {
+        "content": "Level 10"
+      },
+      "children": []
+    },
+    "n11": {
+      "type": "VStack",
+      "props": {},
+      "children": [
+        "t11",
+        "n12"
+      ]
+    },
+    "t11": {
+      "type": "Text",
+      "props": {
+        "content": "Level 11"
+      },
+      "children": []
+    },
+    "n12": {
+      "type": "HStack",
+      "props": {},
+      "children": [
+        "t12",
+        "n13"
+      ]
+    },
+    "t12": {
+      "type": "Text",
+      "props": {
+        "content": "Level 12"
+      },
+      "children": []
+    },
+    "n13": {
+      "type": "VStack",
+      "props": {},
+      "children": [
+        "t13",
+        "n14"
+      ]
+    },
+    "t13": {
+      "type": "Text",
+      "props": {
+        "content": "Level 13"
+      },
+      "children": []
+    },
+    "n14": {
+      "type": "HStack",
+      "props": {},
+      "children": [
+        "t14",
+        "n15"
+      ]
+    },
+    "t14": {
+      "type": "Text",
+      "props": {
+        "content": "Level 14"
+      },
+      "children": []
+    },
+    "n15": {
+      "type": "VStack",
+      "props": {},
+      "children": [
+        "t15",
+        "n16"
+      ]
+    },
+    "t15": {
+      "type": "Text",
+      "props": {
+        "content": "Level 15"
+      },
+      "children": []
+    },
+    "n16": {
+      "type": "HStack",
+      "props": {},
+      "children": [
+        "t16",
+        "n17"
+      ]
+    },
+    "t16": {
+      "type": "Text",
+      "props": {
+        "content": "Level 16"
+      },
+      "children": []
+    },
+    "n17": {
+      "type": "VStack",
+      "props": {},
+      "children": [
+        "t17",
+        "n18"
+      ]
+    },
+    "t17": {
+      "type": "Text",
+      "props": {
+        "content": "Level 17"
+      },
+      "children": []
+    },
+    "n18": {
+      "type": "HStack",
+      "props": {},
+      "children": [
+        "t18",
+        "n19"
+      ]
+    },
+    "t18": {
+      "type": "Text",
+      "props": {
+        "content": "Level 18"
+      },
+      "children": []
+    },
+    "n19": {
+      "type": "VStack",
+      "props": {},
+      "children": [
+        "t19",
+        "n20"
+      ]
+    },
+    "t19": {
+      "type": "Text",
+      "props": {
+        "content": "Level 19"
+      },
+      "children": []
+    },
+    "n20": {
+      "type": "HStack",
+      "props": {},
+      "children": [
+        "t20",
+        "n21"
+      ]
+    },
+    "t20": {
+      "type": "Text",
+      "props": {
+        "content": "Level 20"
+      },
+      "children": []
+    },
+    "n21": {
+      "type": "VStack",
+      "props": {},
+      "children": [
+        "t21",
+        "n22"
+      ]
+    },
+    "t21": {
+      "type": "Text",
+      "props": {
+        "content": "Level 21"
+      },
+      "children": []
+    },
+    "n22": {
+      "type": "HStack",
+      "props": {},
+      "children": [
+        "t22",
+        "n23"
+      ]
+    },
+    "t22": {
+      "type": "Text",
+      "props": {
+        "content": "Level 22"
+      },
+      "children": []
+    },
+    "n23": {
+      "type": "VStack",
+      "props": {},
+      "children": [
+        "t23",
+        "n24"
+      ]
+    },
+    "t23": {
+      "type": "Text",
+      "props": {
+        "content": "Level 23"
+      },
+      "children": []
+    },
+    "n24": {
+      "type": "HStack",
+      "props": {},
+      "children": [
+        "t24",
+        "n25"
+      ]
+    },
+    "t24": {
+      "type": "Text",
+      "props": {
+        "content": "Level 24"
+      },
+      "children": []
+    },
+    "n25": {
+      "type": "VStack",
+      "props": {},
+      "children": [
+        "t25",
+        "n26"
+      ]
+    },
+    "t25": {
+      "type": "Text",
+      "props": {
+        "content": "Level 25"
+      },
+      "children": []
+    },
+    "n26": {
+      "type": "HStack",
+      "props": {},
+      "children": [
+        "t26",
+        "n27"
+      ]
+    },
+    "t26": {
+      "type": "Text",
+      "props": {
+        "content": "Level 26"
+      },
+      "children": []
+    },
+    "n27": {
+      "type": "VStack",
+      "props": {},
+      "children": [
+        "t27",
+        "n28"
+      ]
+    },
+    "t27": {
+      "type": "Text",
+      "props": {
+        "content": "Level 27"
+      },
+      "children": []
+    },
+    "n28": {
+      "type": "HStack",
+      "props": {},
+      "children": [
+        "t28",
+        "n29"
+      ]
+    },
+    "t28": {
+      "type": "Text",
+      "props": {
+        "content": "Level 28"
+      },
+      "children": []
+    },
+    "n29": {
+      "type": "VStack",
+      "props": {},
+      "children": [
+        "t29",
+        "n30"
+      ]
+    },
+    "t29": {
+      "type": "Text",
+      "props": {
+        "content": "Level 29"
+      },
+      "children": []
+    },
+    "n30": {
+      "type": "HStack",
+      "props": {},
+      "children": [
+        "t30",
+        "n31"
+      ]
+    },
+    "t30": {
+      "type": "Text",
+      "props": {
+        "content": "Level 30"
+      },
+      "children": []
+    },
+    "n31": {
+      "type": "VStack",
+      "props": {},
+      "children": [
+        "t31",
+        "n32"
+      ]
+    },
+    "t31": {
+      "type": "Text",
+      "props": {
+        "content": "Level 31"
+      },
+      "children": []
+    },
+    "n32": {
+      "type": "HStack",
+      "props": {},
+      "children": [
+        "t32",
+        "n33"
+      ]
+    },
+    "t32": {
+      "type": "Text",
+      "props": {
+        "content": "Level 32"
+      },
+      "children": []
+    },
+    "n33": {
+      "type": "VStack",
+      "props": {},
+      "children": [
+        "t33",
+        "n34"
+      ]
+    },
+    "t33": {
+      "type": "Text",
+      "props": {
+        "content": "Level 33"
+      },
+      "children": []
+    },
+    "n34": {
+      "type": "HStack",
+      "props": {},
+      "children": [
+        "t34",
+        "n35"
+      ]
+    },
+    "t34": {
+      "type": "Text",
+      "props": {
+        "content": "Level 34"
+      },
+      "children": []
+    },
+    "n35": {
+      "type": "VStack",
+      "props": {},
+      "children": [
+        "t35",
+        "n36"
+      ]
+    },
+    "t35": {
+      "type": "Text",
+      "props": {
+        "content": "Level 35"
+      },
+      "children": []
+    },
+    "n36": {
+      "type": "HStack",
+      "props": {},
+      "children": [
+        "t36",
+        "n37"
+      ]
+    },
+    "t36": {
+      "type": "Text",
+      "props": {
+        "content": "Level 36"
+      },
+      "children": []
+    },
+    "n37": {
+      "type": "VStack",
+      "props": {},
+      "children": [
+        "t37",
+        "n38"
+      ]
+    },
+    "t37": {
+      "type": "Text",
+      "props": {
+        "content": "Level 37"
+      },
+      "children": []
+    },
+    "n38": {
+      "type": "HStack",
+      "props": {},
+      "children": [
+        "t38",
+        "n39"
+      ]
+    },
+    "t38": {
+      "type": "Text",
+      "props": {
+        "content": "Level 38"
+      },
+      "children": []
+    },
+    "n39": {
+      "type": "VStack",
+      "props": {},
+      "children": [
+        "t39",
+        "n40"
+      ]
+    },
+    "t39": {
+      "type": "Text",
+      "props": {
+        "content": "Level 39"
+      },
+      "children": []
+    },
+    "n40": {
+      "type": "Text",
+      "props": {
+        "content": "Leaf"
+      },
+      "children": []
+    }
+  },
+  "state": {}
+}

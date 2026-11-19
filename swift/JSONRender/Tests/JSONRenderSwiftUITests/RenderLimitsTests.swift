@@ -83,6 +83,13 @@ struct RenderLimitsTests {
         #expect(RenderPlan(spec: screenSpec([:], root: "missing"), limits: .standard).elementCount == 0)
     }
 
+    /// Chosen with `LayoutDepthBenchmark` (see ``RenderLimits``): the worst-case nesting they
+    /// admit lays out within 250 ms in a release build on an iOS 26.2 simulator.
+    @Test func defaultsBoundTheWorstCaseLayout() {
+        #expect(RenderLimits.standard == RenderLimits(maxDepth: 11, maxElements: 10_000, maxNestedFrames: 4))
+        #expect(FormSession().renderLimits == .standard)
+    }
+
     @Test func limitsAreAtLeastOne() {
         #expect(RenderLimits(maxDepth: 0, maxElements: -3) == RenderLimits(maxDepth: 1, maxElements: 1))
         let plan = RenderPlan(spec: chain(3), limits: RenderLimits(maxDepth: 0, maxElements: 0))

@@ -148,17 +148,28 @@ struct StyleIdentityTests {
 
         // The leaf is the last framed element that applies, then the first that is ignored.
         let wide: JSONValue = ["minWidth": 600]
-        let applied = framedChain(ElementStyle.maxNestedFrames - 1, frame: ["minWidth": 1], leafFrame: wide)
-        let ignored = framedChain(ElementStyle.maxNestedFrames, frame: ["minWidth": 1], leafFrame: wide)
+        let applied = framedChain(RenderLimits.standard.maxNestedFrames - 1, frame: ["minWidth": 1], leafFrame: wide)
+        let ignored = framedChain(RenderLimits.standard.maxNestedFrames, frame: ["minWidth": 1], leafFrame: wide)
         #expect(ScreenHosting.fittingSize(FormSession(spec: applied)).width >= 600)
         #expect(ScreenHosting.fittingSize(FormSession(spec: ignored)).width < 600)
     }
 
-    /// Only frames that apply count towards ``ElementStyle/maxNestedFrames``: unset
+    /// The cap is the session's ``RenderLimits/maxNestedFrames``: a host can raise it.
+    @Test func theFrameCapFollowsTheSessionLimits() {
+        let wide: JSONValue = ["minWidth": 600]
+        let spec = framedChain(6, frame: ["minWidth": 1], leafFrame: wide)
+        #expect(ScreenHosting.fittingSize(FormSession(spec: spec)).width < 600, "6 framed ancestors exceed the default 4")
+        let raised = FormSession(spec: spec, renderLimits: RenderLimits(maxNestedFrames: 7))
+        #expect(ScreenHosting.fittingSize(raised).width >= 600)
+        let none = FormSession(spec: framedChain(0, frame: nil, leafFrame: wide), renderLimits: RenderLimits(maxNestedFrames: 0))
+        #expect(ScreenHosting.fittingSize(none).width < 600, "0 applies no frame")
+    }
+
+    /// Only frames that apply count towards ``RenderLimits/maxNestedFrames``: unset
     /// expressions, nulls and malformed values on the ancestors leave the leaf's frame alone.
     @Test func onlyAppliedFramesCountTowardsTheNestingCap() {
         let wide: JSONValue = ["minWidth": 600]
-        let levels = ElementStyle.maxNestedFrames + 4
+        let levels = RenderLimits.standard.maxNestedFrames + 4
         for inert: JSONValue in [["$state": "/unset"], "wide", ["alignment": "top"], [:], ["maxWidth": "big"]] {
             let spec = framedChain(levels, frame: inert, leafFrame: wide)
             #expect(ScreenHosting.fittingSize(FormSession(spec: spec)).width >= 600, "ancestors framed with \(inert)")

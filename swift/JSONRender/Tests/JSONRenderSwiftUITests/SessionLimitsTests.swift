@@ -102,7 +102,8 @@ struct SessionLimitsTests {
     }
 
     @Test func childReferencesAreBounded() {
-        let limits = RenderLimits(maxElements: 1_000)
+        // Deep enough to reach the fanned-out leaves 13 levels down.
+        let limits = RenderLimits(maxDepth: 32, maxElements: 1_000)
         let shared = RenderPlan(spec: HostileSpecs.exponential(levels: 12, fanOut: 100_000), limits: limits)
         #expect(shared.elementCount <= 1_000)
         #expect(shared.skippedReferences <= 1_000)
@@ -169,6 +170,9 @@ struct RuntimeLimitTests {
         limits.maxElements = 0
         limits.maxDepth = -4
         #expect(limits == RenderLimits(maxDepth: 1, maxElements: 1))
+        limits.maxNestedFrames = -1
+        #expect(limits.maxNestedFrames == 0)
+        #expect(RenderLimits(maxNestedFrames: -3).maxNestedFrames == 0)
 
         let session = FormSession(spec: HostileSpecs.chain(10))
         session.renderLimits.maxElements = 0
