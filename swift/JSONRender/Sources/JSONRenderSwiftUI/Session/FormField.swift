@@ -37,12 +37,21 @@ public struct FormField: Sendable, Hashable {
     static func fields(
         in spec: Spec, state: JSONValue, includeHidden: Bool = false, limits: RenderLimits = .standard
     ) -> [FormField] {
-        fields(in: RenderPlan(spec: spec, limits: limits), spec: spec, state: state, includeHidden: includeHidden)
+        var mounts = MountResolver(plan: RenderPlan(spec: spec, limits: limits), spec: spec, state: state)
+        return fields(mounts: &mounts, includeHidden: includeHidden)
     }
 
-    /// Fields among the mounted elements of `plan` (computed for `spec`).
-    static func fields(in plan: RenderPlan, spec: Spec, state: JSONValue, includeHidden: Bool = false) -> [FormField] {
-        plan.mountedElements(in: spec, state: state, includeHidden: includeHidden)
-            .compactMap { FormField(key: $0.key, element: $0.element) }
+    /// Fields among the instances of `mounts.plan`, each key once, in render order. Looks only at
+    /// the plan's field instances (and their ancestors' visibility).
+    static func fields(mounts: inout MountResolver, includeHidden: Bool = false) -> [FormField] {
+        var listed: Set<String> = []
+        var fields: [FormField] = []
+        for instance in mounts.plan.fieldInstances where includeHidden || mounts.isMounted(instance) {
+            let key = mounts.plan.instances[instance].key
+            guard listed.insert(key).inserted, let element = mounts.spec.elements[key],
+                  let field = FormField(key: key, element: element) else { continue }
+            fields.append(field)
+        }
+        return fields
     }
 }

@@ -242,7 +242,7 @@ struct ChartRenderingTests {
         let element = Element(json: ["type": "BarChart", "props": [:], "children": []])!
         let context = ComponentContext(
             key: "c", element: element, props: Props(["data": data, "xKey": "x", "yKey": "y"]),
-            session: FormSession(), bindings: [:], ancestors: [], localValues: .constant([:])
+            session: FormSession(), bindings: [:]
         )
         let renderer = ImageRenderer(content: ChartComponent(context: context, kind: kind).frame(width: 320))
         return renderer.cgImage

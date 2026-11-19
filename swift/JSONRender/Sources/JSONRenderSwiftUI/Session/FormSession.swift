@@ -32,18 +32,44 @@ public final class FormSession {
     @ObservationIgnored public var validators: [String: ValidationFunction]
 
     /// The spec being rendered. May be partial while streaming.
+    ///
+    /// Assigning the spec the session already has (the same value, e.g. a stream compiler's
+    /// result re-assigned without new patches) does nothing. Any other assignment re-plans and
+    /// reconciles within ``renderLimits``; specs are never compared element by element, so the
+    /// cost does not grow with content past the limits.
     public var spec: Spec? {
+        get {
+            access(keyPath: \.spec)
+            return storedSpec
+        }
+        set {
+            let oldSpec = storedSpec
+            if let newValue, let oldSpec, newValue.isIdentical(to: oldSpec) { return }
+            if newValue == nil, oldSpec == nil { return }
+            // Not the generated setter: it would compare the specs structurally to decide
+            // whether to notify, walking the whole element map.
+            withMutation(keyPath: \.spec) { storedSpec = newValue }
+            specDidChange(from: oldSpec)
+        }
+    }
+    @ObservationIgnored private var storedSpec: Spec?
+
+    /// How much of the spec renders. The single source of the limits: the renderer draws, and
+    /// validation, `submit` and `watch` cover, only the elements within them. Changing them
+    /// reconciles validation like a spec update.
+    public var renderLimits: RenderLimits {
         didSet {
-            renderPlanCache = nil
-            specDidChange(from: oldValue)
+            guard renderLimits != oldValue else { return }
+            planDidChange()
         }
     }
 
-    /// How much of the spec renders. The single source of the limits: the renderer draws, and
-    /// validation, `submit` and `watch` cover, only the elements within them.
-    public var renderLimits: RenderLimits {
-        didSet { renderPlanCache = nil }
-    }
+    /// Which component types render their children, from the registry the view renders with
+    /// (see ``adopt(_:)``). Read by ``ComponentContext/children`` and the ``RenderPlan``.
+    private(set) var childPolicy: ChildPolicy = .builtIn
+
+    /// Values of unbound input props, per element instance.
+    @ObservationIgnored let localValues = LocalValueStore()
 
     /// The state the form resets to (`spec.state` of the current spec).
     public private(set) var initialState: JSONValue
@@ -69,13 +95,16 @@ public final class FormSession {
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var watchTasks: [String: (id: UUID, task: Task<Void, Never>)] = [:]
     @ObservationIgnored private var renderPlanCache: RenderPlan?
+    /// Plan instances whose visibility watcher dispatch and currentness checks evaluated
+    /// (instrumentation for the scaling tests).
+    @ObservationIgnored private(set) var watcherMountChecks = 0
 
     public init(
         spec: Spec? = nil,
         validators: [String: ValidationFunction] = [:],
         renderLimits: RenderLimits = .standard
     ) {
-        self.spec = spec
+        storedSpec = spec
         self.validators = validators
         self.renderLimits = renderLimits
         let seed = spec?.state ?? .object([:])
@@ -89,13 +118,14 @@ public final class FormSession {
     /// Seeding and merging `spec.state` is initialization, not a user change: it neither
     /// triggers change-validation nor fires `watch` bindings.
     private func specDidChange(from oldSpec: Spec?) {
-        guard spec != oldSpec else { return }
+        renderPlanCache = nil
         let newSeed = spec?.state ?? .object([:])
         if spec?.root != oldSpec?.root {
             generation += 1
             cancelWatchers { _ in true }
             initialState = newSeed
             validation.reset()
+            localValues.removeAll { _ in true }
             seeding { store.replace(with: newSeed) }
             return
         }
@@ -104,46 +134,63 @@ public final class FormSession {
             initialState = newSeed
             seeding { store.replace(with: merged) }
         }
-        cancelWatchers { [spec] key in spec?.elements[key]?.watch.isEmpty != false }
-        reconcileValidation()
+        planDidChange()
     }
 
-    /// After a same-root spec update: clears state of fields no longer rendered (removed,
-    /// rebound or cut off by ``renderLimits``) and re-runs validation for validated fields,
-    /// whose checks may have changed. Hidden-but-present fields keep their state.
-    private func reconcileValidation() {
+    /// After the plan changed with the same root (a spec update, new limits or a new child
+    /// policy): clears the validation state of fields no longer rendered (removed, rebound or
+    /// cut off) and re-runs validation for validated fields, whose checks may have changed; drops
+    /// the local values of instances no longer rendered; stops watchers of elements that no
+    /// longer watch or render. Hidden-but-present fields keep their state.
+    private func planDidChange() {
+        renderPlanCache = nil
         guard let spec else { return }
-        let state = store.peek(at: "") ?? .object([:])
         let plan = renderPlan
-        let declaredPaths = Set(FormField.fields(in: plan, spec: spec, state: state, includeHidden: true).map(\.path))
+        localValues.removeAll { plan.instance(at: $0) == nil }
+        cancelWatchers { key in
+            spec.elements[key]?.watch.isEmpty != false || plan.instancesByKey[key] == nil
+        }
+        var mounts = MountResolver(plan: plan, spec: spec, state: store.peek(at: "") ?? .object([:]))
+        let declaredPaths = Set(FormField.fields(mounts: &mounts, includeHidden: true).map(\.path))
         for field in validation.fieldsWithState where !declaredPaths.contains(field.path) {
             field.reset()
         }
-        for field in FormField.fields(in: plan, spec: spec, state: state) where validation.field(field.path).validated {
+        for field in FormField.fields(mounts: &mounts) where validation.field(field.path).validated {
             validate(field)
         }
     }
 
+    /// Uses `policy` to decide which elements' children render. ``JSONRenderView`` calls it with
+    /// its registry's policy on every render; a change re-plans and, once the current view
+    /// update is over, reconciles validation and watchers.
+    func adopt(_ policy: ChildPolicy) {
+        guard policy != childPolicy else { return }
+        childPolicy = policy
+        renderPlanCache = nil
+        Task { @MainActor [weak self] in self?.planDidChange() }
+    }
+
     // MARK: Rendering
 
-    /// Which parts of the spec render within ``renderLimits``; cached until the spec or the
-    /// limits change. Reading it observes both.
+    /// Which parts of the spec render within ``renderLimits``; cached until the spec, the
+    /// limits or the child policy change. Reading it observes all three.
     var renderPlan: RenderPlan { renderPlan(limits: renderLimits) }
 
-    /// Which parts of the spec render within `limits`; cached until the spec changes. Reading
-    /// it observes ``spec``.
+    /// Which parts of the spec render within `limits`; cached until the spec or the child policy
+    /// change. Reading it observes both.
     func renderPlan(limits: RenderLimits) -> RenderPlan {
         let spec = spec
-        if let cached = renderPlanCache, cached.limits == limits { return cached }
-        let plan = RenderPlan(spec: spec, limits: limits)
+        let policy = childPolicy
+        if let cached = renderPlanCache, cached.limits == limits, cached.childPolicy == policy { return cached }
+        let plan = RenderPlan(spec: spec, limits: limits, childPolicy: policy)
         renderPlanCache = plan
         return plan
     }
 
-    /// Elements mounted with the current state (see ``RenderPlan/mountedElements(in:state:includeHidden:)``).
-    private func mountedElements(state: JSONValue) -> [(key: String, element: Element)] {
-        guard let spec else { return [] }
-        return renderPlan.mountedElements(in: spec, state: state)
+    /// Resolves which plan instances mount with the current state.
+    private func mountResolver(state: JSONValue? = nil) -> MountResolver? {
+        guard let spec else { return nil }
+        return MountResolver(plan: renderPlan, spec: spec, state: state ?? store.peek(at: "") ?? .object([:]))
     }
 
     // MARK: Fields
@@ -151,8 +198,8 @@ public final class FormSession {
     /// Fields (elements with `checks` bound via `$bindState`) currently visible and within
     /// ``renderLimits``.
     public var visibleFields: [FormField] {
-        guard let spec else { return [] }
-        return FormField.fields(in: renderPlan, spec: spec, state: store.peek(at: "") ?? .object([:]))
+        guard var mounts = mountResolver() else { return [] }
+        return FormField.fields(mounts: &mounts)
     }
 
     /// Runs validation for one field and records the result.
@@ -242,16 +289,28 @@ public final class FormSession {
     }
 
     /// Fires `watch` bindings of mounted (visible, within ``renderLimits``) elements whose
-    /// watched value changed.
+    /// watched value changed, in render order.
     /// Each element runs one chain at a time (a newer change cancels the older chain), and
     /// a chain stops once its element is removed, hidden or a new root is loaded.
+    ///
+    /// Only the plan's watched pointers are compared and only the instances watching a changed
+    /// one are checked, so the cost follows the watchers, not the size of the spec.
     private func fireWatchers(_ change: StateStore.Change) {
-        for (key, element) in mountedElements(state: change.newState) where !element.watch.isEmpty {
+        guard var mounts = mountResolver(state: change.newState) else { return }
+        let plan = mounts.plan
+        let changed = plan.watchers.filter { change.oldState.value(at: $0.key) != change.newState.value(at: $0.key) }
+        guard !changed.isEmpty else { return }
+        var started: Set<String> = []
+        for instance in Set(changed.values.joined()).sorted() {
+            let key = plan.instances[instance].key
+            guard !started.contains(key), mounts.isMounted(instance), let element = mounts.spec.elements[key] else { continue }
+            started.insert(key)
             let triggered = element.watch.sorted(by: { $0.key < $1.key })
-                .filter { change.oldState.value(at: $0.key) != change.newState.value(at: $0.key) }
+                .filter { changed[$0.key] != nil }
                 .flatMap(\.value)
-            if !triggered.isEmpty { startWatcher(key: key, bindings: triggered) }
+            startWatcher(key: key, bindings: triggered)
         }
+        watcherMountChecks += mounts.evaluated
     }
 
     private func startWatcher(key: String, bindings: [ActionBinding]) {
@@ -266,11 +325,15 @@ public final class FormSession {
         watchTasks[key] = (id, task)
     }
 
+    /// Whether a watcher chain of `key` may go on: same root, the element still watches and one
+    /// of its instances mounts. Checks only that element's instances and their ancestors.
     private func isWatcherCurrent(key: String, generation: Int) -> Bool {
-        guard !Task.isCancelled, generation == self.generation, spec?.elements[key]?.watch.isEmpty == false else {
+        guard !Task.isCancelled, generation == self.generation, spec?.elements[key]?.watch.isEmpty == false,
+              var mounts = mountResolver() else {
             return false
         }
-        return mountedElements(state: store.peek(at: "") ?? .object([:])).contains { $0.key == key }
+        defer { watcherMountChecks += mounts.evaluated }
+        return mounts.isMounted(key: key)
     }
 
     private func cancelWatchers(where shouldCancel: (String) -> Bool) {

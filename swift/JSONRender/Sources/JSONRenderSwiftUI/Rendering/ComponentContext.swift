@@ -4,7 +4,8 @@ import SwiftUI
 ///
 /// Props are already resolved against state. Inputs read and write their value through
 /// ``binding(_:emitsChange:finishesEditing:)``, which targets the `$bindState` pointer
-/// (or element-local storage when the prop is not bound).
+/// (or, when the prop is not bound, a value the session keeps for this element instance, so it
+/// survives the views being rebuilt).
 @MainActor
 public struct ComponentContext {
     /// Element key in the spec.
@@ -16,12 +17,25 @@ public struct ComponentContext {
     /// Prop name → bound state pointer (`$bindState`).
     public let bindings: [String: String]
 
-    let ancestors: [String]
-    let localValues: Binding<[String: JSONValue]>
+    /// Where this instance of the element renders (the keys from the root to it).
+    let path: InstancePath
 
-    /// The element's child elements, rendered in order. Missing keys are skipped.
+    init(
+        key: String, element: Element, props: Props, session: FormSession, bindings: [String: String],
+        path: InstancePath? = nil
+    ) {
+        self.key = key
+        self.element = element
+        self.props = props
+        self.session = session
+        self.bindings = bindings
+        self.path = path ?? [key]
+    }
+
+    /// The element's child elements, rendered in order. Missing keys are skipped. Empty for
+    /// components registered as not accepting children.
     public var children: ElementChildren {
-        ElementChildren(keys: element.children, ancestors: ancestors + [key])
+        ElementChildren(keys: session.childPolicy.rendersChildren(element.type) ? element.children : [], parent: path)
     }
 
     /// The validation field this element represents, if it has `checks` and a binding.
@@ -41,20 +55,20 @@ public struct ComponentContext {
     ///   - finishesEditing: treat each write as the end of editing (validates
     ///     `validateOn: "blur"` fields); use for controls without a focus state.
     public func binding(_ prop: String, emitsChange: Bool = true, finishesEditing: Bool = false) -> Binding<JSONValue?> {
-        let path = bindings[prop]
+        let pointer = bindings[prop]
         let session = session
         let props = props
-        let localValues = localValues
+        let instance = path
         return Binding(
             get: {
-                if let path { return session.store.value(at: path) }
-                return localValues.wrappedValue[prop] ?? props[prop]
+                if let pointer { return session.store.value(at: pointer) }
+                return session.localValues.value(prop, at: instance) ?? props[prop]
             },
             set: { newValue in
-                if let path {
-                    session.store.set(newValue, at: path)
+                if let pointer {
+                    session.store.set(newValue, at: pointer)
                 } else {
-                    localValues.wrappedValue[prop] = newValue ?? .null
+                    session.localValues.set(newValue ?? .null, for: prop, at: instance)
                 }
                 if finishesEditing { didFinishEditing() }
                 if emitsChange { emit("change") }

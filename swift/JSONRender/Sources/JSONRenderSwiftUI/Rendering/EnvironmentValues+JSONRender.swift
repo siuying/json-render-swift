@@ -16,12 +16,14 @@ extension View {
         transformEnvironment(\.jsonRenderActionHandlers) { $0[action] = handler }
     }
 
-    /// Adds or overrides the renderer for a component type.
+    /// Adds or overrides the renderer for a component type (see
+    /// ``ComponentRegistry/register(_:acceptsChildren:content:)``).
     public func jsonRenderComponent<Content: View>(
         _ type: String,
+        acceptsChildren: Bool = true,
         @ViewBuilder content: @escaping @MainActor @Sendable (ComponentContext) -> Content
     ) -> some View {
-        transformEnvironment(\.jsonRenderRegistry) { $0.register(type, content: content) }
+        transformEnvironment(\.jsonRenderRegistry) { $0.register(type, acceptsChildren: acceptsChildren, content: content) }
     }
 
     /// Replaces the component registry.

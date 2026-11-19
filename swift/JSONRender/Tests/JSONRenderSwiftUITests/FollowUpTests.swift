@@ -110,7 +110,7 @@ struct FollowUpTests {
         ]))
         let context = ComponentContext(
             key: "plan", element: element, props: Props(Expressions.resolveProps(props, state: session.store)),
-            session: session, bindings: Expressions.bindings(in: props), ancestors: [], localValues: .constant([:])
+            session: session, bindings: Expressions.bindings(in: props)
         )
         #expect(PickerComponent(context: context).showsFieldTitle == showsTitle)
     }

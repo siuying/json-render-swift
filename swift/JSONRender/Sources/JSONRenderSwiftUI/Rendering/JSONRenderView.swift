@@ -14,6 +14,7 @@ public struct JSONRenderView: View {
 
     @Environment(\.jsonRenderActionHandlers) private var actionHandlers
     @Environment(\.openURL) private var openURL
+    @Environment(\.jsonRenderRegistry) private var registry
 
     public init(session: FormSession) {
         self.session = session
@@ -23,7 +24,7 @@ public struct JSONRenderView: View {
         let _ = attachEnvironment()
         Group {
             if let root = session.spec?.root {
-                ElementView(key: root, ancestors: [])
+                ElementView(key: root, parent: .empty)
             }
         }
         .environment(session)
@@ -61,10 +62,13 @@ public struct JSONRenderView: View {
         )
     }
 
-    /// Hands environment-provided handlers to the session's (unobserved) dispatcher.
+    /// Hands environment-provided handlers to the session's (unobserved) dispatcher, and the
+    /// registry's ``ChildPolicy`` to the session, so the plan descends exactly where the
+    /// components render children.
     private func attachEnvironment() {
         session.actions.environmentHandlers = actionHandlers
         let openURL = openURL
         session.openURLAction = { openURL($0) }
+        session.adopt(registry.childPolicy)
     }
 }

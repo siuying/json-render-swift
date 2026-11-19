@@ -152,8 +152,7 @@ struct ScreenStyleTests {
         let context = ComponentContext(
             key: "root", element: element,
             props: Props(Expressions.resolveProps(element.props, state: session.store)),
-            session: session, bindings: Expressions.bindings(in: element.props),
-            ancestors: [], localValues: .constant([:])
+            session: session, bindings: Expressions.bindings(in: element.props)
         )
         context.binding("isExpanded", emitsChange: false).wrappedValue = .bool(false)
         #expect(session.store.value(at: "/ui/open") == .bool(false))

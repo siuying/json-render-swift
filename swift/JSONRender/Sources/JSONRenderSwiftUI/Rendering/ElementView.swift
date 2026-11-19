@@ -6,14 +6,14 @@ import SwiftUI
 /// specs), hidden elements and reference cycles.
 struct ElementView: View {
     let key: String
-    let ancestors: [String]
+    /// The path of the parent instance (empty for the root).
+    let parent: InstancePath
 
     @Environment(FormSession.self) private var session
     @Environment(\.jsonRenderRegistry) private var registry
-    @State private var localValues: [String: JSONValue] = [:]
 
     var body: some View {
-        if !ancestors.contains(key),
+        if !parent.contains(key: key),
            let element = session.spec?.elements[key],
            Visibility.evaluate(element.visible, state: session.store)
         {
@@ -23,8 +23,7 @@ struct ElementView: View {
                 props: Props(Expressions.resolveProps(element.props, state: session.store)),
                 session: session,
                 bindings: Expressions.bindings(in: element.props),
-                ancestors: ancestors,
-                localValues: $localValues
+                path: parent.appending(key)
             )
             if let render = registry.renderer(for: element.type) {
                 // Whether modifiers apply depends only on the registry and the type, never on
@@ -46,18 +45,19 @@ struct ElementView: View {
 /// visited is looked at, so a huge `children` list costs no more than the plan allows.
 public struct ElementChildren: View {
     let keys: [String]
-    let ancestors: [String]
+    /// The path of the element whose children these are.
+    let parent: InstancePath
 
     @Environment(FormSession.self) private var session
 
     public var isEmpty: Bool { keys.isEmpty }
 
     public var body: some View {
-        let limit = session.renderPlan.childLimit(at: ancestors) ?? keys.count
+        let limit = session.renderPlan.childLimit(at: parent) ?? keys.count
         var seen: Set<String> = []
         let unique = keys.prefix(limit).filter { seen.insert($0).inserted }
         ForEach(unique, id: \.self) { key in
-            ElementView(key: key, ancestors: ancestors)
+            ElementView(key: key, parent: parent)
         }
         if limit < keys.count {
             RenderLimitPlaceholder()

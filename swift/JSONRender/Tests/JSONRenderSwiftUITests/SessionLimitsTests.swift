@@ -160,6 +160,113 @@ struct SessionLimitsTests {
     }
 }
 
+/// Limits set at runtime are normalized, and every change of the plan reconciles validation.
+@Suite("Render limits: runtime changes")
+@MainActor
+struct RuntimeLimitTests {
+    @Test func limitsCannotBeDisabled() {
+        var limits = RenderLimits.standard
+        limits.maxElements = 0
+        limits.maxDepth = -4
+        #expect(limits == RenderLimits(maxDepth: 1, maxElements: 1))
+
+        let session = FormSession(spec: HostileSpecs.chain(10))
+        session.renderLimits.maxElements = 0
+        #expect(session.renderLimits.maxElements == 1)
+        #expect(session.renderPlan.elementCount == 1, "a non-positive budget renders the root only")
+        session.renderLimits.maxDepth = -1
+        #expect(session.renderPlan.elementCount == 1)
+    }
+
+    @Test func limitChangesReconcileValidation() {
+        let session = FormSession(spec: screenSpec([
+            "root": ["type": "VStack", "children": ["middle"]],
+            "middle": ["type": "VStack", "children": ["field"]],
+            "field": HostileSpecs.requiredField(),
+        ]))
+        #expect(!session.validateAll())
+        #expect(session.validation.field("/name").errors == ["Required"])
+
+        session.renderLimits.maxDepth = 2
+        #expect(session.validation.field("/name").errors.isEmpty, "a cut-off field drops its result")
+        session.renderLimits.maxDepth = 32
+        #expect(session.validation.field("/name").errors.isEmpty, "raising the limit does not restore the old error")
+        #expect(!session.validation.field("/name").validated)
+        #expect(!session.validateAll())
+    }
+}
+
+/// Session work on a state change or a spec assignment follows the watchers, fields and render
+/// budget, not the size of the spec.
+@Suite("Session scaling")
+@MainActor
+struct SessionScalingTests {
+    /// A VStack of `watchers` Texts that each watch `/trigger`, plus `idle` Texts that don't.
+    private func watchingSpec(watchers: Int, idle: Int = 0) -> Spec {
+        var elements: [String: JSONValue] = [:]
+        var children: [JSONValue] = []
+        for index in 0..<watchers {
+            elements["w\(index)"] = ["type": "Text", "watch": ["/trigger": ["action": "ping"]]]
+            children.append(.string("w\(index)"))
+        }
+        for index in 0..<idle {
+            elements["i\(index)"] = ["type": "Text"]
+            children.append(.string("i\(index)"))
+        }
+        elements["root"] = ["type": "VStack", "children": .array(children)]
+        return screenSpec(elements)
+    }
+
+    /// Fires every watcher once; returns the visibility evaluations dispatch and the
+    /// currentness checks around each action needed.
+    private func dispatchCost(watchers: Int, idle: Int = 0) async -> Int {
+        let session = FormSession(spec: watchingSpec(watchers: watchers, idle: idle))
+        var pings = 0
+        session.actions.register("ping") { _, _ in pings += 1 }
+        session.store.set(true, at: "/trigger")
+        while pings < watchers { await Task.yield() }
+        for _ in 0..<20 { await Task.yield() }
+        return session.watcherMountChecks
+    }
+
+    @Test func watcherDispatchGrowsLinearly() async {
+        let small = await dispatchCost(watchers: 250)
+        let large = await dispatchCost(watchers: 1_000)
+        // Four times the watchers: linear work grows about 4×, per-check rescans 16×.
+        #expect(large <= small * 5, "dispatch cost \(small) → \(large)")
+        #expect(large <= 1_000 * 8, "a few checks per watcher, each of its instance and the root: \(large)")
+    }
+
+    @Test func watcherDispatchIgnoresElementsThatDontWatch() async {
+        let alone = await dispatchCost(watchers: 50)
+        let crowded = await dispatchCost(watchers: 50, idle: 5_000)
+        #expect(crowded == alone, "5,000 idle elements changed the dispatch cost: \(alone) → \(crowded)")
+    }
+
+    /// Assigning a spec never compares it element by element with the previous one, so content
+    /// past the render limits adds no work.
+    @Test func specAssignmentDoesNotWalkContentPastTheLimits() {
+        let references = JSONValue.array(Array(repeating: "x", count: 1_000_000))
+        let document: JSONValue = [
+            "root": "root",
+            "elements": ["root": ["type": "VStack", "children": references], "x": ["type": "Text"]],
+        ]
+        let first = Spec(json: document), second = Spec(json: document)
+        let clock = ContinuousClock()
+        let comparison = clock.measure { #expect(first == second) }
+
+        let session = FormSession(spec: first, renderLimits: RenderLimits(maxElements: 10))
+        let assignment = clock.measure {
+            session.spec = second
+            session.spec = second
+            _ = session.visibleFields
+        }
+        #expect(session.renderPlan.elementCount == 2)
+        #expect(session.renderPlan.skippedReferences == 10, "the plan stops at the budget")
+        #expect(assignment * 10 < comparison, "assignment \(assignment) vs one structural comparison \(comparison)")
+    }
+}
+
 private extension JSONValue {
     /// The spec document with `state` replaced.
     func merging(state: JSONValue) -> JSONValue {

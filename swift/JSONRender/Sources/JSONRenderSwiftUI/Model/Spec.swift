@@ -16,6 +16,11 @@ public struct Spec: Sendable, Hashable {
     /// Initial state (`spec.state`), if present.
     public let state: JSONValue?
 
+    /// Shared by copies of this value and by nothing else, so "is this the same spec" is one
+    /// pointer comparison (see ``isIdentical(to:)``).
+    private final class Identity: Sendable {}
+    private let identity = Identity()
+
     public init(json: JSONValue) {
         self.json = json
         root = json["root"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
@@ -45,6 +50,21 @@ public struct Spec: Sendable, Hashable {
     /// The root element, when both the key and the element are present.
     public var rootElement: Element? {
         root.flatMap { elements[$0] }
+    }
+
+    /// Whether `other` is a copy of this value (made by assignment, not decoded or built again).
+    /// Constant time; specs that are only equal are not identical.
+    public func isIdentical(to other: Spec) -> Bool {
+        identity === other.identity
+    }
+
+    /// Specs are equal when their documents are; everything else is derived from ``json``.
+    public static func == (lhs: Spec, rhs: Spec) -> Bool {
+        lhs.isIdentical(to: rhs) || lhs.json == rhs.json
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(json)
     }
 }
 

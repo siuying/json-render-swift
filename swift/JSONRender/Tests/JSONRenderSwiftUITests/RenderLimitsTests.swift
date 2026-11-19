@@ -55,7 +55,7 @@ struct RenderLimitsTests {
         var path = ["a0"]
         for level in 1...40 { path.append("a\(level)") }
         #expect(plan.childLimit(at: ["a0"]) == 1, "only the first child of the root renders")
-        #expect(plan.childLimit(at: Array(path.prefix(2))) != nil)
+        #expect(plan.childLimit(at: InstancePath(keys: Array(path.prefix(2)))) != nil)
     }
 
     @Test func elementsBudgetCutsAtTheExactInstance() {

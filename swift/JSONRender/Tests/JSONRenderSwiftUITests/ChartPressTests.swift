@@ -18,7 +18,7 @@ struct ChartPressTests {
         let session = FormSession(spec: spec)
         let datum: JSONValue = ["label": "West", "value": 4]
         let element = try #require(spec.elements["chart"])
-        let context = ComponentContext(key: "chart", element: element, props: Props([:]), session: session, bindings: [:], ancestors: [], localValues: .constant([:]))
+        let context = ComponentContext(key: "chart", element: element, props: Props([:]), session: session, bindings: [:])
         context.emit("press", datum: datum)
         for _ in 0..<50 where session.store.value(at: "/selected") == nil { await Task.yield() }
         #expect(session.store.value(at: "/selected") == datum)
