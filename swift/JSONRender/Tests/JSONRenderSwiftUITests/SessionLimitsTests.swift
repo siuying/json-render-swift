@@ -155,7 +155,7 @@ struct SessionLimitsTests {
         var pings: [String] = []
         session.actions.register("ping") { params, _ in pings.append(params["from"]?.stringValue ?? "") }
         session.store.set(true, at: "/trigger")
-        while pings.isEmpty { await Task.yield() }
+        #expect(await eventually { !pings.isEmpty })
         for _ in 0..<50 { await Task.yield() }
         #expect(pings == ["inside"])
     }
@@ -221,14 +221,17 @@ struct SessionScalingTests {
         return screenSpec(elements)
     }
 
+    #if DEBUG
     /// Fires every watcher once; returns the visibility evaluations dispatch and the
-    /// currentness checks around each action needed.
+    /// currentness checks around each action needed. A watcher that never fires fails the test
+    /// (bounded wait) instead of hanging it.
     private func dispatchCost(watchers: Int, idle: Int = 0) async -> Int {
         let session = FormSession(spec: watchingSpec(watchers: watchers, idle: idle))
         var pings = 0
         session.actions.register("ping") { _, _ in pings += 1 }
         session.store.set(true, at: "/trigger")
-        while pings < watchers { await Task.yield() }
+        let fired = await eventually { pings >= watchers }
+        #expect(fired, "\(pings) of \(watchers) watchers fired")
         for _ in 0..<20 { await Task.yield() }
         return session.watcherMountChecks
     }
@@ -272,6 +275,7 @@ struct SessionScalingTests {
         let crowded = await dispatchCost(watchers: 50, idle: 5_000)
         #expect(crowded == alone, "5,000 idle elements changed the dispatch cost: \(alone) → \(crowded)")
     }
+    #endif
 
     /// Assigning a spec never compares it element by element with the previous one, so content
     /// past the render limits adds no work.

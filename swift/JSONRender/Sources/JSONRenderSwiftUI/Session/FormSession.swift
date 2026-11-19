@@ -103,9 +103,11 @@ public final class FormSession {
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var watchTasks: [String: (id: UUID, task: Task<Void, Never>)] = [:]
     @ObservationIgnored private var renderPlanCache: RenderPlan?
+    #if DEBUG
     /// Plan instances whose visibility watcher dispatch and currentness checks evaluated
-    /// (instrumentation for the scaling tests).
+    /// (instrumentation for the scaling tests, DEBUG builds only).
     @ObservationIgnored private(set) var watcherMountChecks = 0
+    #endif
 
     public init(
         spec: Spec? = nil,
@@ -341,7 +343,9 @@ public final class FormSession {
                 .flatMap(\.value)
             startWatcher(key: key, bindings: triggered)
         }
+        #if DEBUG
         watcherMountChecks += mounts.evaluated
+        #endif
     }
 
     private func startWatcher(key: String, bindings: [ActionBinding]) {
@@ -363,7 +367,9 @@ public final class FormSession {
               var mounts = mountResolver() else {
             return false
         }
+        #if DEBUG
         defer { watcherMountChecks += mounts.evaluated }
+        #endif
         return mounts.isMounted(key: key)
     }
 
