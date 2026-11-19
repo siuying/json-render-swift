@@ -15,10 +15,10 @@ extension ComponentRegistry {
         registry.appliesStyleModifiers = true
 
         // Forms components with screen-only props.
-        registry.register("VStack", contract: VStackComponent.screenContract) { VStackComponent(context: $0) }
-        registry.register("HStack", contract: HStackComponent.screenContract) { HStackComponent(context: $0) }
-        registry.register("Text", contract: TextComponent.screenContract) { TextComponent(context: $0) }
-        registry.register("Button", contract: ButtonComponent.screenContract) { ButtonComponent(context: $0) }
+        registry.register("VStack", contract: VStackComponent.screenContract) { VStackComponent(context: $0, variant: .screen) }
+        registry.register("HStack", contract: HStackComponent.screenContract) { HStackComponent(context: $0, variant: .screen) }
+        registry.register("Text", contract: TextComponent.screenContract) { TextComponent(context: $0, variant: .screen) }
+        registry.register("Button", contract: ButtonComponent.screenContract) { ButtonComponent(context: $0, variant: .screen) }
 
         // Layout.
         registry.register("ScrollView", contract: ScrollViewComponent.contract) { ScrollViewComponent(context: $0) }

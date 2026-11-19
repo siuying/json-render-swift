@@ -50,10 +50,12 @@ private enum FontWeightToken: String, CaseIterable {
     }
 }
 
-/// `Text` — `content`, `style`, `color` (forms); `weight`, `alignment`, `lineLimit` (screens).
-/// Without `color` the text inherits the foreground style (e.g. a `foreground` modifier).
+/// `Text` — `content`, `style`, plus `color` (forms; `.primary` when unset) or `weight`,
+/// `alignment`, `lineLimit` (screens, where the text inherits the foreground style, e.g. from a
+/// `foreground` modifier).
 struct TextComponent: View {
     let context: ComponentContext
+    let variant: CatalogVariant
 
     nonisolated static let formsContract = ComponentContract(props: [
         "content": [], "style": TextStyleToken.names, "color": TextColor.names,
@@ -64,12 +66,18 @@ struct TextComponent: View {
 
     var body: some View {
         let props = context.props
-        let alignment = props.enum("alignment", as: HorizontalAlignmentToken.self)
-        Text(props.string("content") ?? "")
-            .font(props.enum("style", as: TextStyleToken.self)?.font)
-            .fontWeight(props.enum("weight", as: FontWeightToken.self)?.weight)
-            .modifier(TextLayout(alignment: alignment?.textAlignment, lineLimit: props.int("lineLimit")))
-            .modifier(OptionalForeground(style: props.enum("color", as: TextColor.self)?.style))
+        let text = Text(props.string("content") ?? "").font(props.enum("style", as: TextStyleToken.self)?.font)
+        switch variant {
+        case .forms:
+            text.foregroundStyle((props.enum("color", as: TextColor.self) ?? .primary).style)
+        case .screen:
+            text
+                .fontWeight(props.enum("weight", as: FontWeightToken.self)?.weight)
+                .modifier(TextLayout(
+                    alignment: props.enum("alignment", as: HorizontalAlignmentToken.self)?.textAlignment,
+                    lineLimit: props.int("lineLimit")
+                ))
+        }
     }
 }
 
@@ -86,14 +94,6 @@ private struct TextLayout: ViewModifier {
         case let (nil, lineLimit?): content.lineLimit(lineLimit)
         case (nil, nil): content
         }
-    }
-}
-
-struct OptionalForeground: ViewModifier {
-    let style: AnyShapeStyle?
-
-    func body(content: Content) -> some View {
-        if let style { content.foregroundStyle(style) } else { content }
     }
 }
 
@@ -115,10 +115,11 @@ struct DividerComponent: View {
     var body: some View { Divider() }
 }
 
-/// `Button` — `label`, `systemImage`, `role`, `style`, `disabled`, `fullWidth` (screens); emits
-/// `press`. Disabled with a spinner while one of its `press` host actions is running.
+/// `Button` — `label`, `systemImage`, `role`, `style`, `disabled`, plus `fullWidth` in screens;
+/// emits `press`. Disabled with a spinner while one of its `press` host actions is running.
 struct ButtonComponent: View {
     let context: ComponentContext
+    let variant: CatalogVariant
 
     nonisolated static let formsContract = ComponentContract(
         props: ["label": [], "systemImage": [], "role": Role.names, "style": Style.names, "disabled": []],
@@ -140,7 +141,7 @@ struct ButtonComponent: View {
         Button(role: role) {
             context.emit("press")
         } label: {
-            HStack(spacing: 8) {
+            let content = HStack(spacing: 8) {
                 if isRunning { ProgressView() }
                 if let systemImage = props.string("systemImage") {
                     Label(label, systemImage: systemImage)
@@ -148,7 +149,10 @@ struct ButtonComponent: View {
                     Text(label)
                 }
             }
-            .frame(maxWidth: props.bool("fullWidth") == true ? .infinity : nil)
+            switch variant {
+            case .forms: content
+            case .screen: content.frame(maxWidth: props.bool("fullWidth") == true ? .infinity : nil)
+            }
         }
         .modifier(ButtonStyleModifier(style: props.enum("style")))
         .disabled(props.bool("disabled") == true || isRunning)

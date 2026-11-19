@@ -38,10 +38,11 @@ struct SectionComponent: View {
     }
 }
 
-/// `VStack` — `spacing` (points, or a spacing token in screens), `alignment`
+/// `VStack` — `spacing` (points; a spacing token too in screens), `alignment`
 /// (leading/center/trailing).
 struct VStackComponent: View {
     let context: ComponentContext
+    let variant: CatalogVariant
     @Environment(\.jsonRenderTheme) private var theme
 
     nonisolated static let formsContract = ComponentContract(
@@ -52,16 +53,17 @@ struct VStackComponent: View {
     var body: some View {
         VStack(
             alignment: context.props.enum("alignment", as: HorizontalAlignmentToken.self)?.alignment ?? .center,
-            spacing: context.props.spacing("spacing", theme: theme)
+            spacing: context.props.stackSpacing(variant, theme: theme)
         ) {
             context.children
         }
     }
 }
 
-/// `HStack` — `spacing` (points, or a spacing token in screens), `alignment` (top/center/bottom).
+/// `HStack` — `spacing` (points; a spacing token too in screens), `alignment` (top/center/bottom).
 struct HStackComponent: View {
     let context: ComponentContext
+    let variant: CatalogVariant
     @Environment(\.jsonRenderTheme) private var theme
 
     nonisolated static let formsContract = ComponentContract(
@@ -72,9 +74,19 @@ struct HStackComponent: View {
     var body: some View {
         HStack(
             alignment: context.props.enum("alignment", as: VerticalAlignmentToken.self)?.alignment ?? .center,
-            spacing: context.props.spacing("spacing", theme: theme)
+            spacing: context.props.stackSpacing(variant, theme: theme)
         ) {
             context.children
+        }
+    }
+}
+
+private extension Props {
+    /// Stack `spacing`: points in forms, a spacing token or points in screens.
+    func stackSpacing(_ variant: CatalogVariant, theme: JSONRenderTheme) -> CGFloat? {
+        switch variant {
+        case .forms: double("spacing").map { CGFloat($0) }
+        case .screen: spacing("spacing", theme: theme)
         }
     }
 }

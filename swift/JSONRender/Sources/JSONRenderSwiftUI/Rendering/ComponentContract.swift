@@ -40,6 +40,13 @@ struct ComponentContract: Hashable, Sendable {
     }
 }
 
+/// The catalog a renderer shared by both registries is registered for. It is fixed at
+/// registration, and the renderer reads only that catalog's props: ``ComponentRegistry/standard``
+/// renders exactly the forms catalog, ``ComponentRegistry/screen`` the screen catalog.
+enum CatalogVariant: Sendable {
+    case forms, screen
+}
+
 /// Validation props every forms input declares; the runtime reads them from the element, not
 /// the renderer.
 let validationProps: [String: Set<String>] = ["checks": [], "enabled": [], "validateOn": ["change", "blur", "submit"]]
