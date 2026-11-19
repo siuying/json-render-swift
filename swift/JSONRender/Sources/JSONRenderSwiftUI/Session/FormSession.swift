@@ -35,8 +35,12 @@ public final class FormSession {
     ///
     /// Assigning the spec the session already has (the same value, e.g. a stream compiler's
     /// result re-assigned without new patches) does nothing. Any other assignment re-plans and
-    /// reconciles within ``renderLimits``; specs are never compared element by element, so the
-    /// cost does not grow with content past the limits.
+    /// reconciles within ``renderLimits``; element maps are never compared element by element,
+    /// so the element-graph work does not grow with content past the limits.
+    ///
+    /// The `state` of a same-root spec is not bounded that way: it is compared with
+    /// ``initialState`` and, when it differs, merged into the live state, in time proportional
+    /// to the size of the state documents (parts that share storage compare quickly).
     public var spec: Spec? {
         get {
             access(keyPath: \.spec)

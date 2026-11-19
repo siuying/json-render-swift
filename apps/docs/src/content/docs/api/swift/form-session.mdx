@@ -106,7 +106,7 @@ A spec can then use `{ "type": "zipCode", "message": "Enter a 5-digit zip code" 
 
 ### Spec updates
 
-Assigning `spec` is cheap, so you can assign every partial spec while a stream arrives. Specs are never compared element by element: the work an assignment does is bounded by `renderLimits`, however large the spec. What happens depends on whether the root key changed:
+Assigning `spec` is cheap, so you can assign every partial spec while a stream arrives. Element maps are never compared element by element: the element-graph work of an assignment (planning, reconciling validation, unbound values and watchers) is bounded by `renderLimits`, however many elements the spec has. The spec's `state` is different: when the root key stays the same, the new `spec.state` is compared with `initialState` and, when it differs, merged into the live state, which costs time in proportion to the size of the state documents (unchanged parts that share storage compare quickly). Keep large data out of `spec.state` while streaming, or load it into the store once. What happens depends on whether the root key changed:
 
 | Assignment | Effect |
 |---|---|
