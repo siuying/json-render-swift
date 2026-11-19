@@ -120,7 +120,7 @@ struct CardComponent: View {
             context.children
         }
         .frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment.alignment, vertical: .center))
-        .modifier(ElementStyleModifier(style: context.style(defaults: Self.styleDefaults)))
+        .modifier(context.styleModifier(defaults: Self.styleDefaults))
 
         if context.element.on["press"] != nil {
             Button {

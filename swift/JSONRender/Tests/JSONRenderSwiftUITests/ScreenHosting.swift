@@ -48,6 +48,61 @@ enum ScreenHosting {
         fittingSize(JSONRenderView(session: session).jsonRenderRegistry(registry).jsonRenderTheme(theme))
     }
 
+    /// Mounts `session` and keeps it on screen until ``Host/close()``, so tests can change
+    /// state or the spec between layout passes.
+    static func host(_ session: FormSession, registry: ComponentRegistry = .screen) -> Host {
+        Host(NavigationStack {
+            JSONRenderView(session: session).jsonRenderRegistry(registry)
+        })
+    }
+
+    /// A view kept on screen across layout passes.
+    @MainActor
+    final class Host {
+        #if canImport(UIKit)
+        private let window: UIWindow
+        private let controller: UIViewController
+        #else
+        private let window: NSWindow
+        private let view: NSView
+        #endif
+
+        init(_ root: some View) {
+            let frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+            #if canImport(UIKit)
+            controller = UIHostingController(rootView: root)
+            window = UIWindow(frame: frame)
+            window.rootViewController = controller
+            window.isHidden = false
+            controller.view.frame = frame
+            #else
+            view = NSHostingView(rootView: root)
+            view.frame = frame
+            window = NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
+            window.contentView = view
+            #endif
+            layout()
+        }
+
+        /// Runs the main run loop for `settle` seconds and lays the view out.
+        func layout(settle: TimeInterval = 0.05) {
+            RunLoop.main.run(until: Date().addingTimeInterval(settle))
+            #if canImport(UIKit)
+            controller.view.layoutIfNeeded()
+            #else
+            view.layoutSubtreeIfNeeded()
+            #endif
+        }
+
+        func close() {
+            #if canImport(UIKit)
+            window.isHidden = true
+            #else
+            window.orderOut(nil)
+            #endif
+        }
+    }
+
     private static func layout(settle: TimeInterval, _ root: some View) {
         let frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         #if canImport(UIKit)

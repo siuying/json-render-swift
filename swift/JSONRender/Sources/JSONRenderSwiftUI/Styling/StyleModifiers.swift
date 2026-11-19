@@ -12,6 +12,10 @@ struct ElementStyle: Equatable {
     static let frameKeys = ["minWidth", "maxWidth", "minHeight", "maxHeight", "alignment"]
     /// The largest size a frame accepts, in points.
     static let maxDimension: CGFloat = 10_000
+    /// How many elements with a `frame` may nest: a deeper `frame` is ignored. Each nested
+    /// flexible frame in alternating stacks about doubles layout work, so a spec framing every
+    /// level could otherwise stall layout within the render limits.
+    static let maxNestedFrames = 12
 
     struct Padding: Equatable {
         var top, leading, bottom, trailing: SpacingToken?
@@ -90,87 +94,92 @@ struct ElementStyle: Equatable {
 /// Applies an ``ElementStyle`` in the catalog's order: padding, frame, background, corner
 /// radius (clipping), foreground, opacity, accessibility. Tokens resolve through the
 /// environment's ``JSONRenderTheme``.
+///
+/// Every modifier is always applied, with a neutral value for an unset prop (zero padding, no
+/// fill, an unbounded clip, the inherited foreground, full opacity, disabled accessibility
+/// overrides). The content therefore keeps one structural identity whichever values are set,
+/// so children keep their state (focus, local input values) when a streamed patch or a `$state`
+/// value adds or removes a modifier.
+///
+/// The exception is `frame`: a flexible frame makes nested stacks re-measure their children
+/// at every level (exponential in depth), so it is applied only to elements that declare a
+/// `frame` prop (`declaresFrame`, from the raw props), neutral while the value resolves to
+/// nothing. Adding or removing the `frame` key itself rebuilds that element once. A `frame` inside
+/// ``ElementStyle/maxNestedFrames`` framed ancestors is ignored.
 struct ElementStyleModifier: ViewModifier {
     let style: ElementStyle
+    let declaresFrame: Bool
     @Environment(\.jsonRenderTheme) private var theme
 
     func body(content: Content) -> some View {
+        let shape = style.cornerRadius.map(theme.shape)
         content
-            .modifier(PaddingModifier(padding: style.padding, theme: theme))
-            .modifier(FrameModifier(frame: style.frame))
-            .modifier(BackgroundModifier(color: style.background.map { theme.colors[$0] },
-                                         shape: style.cornerRadius.map(theme.shape)))
-            .modifier(ForegroundModifier(color: style.foreground.map { theme.colors[$0] }))
+            .padding(padding)
+            .modifier(DeclaredFrame(frame: style.frame, declared: declaresFrame))
+            .background { BackgroundFill(color: style.background.map { theme.colors[$0] }, shape: shape) }
+            .clipShape(OptionalClipShape(shape: shape))
+            // Hierarchical `.primary` resolves to the inherited foreground style, levels included.
+            .foregroundStyle(style.foreground.map { AnyShapeStyle(theme.colors[$0]) } ?? AnyShapeStyle(.primary))
             .opacity(style.opacity ?? 1)
-            .modifier(AccessibilityModifier(label: style.accessibilityLabel, hidden: style.accessibilityHidden))
+            .accessibilityHidden(true, isEnabled: style.accessibilityHidden)
+            .accessibilityLabel(Text(style.accessibilityLabel ?? ""),
+                                isEnabled: !style.accessibilityHidden && style.accessibilityLabel != nil)
+    }
+
+    private var padding: EdgeInsets {
+        guard let padding = style.padding else { return EdgeInsets() }
+        let points = { (token: SpacingToken?) in token.map { max(0, theme.spacing[$0]) } ?? 0 }
+        return EdgeInsets(top: points(padding.top), leading: points(padding.leading),
+                          bottom: points(padding.bottom), trailing: points(padding.trailing))
     }
 }
 
-private struct PaddingModifier: ViewModifier {
-    let padding: ElementStyle.Padding?
-    let theme: JSONRenderTheme
-
-    func body(content: Content) -> some View {
-        if let padding {
-            let points = { (token: SpacingToken?) in token.map { max(0, theme.spacing[$0]) } ?? 0 }
-            content.padding(EdgeInsets(
-                top: points(padding.top), leading: points(padding.leading),
-                bottom: points(padding.bottom), trailing: points(padding.trailing)
-            ))
-        } else {
-            content
-        }
-    }
-}
-
-private struct FrameModifier: ViewModifier {
+/// A flexible frame for elements that declare `frame`, up to ``ElementStyle/maxNestedFrames``
+/// deep; nothing for the others.
+private struct DeclaredFrame: ViewModifier {
     let frame: ElementStyle.Frame?
+    let declared: Bool
+    @Environment(\.jsonRenderFrameNesting) private var nesting
 
     func body(content: Content) -> some View {
-        if let frame {
-            content.frame(minWidth: frame.minWidth, maxWidth: frame.maxWidth,
-                          minHeight: frame.minHeight, maxHeight: frame.maxHeight,
-                          alignment: frame.alignment)
+        if declared && nesting < ElementStyle.maxNestedFrames {
+            content
+                .environment(\.jsonRenderFrameNesting, nesting + 1)
+                .frame(minWidth: frame?.minWidth, maxWidth: frame?.maxWidth,
+                       minHeight: frame?.minHeight, maxHeight: frame?.maxHeight,
+                       alignment: frame?.alignment ?? .center)
         } else {
             content
         }
     }
 }
 
-private struct BackgroundModifier: ViewModifier {
+extension EnvironmentValues {
+    /// How many ancestors apply a declared `frame`.
+    @Entry var jsonRenderFrameNesting = 0
+}
+
+/// The `background` fill: in the corner radius shape when there is one, else edge to edge
+/// (ignoring safe areas, like `background(_:)`).
+private struct BackgroundFill: View {
     let color: Color?
     let shape: AnyShape?
 
-    func body(content: Content) -> some View {
-        switch (color, shape) {
-        case let (color?, shape?): content.background(color, in: shape).clipShape(shape)
-        case let (color?, nil): content.background(color)
-        case let (nil, shape?): content.clipShape(shape)
-        case (nil, nil): content
+    var body: some View {
+        if let color {
+            if let shape { shape.fill(color) } else { color.ignoresSafeArea() }
         }
     }
 }
 
-private struct ForegroundModifier: ViewModifier {
-    let color: Color?
+/// Clips to the corner radius shape; without one, to a rectangle far larger than any view, so
+/// nothing is cut.
+private struct OptionalClipShape: Shape {
+    let shape: AnyShape?
 
-    func body(content: Content) -> some View {
-        if let color { content.foregroundStyle(color) } else { content }
-    }
-}
-
-private struct AccessibilityModifier: ViewModifier {
-    let label: String?
-    let hidden: Bool
-
-    func body(content: Content) -> some View {
-        if hidden {
-            content.accessibilityHidden(true)
-        } else if let label {
-            content.accessibilityLabel(Text(label))
-        } else {
-            content
-        }
+    func path(in rect: CGRect) -> Path {
+        if let shape { return shape.path(in: rect) }
+        return Path(rect.insetBy(dx: -1_000_000, dy: -1_000_000))
     }
 }
 
@@ -178,6 +187,11 @@ extension ComponentContext {
     /// The element's style modifiers, with `defaults` for props it leaves unset.
     func style(defaults: [String: JSONValue] = [:]) -> ElementStyle {
         ElementStyle(props: props, defaults: defaults)
+    }
+
+    /// Applies the element's style modifiers (see ``ElementStyleModifier``).
+    func styleModifier(defaults: [String: JSONValue] = [:]) -> ElementStyleModifier {
+        ElementStyleModifier(style: style(defaults: defaults), declaresFrame: element.props["frame"] != nil)
     }
 }
 

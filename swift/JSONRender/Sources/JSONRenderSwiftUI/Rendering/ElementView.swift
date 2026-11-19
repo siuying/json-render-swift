@@ -27,12 +27,12 @@ struct ElementView: View {
                 localValues: $localValues
             )
             if let render = registry.renderer(for: element.type) {
-                let style = registry.appliesStyleModifiers && !registry.selfStyledTypes.contains(element.type)
-                    ? context.style() : ElementStyle()
-                if style.isEmpty {
-                    render(context)
+                // Whether modifiers apply depends only on the registry and the type, never on
+                // the props, so adding or removing a modifier keeps the subtree's identity.
+                if registry.appliesStyleModifiers && !registry.selfStyledTypes.contains(element.type) {
+                    render(context).modifier(context.styleModifier())
                 } else {
-                    render(context).modifier(ElementStyleModifier(style: style))
+                    render(context)
                 }
             } else {
                 UnknownComponentView(type: element.type)
