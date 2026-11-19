@@ -1,0 +1,148 @@
+{
+  "root": "screen",
+  "state": {
+    "albums": [
+      {
+        "id": "trips",
+        "title": "Trips",
+        "symbol": "airplane",
+        "count": 128
+      },
+      {
+        "id": "family",
+        "title": "Family",
+        "symbol": "figure.2.and.child.holdinghands",
+        "count": 342
+      },
+      {
+        "id": "pets",
+        "title": "Pets",
+        "symbol": "pawprint.fill",
+        "count": 57
+      },
+      {
+        "id": "food",
+        "title": "Food",
+        "symbol": "fork.knife",
+        "count": 89
+      },
+      {
+        "id": "screens",
+        "title": "Screenshots",
+        "symbol": "iphone",
+        "count": 410
+      },
+      {
+        "id": "nature",
+        "title": "Nature",
+        "symbol": "leaf.fill",
+        "count": 203
+      }
+    ]
+  },
+  "elements": {
+    "screen": {
+      "type": "ScrollView",
+      "props": {},
+      "children": [
+        "content"
+      ]
+    },
+    "content": {
+      "type": "VStack",
+      "props": {
+        "spacing": "lg",
+        "alignment": "leading",
+        "padding": "lg"
+      },
+      "children": [
+        "title",
+        "grid"
+      ]
+    },
+    "title": {
+      "type": "Text",
+      "props": {
+        "content": "Albums",
+        "style": "largeTitle",
+        "weight": "bold"
+      },
+      "children": []
+    },
+    "grid": {
+      "type": "LazyVGrid",
+      "props": {
+        "minColumnWidth": 140,
+        "spacing": "md"
+      },
+      "children": [
+        "tile"
+      ],
+      "repeat": {
+        "statePath": "/albums",
+        "key": "id"
+      }
+    },
+    "tile": {
+      "type": "Card",
+      "props": {
+        "spacing": "xs"
+      },
+      "children": [
+        "tile-image",
+        "tile-title",
+        "tile-count"
+      ],
+      "on": {
+        "press": {
+          "action": "openAlbum",
+          "params": {
+            "id": {
+              "value": {
+                "$item": "id"
+              }
+            }
+          }
+        }
+      }
+    },
+    "tile-image": {
+      "type": "Image",
+      "props": {
+        "systemName": {
+          "$item": "symbol"
+        },
+        "contentMode": "fit",
+        "foreground": "accent",
+        "frame": {
+          "maxWidth": "fill",
+          "minHeight": 64,
+          "maxHeight": 64
+        },
+        "accessibilityHidden": true
+      },
+      "children": []
+    },
+    "tile-title": {
+      "type": "Text",
+      "props": {
+        "content": {
+          "$item": "title"
+        },
+        "style": "headline"
+      },
+      "children": []
+    },
+    "tile-count": {
+      "type": "Text",
+      "props": {
+        "content": {
+          "$template": "${count} photos"
+        },
+        "style": "footnote",
+        "foreground": "secondary"
+      },
+      "children": []
+    }
+  }
+}

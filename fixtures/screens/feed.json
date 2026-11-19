@@ -1,0 +1,235 @@
+{
+  "root": "screen",
+  "state": {
+    "feed": {
+      "posts": [
+        {
+          "id": "p1",
+          "author": "Ada Lovelace",
+          "time": "2m",
+          "body": "Shipped the new onboarding flow. Feedback welcome!",
+          "likes": 12,
+          "liked": false
+        },
+        {
+          "id": "p2",
+          "author": "Grace Hopper",
+          "time": "18m",
+          "body": "Reminder: design review moves to 3pm today.",
+          "likes": 4,
+          "liked": true
+        },
+        {
+          "id": "p3",
+          "author": "Alan Turing",
+          "time": "1h",
+          "body": "Benchmarks for the new cache are in the wiki.",
+          "likes": 27,
+          "liked": false
+        }
+      ],
+      "cursor": "p3",
+      "loading": false
+    }
+  },
+  "elements": {
+    "screen": {
+      "type": "ScrollView",
+      "props": {},
+      "children": [
+        "content"
+      ]
+    },
+    "content": {
+      "type": "VStack",
+      "props": {
+        "spacing": "lg",
+        "alignment": "leading",
+        "padding": "lg"
+      },
+      "children": [
+        "title",
+        "empty",
+        "posts",
+        "loading"
+      ]
+    },
+    "title": {
+      "type": "Text",
+      "props": {
+        "content": "Team feed",
+        "style": "largeTitle",
+        "weight": "bold"
+      },
+      "children": []
+    },
+    "empty": {
+      "type": "Card",
+      "props": {},
+      "children": [
+        "empty-text"
+      ],
+      "visible": {
+        "$state": "/feed/posts/0",
+        "not": true
+      }
+    },
+    "empty-text": {
+      "type": "Text",
+      "props": {
+        "content": "No posts yet. Check back soon.",
+        "foreground": "secondary"
+      },
+      "children": []
+    },
+    "posts": {
+      "type": "LazyVStack",
+      "props": {
+        "spacing": "md",
+        "alignment": "leading"
+      },
+      "children": [
+        "post"
+      ],
+      "repeat": {
+        "statePath": "/feed/posts",
+        "key": "id"
+      },
+      "on": {
+        "endReached": {
+          "action": "loadMore",
+          "params": {
+            "after": {
+              "$state": "/feed/cursor"
+            }
+          }
+        }
+      }
+    },
+    "post": {
+      "type": "Card",
+      "props": {
+        "spacing": "sm"
+      },
+      "children": [
+        "post-header",
+        "post-body",
+        "post-footer"
+      ]
+    },
+    "post-header": {
+      "type": "HStack",
+      "props": {
+        "spacing": "sm"
+      },
+      "children": [
+        "avatar",
+        "author",
+        "post-spacer",
+        "time"
+      ]
+    },
+    "avatar": {
+      "type": "Icon",
+      "props": {
+        "name": "person.crop.circle.fill",
+        "style": "title2",
+        "foreground": "accent",
+        "accessibilityHidden": true
+      },
+      "children": []
+    },
+    "author": {
+      "type": "Text",
+      "props": {
+        "content": {
+          "$item": "author"
+        },
+        "style": "headline"
+      },
+      "children": []
+    },
+    "post-spacer": {
+      "type": "Spacer",
+      "props": {},
+      "children": []
+    },
+    "time": {
+      "type": "Text",
+      "props": {
+        "content": {
+          "$item": "time"
+        },
+        "style": "footnote",
+        "foreground": "secondary"
+      },
+      "children": []
+    },
+    "post-body": {
+      "type": "Text",
+      "props": {
+        "content": {
+          "$item": "body"
+        }
+      },
+      "children": []
+    },
+    "post-footer": {
+      "type": "HStack",
+      "props": {
+        "spacing": "md"
+      },
+      "children": [
+        "likes",
+        "like"
+      ]
+    },
+    "likes": {
+      "type": "Label",
+      "props": {
+        "title": {
+          "$template": "${likes} likes"
+        },
+        "systemImage": "heart",
+        "style": "footnote"
+      },
+      "children": []
+    },
+    "like": {
+      "type": "Button",
+      "props": {
+        "label": {
+          "$cond": {
+            "$item": "liked"
+          },
+          "$then": "Liked",
+          "$else": "Like"
+        },
+        "style": "borderless",
+        "systemImage": "hand.thumbsup"
+      },
+      "children": [],
+      "on": {
+        "press": {
+          "action": "setState",
+          "params": {
+            "statePath": {
+              "$item": "liked"
+            },
+            "value": true
+          }
+        }
+      }
+    },
+    "loading": {
+      "type": "ProgressView",
+      "props": {
+        "label": "Loading more"
+      },
+      "children": [],
+      "visible": {
+        "$state": "/feed/loading"
+      }
+    }
+  }
+}

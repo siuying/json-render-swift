@@ -28,7 +28,7 @@ const screenFixtures = readdirSync(screensDir)
   .filter((file) => file.endsWith(".json"))
   .sort();
 /** Actions the fixtures leave to the host app. */
-const hostActions = ["signOut"];
+const hostActions = ["signOut", "loadMore", "refreshInbox", "openAlbum"];
 
 const NEW_COMPONENTS = [
   "ScrollView",

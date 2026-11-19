@@ -1,0 +1,21 @@
+{"op":"add","path":"/root","value":"screen"}
+{"op":"add","path":"/state","value":{"feed":{"posts":[{"id":"p3","author":"Alan Turing","time":"1h","body":"Benchmarks for the new cache are in the wiki.","likes":27,"liked":false},{"id":"p2","author":"Grace Hopper","time":"18m","body":"Reminder: design review moves to 3pm today.","likes":4,"liked":true}],"cursor":"p3","loading":false}}}
+{"op":"add","path":"/elements/screen","value":{"type":"ScrollView","props":{},"children":["content"]}}
+{"op":"add","path":"/elements/content","value":{"type":"VStack","props":{"spacing":"lg","alignment":"leading","padding":"lg"},"children":["title","empty","posts","loading"]}}
+{"op":"add","path":"/elements/title","value":{"type":"Text","props":{"content":"Team feed","style":"largeTitle","weight":"bold"},"children":[]}}
+{"op":"add","path":"/elements/empty","value":{"type":"Card","props":{},"children":["empty-text"],"visible":{"$state":"/feed/posts/0","not":true}}}
+{"op":"add","path":"/elements/empty-text","value":{"type":"Text","props":{"content":"No posts yet. Check back soon.","foreground":"secondary"},"children":[]}}
+{"op":"add","path":"/elements/posts","value":{"type":"LazyVStack","props":{"spacing":"md","alignment":"leading"},"children":["post"],"repeat":{"statePath":"/feed/posts","key":"id"},"on":{"endReached":{"action":"loadMore","params":{"after":{"$state":"/feed/cursor"}}}}}}
+{"op":"add","path":"/elements/post","value":{"type":"Card","props":{"spacing":"sm"},"children":["post-header","post-body","post-footer"]}}
+{"op":"add","path":"/elements/post-header","value":{"type":"HStack","props":{"spacing":"sm"},"children":["avatar","author","post-spacer","time"]}}
+{"op":"add","path":"/elements/avatar","value":{"type":"Icon","props":{"name":"person.crop.circle.fill","style":"title2","foreground":"accent","accessibilityHidden":true},"children":[]}}
+{"op":"add","path":"/elements/author","value":{"type":"Text","props":{"content":{"$item":"author"},"style":"headline"},"children":[]}}
+{"op":"add","path":"/elements/post-spacer","value":{"type":"Spacer","props":{},"children":[]}}
+{"op":"add","path":"/elements/time","value":{"type":"Text","props":{"content":{"$item":"time"},"style":"footnote","foreground":"secondary"},"children":[]}}
+{"op":"add","path":"/elements/post-body","value":{"type":"Text","props":{"content":{"$item":"body"}},"children":[]}}
+{"op":"add","path":"/elements/post-footer","value":{"type":"HStack","props":{"spacing":"md"},"children":["likes","like"]}}
+{"op":"add","path":"/elements/likes","value":{"type":"Label","props":{"title":{"$template":"${likes} likes"},"systemImage":"heart","style":"footnote"},"children":[]}}
+{"op":"add","path":"/elements/like","value":{"type":"Button","props":{"label":{"$cond":{"$item":"liked"},"$then":"Liked","$else":"Like"},"style":"borderless","systemImage":"hand.thumbsup"},"children":[],"on":{"press":{"action":"setState","params":{"statePath":{"$item":"liked"},"value":true}}}}}
+{"op":"add","path":"/elements/loading","value":{"type":"ProgressView","props":{"label":"Loading more"},"children":[],"visible":{"$state":"/feed/loading"}}}
+{"op":"add","path":"/state/feed/posts/0","value":{"id":"p1","author":"Ada Lovelace","time":"2m","body":"Shipped the new onboarding flow. Feedback welcome!","likes":12,"liked":false}}
+{"op":"move","from":"/state/feed/posts/2","path":"/state/feed/posts/1"}

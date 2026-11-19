@@ -11,7 +11,7 @@ struct ScreenRenderingTests {
     nonisolated static let files = Fixtures.files(in: "screens", withExtension: "json")
 
     @Test func fixturesExist() {
-        #expect(Self.files.count >= 4)
+        #expect(Self.files.count >= 9)
     }
 
     @Test("screen fixtures render", arguments: files)
@@ -27,7 +27,12 @@ struct ScreenRenderingTests {
         ScreenHosting.mount(session)
         let plan = session.renderPlan(limits: .standard)
         #expect(plan.truncations.isEmpty)
-        #expect(plan.elementCount == spec.elements.count, "every element renders once")
+        if spec.elements.values.allSatisfy({ $0.repeat == nil }) {
+            #expect(plan.elementCount == spec.elements.count, "every element renders once")
+        } else {
+            // Repeated children render once per item: every element is planned at least once.
+            #expect(Set(plan.instances.map(\.key)) == Set(spec.elements.keys), "every element is planned")
+        }
     }
 
     @Test("screen fixtures validate with the bridge", arguments: files)
