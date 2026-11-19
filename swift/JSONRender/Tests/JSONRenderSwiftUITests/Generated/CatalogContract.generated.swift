@@ -728,6 +728,29 @@ enum GeneratedContract {
     static let colorTokens: [String] = ["primary", "secondary", "accent", "success", "warning", "danger", "background", "surface", "surfaceSecondary"]
     static let alignmentTokens: [String] = ["topLeading", "top", "topTrailing", "leading", "center", "trailing", "bottomLeading", "bottom", "bottomTrailing"]
 
+    /// Per forms component, its catalog example over a sample value for every prop, as JSON.
+    static let swiftuiSampleProps: [String: String] = [
+        "Form": "{\"title\":\"Create Account\",\"subtitle\":\"Sample\"}",
+        "Section": "{\"header\":\"Account\",\"footer\":\"Sample\"}",
+        "VStack": "{\"spacing\":8,\"alignment\":\"leading\"}",
+        "HStack": "{\"spacing\":12,\"alignment\":\"top\"}",
+        "Text": "{\"content\":\"We never share your email.\",\"style\":\"footnote\",\"color\":\"secondary\"}",
+        "LabeledContent": "{\"label\":\"Guests\",\"value\":{\"$template\":\"${/form/guests} people\"}}",
+        "Divider": "{}",
+        "TextField": "{\"label\":\"Email\",\"placeholder\":\"you@example.com\",\"value\":{\"$bindState\":\"/form/email\"},\"keyboard\":\"email\",\"contentType\":\"email\",\"autocapitalization\":\"never\",\"multiline\":true,\"lineLimit\":1,\"disabled\":true,\"checks\":[{\"type\":\"required\",\"message\":\"Email is required\"},{\"type\":\"email\",\"message\":\"Enter a valid email\"}],\"enabled\":null,\"validateOn\":\"blur\"}",
+        "SecureField": "{\"label\":\"Password\",\"placeholder\":\"Sample\",\"value\":{\"$bindState\":\"/form/password\"},\"contentType\":\"newPassword\",\"disabled\":true,\"checks\":[{\"type\":\"required\",\"message\":\"Password is required\"},{\"type\":\"minLength\",\"args\":{\"min\":8},\"message\":\"At least 8 characters\"}],\"enabled\":null,\"validateOn\":\"blur\"}",
+        "Toggle": "{\"label\":\"Subscribe to newsletter\",\"isOn\":{\"$bindState\":\"/form/newsletter\"},\"disabled\":true,\"checks\":[],\"enabled\":null,\"validateOn\":\"change\"}",
+        "Picker": "{\"label\":\"Plan\",\"selection\":{\"$bindState\":\"/form/plan\"},\"options\":[{\"label\":\"Free\",\"value\":\"free\"},{\"label\":\"Pro\",\"value\":\"pro\"}],\"style\":\"segmented\",\"disabled\":true,\"checks\":[],\"enabled\":null,\"validateOn\":\"change\"}",
+        "DatePicker": "{\"label\":\"Date of birth\",\"selection\":{\"$bindState\":\"/form/birthday\"},\"components\":\"date\",\"minimum\":\"Sample\",\"maximum\":\"2010-12-31\",\"style\":\"automatic\",\"disabled\":true,\"checks\":[],\"enabled\":null,\"validateOn\":\"change\"}",
+        "Stepper": "{\"label\":{\"$template\":\"Guests: ${/form/guests}\"},\"value\":{\"$bindState\":\"/form/guests\"},\"minimum\":1,\"maximum\":10,\"step\":1,\"disabled\":true,\"checks\":[],\"enabled\":null}",
+        "Slider": "{\"label\":\"Satisfaction\",\"value\":{\"$bindState\":\"/form/satisfaction\"},\"minimum\":0,\"maximum\":10,\"step\":1,\"showValue\":true,\"disabled\":true,\"checks\":[],\"enabled\":null}",
+        "Button": "{\"label\":\"Submit\",\"systemImage\":\"Sample\",\"role\":\"cancel\",\"style\":\"borderedProminent\",\"disabled\":true}",
+        "BarChart": "{\"title\":\"Sales by region\",\"accessibilitySummary\":\"Sample\",\"data\":{\"$state\":\"/sales\"},\"displayKey\":\"Sample\",\"otherKey\":\"Sample\",\"xKey\":\"region\",\"yKey\":\"amount\",\"missing\":\"skip\",\"valueFormat\":{},\"valueLabelColor\":\"Sample\",\"valueLabelBackground\":\"Sample\",\"aggregate\":\"sum\",\"color\":\"Sample\",\"height\":1,\"labelKey\":\"Sample\",\"otherColor\":\"Sample\",\"horizontal\":true,\"maxCategories\":1,\"otherLabel\":\"Sample\"}",
+        "LineChart": "{\"title\":\"Orders per day\",\"accessibilitySummary\":\"Sample\",\"data\":{\"$state\":\"/orders\"},\"displayKey\":\"Sample\",\"otherKey\":\"Sample\",\"xKey\":\"date\",\"yKey\":\"total\",\"missing\":\"skip\",\"valueFormat\":{},\"valueLabelColor\":\"Sample\",\"valueLabelBackground\":\"Sample\",\"aggregate\":\"count\",\"color\":\"Sample\",\"height\":1}",
+        "AreaChart": "{\"title\":\"Monthly signups\",\"accessibilitySummary\":\"Sample\",\"data\":{\"$state\":\"/signups\"},\"displayKey\":\"Sample\",\"otherKey\":\"Sample\",\"xKey\":\"month\",\"yKey\":\"count\",\"missing\":\"skip\",\"valueFormat\":{},\"valueLabelColor\":\"Sample\",\"valueLabelBackground\":\"Sample\",\"aggregate\":\"sum\",\"color\":\"Sample\",\"height\":1}",
+        "PieChart": "{\"title\":\"Spending by category\",\"accessibilitySummary\":\"Sample\",\"data\":{\"$state\":\"/expenses\"},\"displayKey\":\"Sample\",\"otherKey\":\"Sample\",\"nameKey\":\"category\",\"valueKey\":\"amount\",\"valueFormat\":{},\"valueLabelColor\":\"Sample\",\"valueLabelBackground\":\"Sample\",\"otherColor\":\"Sample\",\"aggregate\":\"sum\",\"maxCategories\":1,\"otherLabel\":\"Sample\",\"donut\":true,\"colors\":[],\"legend\":true,\"height\":1}",
+    ]
+
     /// Per screen component, its catalog example over a sample value for every prop, as JSON.
     static let screenSampleProps: [String: String] = [
         "ScrollView": "{\"axis\":\"vertical\",\"spacing\":\"none\",\"showsIndicators\":true}",

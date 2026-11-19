@@ -105,6 +105,12 @@ enum GeneratedContract {
     static let colorTokens: [String] = ${list(colorTokens)}
     static let alignmentTokens: [String] = ${list(alignmentTokens)}
 
+    /// Per forms component, its catalog example over a sample value for every prop, as JSON.
+    static let swiftuiSampleProps: [String: String] = ${dictionary(
+      forms.map((c) => [c.name, str(JSON.stringify(c.sampleProps))]),
+      "    ",
+    )}
+
     /// Per screen component, its catalog example over a sample value for every prop, as JSON.
     static let screenSampleProps: [String: String] = ${dictionary(
       screen.map((c) => [c.name, str(JSON.stringify(c.sampleProps))]),

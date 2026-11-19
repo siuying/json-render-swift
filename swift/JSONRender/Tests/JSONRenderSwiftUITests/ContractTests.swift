@@ -56,7 +56,7 @@ struct ContractTests {
     }
 
     /// Chart rows for the catalog examples' `$state` data.
-    private static let state: JSONValue = [
+    static let state: JSONValue = [
         "sales": [["region": "North", "amount": 3], ["region": "South", "amount": 5]],
         "orders": [["date": "2025-03-05", "total": 3], ["date": "2025-03-06", "total": 4]],
         "signups": [["month": "Jan", "count": 3], ["month": "Feb", "count": 4]],
@@ -66,6 +66,7 @@ struct ContractTests {
         "form": [:],
     ]
 
+    #if DEBUG
     /// Props a renderer may leave to the runtime: validation reads them from the element.
     private static let runtimeProps: Set<String> = ["checks", "enabled", "validateOn"]
 
@@ -75,52 +76,67 @@ struct ContractTests {
         "BarChart": ["color"],
     ]
 
-    /// Known drift: the chart model shared by every chart reads these BarChart-only props for
-    /// line, area and pie charts too, so such a spec gets them even though validation warns.
-    private static let sharedChartReads: [String: Set<String>] = [
+    /// Compatibility: the chart model every chart shares has always read these BarChart-only
+    /// props for line, area and pie charts too (a LineChart spec with `maxCategories` gets an
+    /// Other bucket, `horizontal` sizes its height). Kept so forms specs render as before, and
+    /// pinned exactly: any other undeclared read, or dropping one of these, fails.
+    static let chartCompatibilityReads: [String: Set<String>] = [
         "LineChart": ["horizontal", "labelKey", "maxCategories"],
         "AreaChart": ["horizontal", "labelKey", "maxCategories"],
         "PieChart": ["horizontal"],
     ]
 
-    /// Every prop a shared renderer is declared to read in any registry (e.g. `Text.color`, which
-    /// only the forms catalog lists).
-    private func declaredProps(_ type: String) -> Set<String> {
-        [ComponentRegistry.standard, .screen].reduce(into: []) { keys, registry in
-            keys.formUnion(registry.contracts[type].map { Array($0.props.keys) } ?? [])
-        }
-    }
+    /// The catalogs whose components are rendered with recorded prop reads.
+    static let registries: [(name: String, registry: ComponentRegistry, contract: [String: ComponentContract], samples: [String: String])] = [
+        ("swiftui", .standard, GeneratedContract.swiftui, GeneratedContract.swiftuiSampleProps),
+        ("swiftui-screen", .screen, GeneratedContract.screen, GeneratedContract.screenSampleProps),
+    ]
 
-    /// Renders every screen component with a sample of every prop and records the keys it reads
-    /// through `Props`: nothing outside its catalog definitions, and every declared prop.
-    @Test("renderers read exactly their catalog props", arguments: GeneratedContract.screen.keys.sorted())
-    func renderersReadTheirProps(_ type: String) throws {
-        let json = try #require(GeneratedContract.screenSampleProps[type])
-        let props = try JSONValue(jsonString: json)
-        let contract = try #require(GeneratedContract.screen[type])
+    nonisolated static let readCases: [String] =
+        GeneratedContract.swiftui.keys.sorted().map { "swiftui/\($0)" }
+            + GeneratedContract.screen.keys.sorted().map { "swiftui-screen/\($0)" }
+
+    /// Renders every component of each registry with a sample of every prop of its catalog and
+    /// records the keys it reads through `Props`: nothing outside that registry's own contract
+    /// (plus the style modifiers, which only the screen registry reads), and every declared prop.
+    @Test("renderers read exactly their registry's catalog props", arguments: readCases)
+    func renderersReadTheirProps(_ name: String) throws {
+        let parts = name.split(separator: "/").map(String.init)
+        let catalog = try #require(Self.registries.first { $0.name == parts[0] })
+        let type = parts[1]
+        guard case .object(var props) = try JSONValue(jsonString: try #require(catalog.samples[type])) else { return }
+        let contract = try #require(catalog.contract[type])
+        let declared = try #require(catalog.registry.contracts[type])
         let children: JSONValue = contract.acceptsChildren ? ["child"] : []
+        let recorder = PropReadRecorder()
+        let marker = JSONValue.string(recorder.token)
+        props[PropReadRecorder.markerKey] = marker
         let session = FormSession(spec: screenSpec(
             [
-                "root": ["type": .string(type), "props": props, "children": children, "on": ["press": ["action": "noop"]]],
-                "child": ["type": "Text", "props": ["content": "Child"]],
+                "root": ["type": .string(type), "props": .object(props), "children": children, "on": ["press": ["action": "noop"]]],
+                "child": ["type": "Text", "props": ["content": "Child", PropReadRecorder.markerKey: marker]],
             ],
             state: Self.state
         ))
-        let recorder = PropReadRecorder()
-        // Run-loop passes stay inside the task-local scope; other tests' jobs run as their own
-        // tasks, so they are not recorded.
+        // Run-loop passes stay inside the task-local scope. Views of other tests laid out in
+        // those passes read props without this recorder's marker, so they are not recorded.
         Props.$readRecorder.withValue(recorder) {
-            ScreenHosting.mount(session, settle: 0.1)
+            ScreenHosting.mount(session, registry: catalog.registry, settle: 0.1)
         }
-        var allowed = declaredProps(type)
-            .union(ElementStyle.keys)
-            .union(ElementStyle.frameKeys) // `frame` members are read through a nested Props
-            .union(Self.runtimeProps)
-            .union(Self.sharedChartReads[type] ?? [])
+        var allowed = Set(declared.props.keys).union(Self.runtimeProps)
+        if catalog.registry.appliesStyleModifiers {
+            // `frame` members are read through a nested Props.
+            allowed.formUnion(ElementStyle.keys)
+            allowed.formUnion(ElementStyle.frameKeys)
+        }
         // The child Text's reads are part of the recording.
-        if contract.acceptsChildren { allowed.formUnion(declaredProps("Text")) }
+        if contract.acceptsChildren { allowed.formUnion(catalog.registry.contracts["Text"].map { Array($0.props.keys) } ?? []) }
         let unexpected = recorder.recorded.subtracting(allowed)
-        #expect(unexpected.isEmpty, "\(type) reads props outside its catalog definition: \(unexpected.sorted())")
+        #expect(unexpected == Self.chartCompatibilityReads[type] ?? [],
+                "\(name) reads props outside its catalog definition: \(unexpected.sorted())")
+        if !catalog.registry.appliesStyleModifiers {
+            #expect(recorder.recorded.isDisjoint(with: ElementStyle.keys), "\(name) reads screen style modifiers")
+        }
 
         // Bound props are read through the binding (the state store), not `Props`.
         let unread = Set(contract.props.keys)
@@ -128,6 +144,7 @@ struct ContractTests {
             .subtracting(Self.runtimeProps)
             .subtracting(contract.bindable)
             .subtracting(Self.unrecordedReads[type] ?? [])
-        #expect(unread.isEmpty, "\(type) never reads declared props: \(unread.sorted())")
+        #expect(unread.isEmpty, "\(name) never reads declared props: \(unread.sorted())")
     }
+    #endif
 }

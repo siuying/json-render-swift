@@ -1,0 +1,221 @@
+#if os(macOS)
+import AppKit
+import SwiftUI
+import Testing
+@testable import JSONRenderSwiftUI
+
+/// Drives every component that declares events or bindable props, in each registry, through
+/// its real control (AppKit views, or SwiftUI's accessibility nodes), and checks each declared
+/// event dispatches its binding and each bindable prop writes its `$bindState` path. Removing an
+/// `emit` or a binding write fails here.
+@Suite("Catalog contract: interactions", .serialized)
+@MainActor
+struct InteractionContractTests {
+    nonisolated static let cases: [String] = [("swiftui", GeneratedContract.swiftui), ("swiftui-screen", GeneratedContract.screen)]
+        .flatMap { name, contract in
+            contract.filter { !$0.value.events.isEmpty || !$0.value.bindable.isEmpty }.keys.sorted().map { "\(name)/\($0)" }
+        }
+
+    /// Initial values of the bound props (so a write is visible) and props a driver relies on.
+    private static let setup: [String: (state: [String: JSONValue], props: [String: JSONValue])] = [
+        "Toggle": (["isOn": false], [:]),
+        "Slider": (["value": 2], ["minimum": 0, "maximum": 10, "step": 1]),
+        "Stepper": (["value": 2], ["minimum": 0, "maximum": 10, "step": 1]),
+        "Picker": (["selection": "a"], ["style": "segmented", "options": [["label": "A", "value": "a"], ["label": "B", "value": "b"]]]),
+        "DatePicker": (["selection": "2025-01-01"], ["components": "date", "style": "compact"]),
+        "DisclosureGroup": (["isExpanded": false], [:]),
+        "TextField": (["value": ""], [:]),
+        "SecureField": (["value": ""], [:]),
+    ]
+
+    @Test("declared events and bindings reach the session", arguments: cases)
+    func interactionsReachTheSession(_ name: String) async throws {
+        let parts = name.split(separator: "/").map(String.init)
+        let (registry, contracts, samples): (ComponentRegistry, [String: ComponentContract], [String: String]) =
+            parts[0] == "swiftui"
+                ? (.standard, GeneratedContract.swiftui, GeneratedContract.swiftuiSampleProps)
+                : (.screen, GeneratedContract.screen, GeneratedContract.screenSampleProps)
+        let type = parts[1]
+        let contract = try #require(contracts[type])
+        guard case .object(var props) = try JSONValue(jsonString: try #require(samples[type])) else { return }
+        let setup = Self.setup[type]
+        props.merge(setup?.props ?? [:]) { $1 }
+        // Samples set every boolean; a disabled control cannot be driven.
+        props["disabled"] = nil
+        var bound: [String: JSONValue] = [:]
+        for prop in contract.bindable {
+            props[prop] = ["$bindState": .string("/bound/\(prop)")]
+            bound[prop] = setup?.state[prop] ?? .null
+        }
+        // The style modifiers are not under test; keep the control at its natural size.
+        for key in ElementStyle.keys { props[key] = nil }
+        var on: [String: JSONValue] = [:]
+        for event in contract.events {
+            on[event] = ["action": "record", "params": ["event": .string(event)]]
+        }
+        guard case .object(var state) = ContractTests.state else { return }
+        state["bound"] = .object(bound)
+        let session = FormSession(spec: screenSpec(["root": ["type": .string(type), "props": .object(props), "on": .object(on)]], state: .object(state)))
+        var fired: Set<String> = []
+        session.actions.register("record") { params, _ in
+            if let event = params["event"]?.stringValue { fired.insert(event) }
+        }
+
+        let host = InteractionHost(JSONRenderView(session: session).jsonRenderRegistry(registry))
+        defer { host.close() }
+        let driver = try #require(Self.drivers[type], "\(type) declares events or bindable props but has no driver")
+        try await driver(host)
+
+        let written = { Set(contract.bindable.filter { session.store.peek(at: "/bound/\($0)") != bound[$0] }) }
+        for _ in 0..<200 where fired != contract.events || written() != contract.bindable {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(fired == contract.events, "\(name): events dispatched")
+        #expect(written() == contract.bindable, "\(name): bindable props written")
+    }
+
+    private typealias Driver = @MainActor (InteractionHost) async throws -> Void
+
+    private static let pressButton: Driver = { try await $0.node(role: "AXButton").press() }
+
+    private static let drivers: [String: Driver] = [
+        "Button": pressButton,
+        "Card": pressButton,
+        "Toggle": { try await $0.node(role: "AXCheckBox").press() },
+        "DisclosureGroup": { try await $0.node(role: "AXDisclosureTriangle").press() },
+        "Slider": { try await $0.node(role: "AXSlider").increment() },
+        "Picker": { host in
+            let control = try await host.view(NSSegmentedControl.self)
+            control.selectedSegment = 1
+            control.sendAction(control.action, to: control.target)
+        },
+        "Stepper": { host in
+            let stepper = try await host.view(NSStepper.self)
+            stepper.doubleValue += stepper.increment
+            stepper.sendAction(stepper.action, to: stepper.target)
+        },
+        "DatePicker": { host in
+            let picker = try await host.view(NSDatePicker.self)
+            picker.dateValue = picker.dateValue.addingTimeInterval(3 * 86_400)
+            picker.sendAction(picker.action, to: picker.target)
+        },
+        "TextField": typeAndSubmit,
+        "SecureField": typeAndSubmit,
+        "BarChart": pressChartMark,
+        "LineChart": pressChartMark,
+        "AreaChart": pressChartMark,
+        "PieChart": pressChartMark,
+    ]
+
+    private static let typeAndSubmit: Driver = { host in
+        let field = try await host.view(NSTextField.self)
+        try #require(host.window.makeFirstResponder(field))
+        let editor = try #require(field.currentEditor() as? NSTextView)
+        editor.insertText("typed", replacementRange: editor.selectedRange())
+        editor.insertNewline(nil)
+    }
+
+    private static let pressChartMark: Driver = { host in
+        let mark = try await host.wait { host.platformNodes().first { $0.accessibilityIdentifier() == "root-mark-0" } }
+        #expect(mark.accessibilityPerformPress())
+    }
+}
+
+/// A window hosting a view, with SwiftUI's accessibility tree enabled so drawn controls can
+/// be found and activated.
+@MainActor
+final class InteractionHost {
+    let window: NSWindow
+    private let root: NSView
+
+    init(_ view: some View) {
+        _ = NSApplication.shared
+        // SwiftUI vends accessibility nodes for its drawn controls once an assistive client
+        // asks for the enhanced interface.
+        _ = NSApp.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true as NSNumber, with: "AXEnhancedUserInterface")
+        let frame = CGRect(x: 0, y: 0, width: 390, height: 600)
+        root = NSHostingView(rootView: view.frame(width: frame.width, height: frame.height))
+        root.frame = frame
+        window = NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = root
+        root.layoutSubtreeIfNeeded()
+    }
+
+    func close() {
+        window.orderOut(nil)
+    }
+
+    /// Polls `find` (laying out between attempts) for up to two seconds.
+    func wait<T>(_ find: () -> T?) async throws -> T {
+        for _ in 0..<200 {
+            root.layoutSubtreeIfNeeded()
+            if let found = find() { return found }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        return try #require(find())
+    }
+
+    /// The first AppKit view of `type` in the hierarchy.
+    func view<T: NSView>(_ type: T.Type) async throws -> T {
+        try await wait {
+            var pending: [NSView] = [root]
+            while let view = pending.popLast() {
+                if let match = view as? T { return match }
+                pending.append(contentsOf: view.subviews)
+            }
+            return nil
+        }
+    }
+
+    /// Accessibility objects that adopt `NSAccessibilityProtocol` (AppKit views and elements).
+    func platformNodes() -> [any NSAccessibilityProtocol] {
+        accessibilityObjects().compactMap { $0 as? any NSAccessibilityProtocol }
+    }
+
+    /// The first accessibility node (SwiftUI's or AppKit's) with `role`.
+    func node(role: String) async throws -> AccessibilityObject {
+        try await wait {
+            accessibilityObjects().lazy.map(AccessibilityObject.init).first { $0.role == role }
+        }
+    }
+
+    private func accessibilityObjects() -> [NSObject] {
+        var visited = Set<ObjectIdentifier>()
+        var result: [NSObject] = []
+        var pending: [NSObject] = [root]
+        while let object = pending.popLast() {
+            guard visited.insert(ObjectIdentifier(object)).inserted else { continue }
+            result.append(object)
+            let children = object.responds(to: NSSelectorFromString("accessibilityChildren"))
+                ? object.value(forKey: "accessibilityChildren") as? [NSObject] ?? [] : []
+            pending.append(contentsOf: children + ((object as? NSView)?.subviews ?? []))
+        }
+        return result
+    }
+}
+
+/// An accessibility node addressed through the NSAccessibility selectors (SwiftUI's nodes
+/// implement them without adopting the Swift protocol).
+@MainActor
+struct AccessibilityObject {
+    let object: NSObject
+
+    var role: String? {
+        object.responds(to: NSSelectorFromString("accessibilityRole")) ? object.value(forKey: "accessibilityRole") as? String : nil
+    }
+
+    func press() throws {
+        try perform("accessibilityPerformPress")
+    }
+
+    func increment() throws {
+        try perform("accessibilityPerformIncrement")
+    }
+
+    private func perform(_ name: String) throws {
+        let selector = NSSelectorFromString(name)
+        try #require(object.responds(to: selector), "\(object) does not respond to \(name)")
+        _ = object.perform(selector)
+    }
+}
+#endif
