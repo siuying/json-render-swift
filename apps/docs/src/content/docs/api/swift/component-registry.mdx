@@ -24,13 +24,16 @@ public struct ComponentRegistry: Sendable {
 
     public mutating func register<Content: View>(
         _ type: String,
+        acceptsChildren: Bool = true,
         @ViewBuilder content: @escaping @MainActor @Sendable (ComponentContext) -> Content
     )
     public mutating func unregister(_ type: String)
     public func registering<Content: View>(
         _ type: String,
+        acceptsChildren: Bool = true,
         @ViewBuilder content: @escaping @MainActor @Sendable (ComponentContext) -> Content
     ) -> ComponentRegistry
+    public func rendersChildren(of type: String) -> Bool
 }
 ```
 
@@ -43,9 +46,10 @@ public struct ComponentRegistry: Sendable {
 | `appliesStyleModifiers` | `Bool` | Whether the [style modifier props](/json-render-swift/screens/styling/#modifier-props) are applied around every element, host components included. `true` for `screen`; `false` for `standard` and `init()`. Copies keep the value. |
 | `types` | `[String]` | The registered type names, sorted. |
 | `renderer(for:)` | `(String) -> Renderer?` | The renderer for a type, or `nil`. |
-| `register(_:content:)` | `mutating` | Registers the renderer for a type, replacing any existing one. The view is wrapped in `AnyView`. |
-| `unregister(_:)` | `mutating` | Removes the renderer for a type. Elements of that type then render as unknown components. |
-| `registering(_:content:)` | `-> ComponentRegistry` | A copy with the type registered. |
+| `register(_:acceptsChildren:content:)` | `mutating` | Registers the renderer for a type, replacing any existing one. The view is wrapped in `AnyView`. `acceptsChildren` (default `true`) says whether the component renders its element's `children`; when `false`, they are not rendered, validated or watched, and `context.children` is empty. |
+| `unregister(_:)` | `mutating` | Removes the renderer for a type. Elements of that type then render as unknown components, without children. |
+| `registering(_:acceptsChildren:content:)` | `-> ComponentRegistry` | A copy with the type registered. |
+| `rendersChildren(of:)` | `(String) -> Bool` | Whether elements of a type render their children: a built-in component when its catalog definition accepts children, a registered one as registered, an unregistered type never. `JSONRenderView` gives this rule to its session, so validation and `watch` cover the same children that render. |
 
 `ComponentRegistry` is a value type: changing a copy never changes `ComponentRegistry.standard`.
 
@@ -105,7 +109,7 @@ Everything a renderer needs to draw one element. The renderer creates contexts; 
 | `props` | [`Props`](#props) | The props with expressions resolved against state. Props that resolve to absent are dropped. Reading a `$state` or `$bindState` prop makes the view depend on that pointer only. |
 | `session` | [`FormSession`](/json-render-swift/api/swift/form-session/) | The session being rendered. |
 | `bindings` | `[String: String]` | Prop name to state pointer, for each prop written as `{ "$bindState": "/path" }`. |
-| `children` | [`ElementChildren`](/json-render-swift/api/swift/json-render-view/#elementchildren) | The child elements as a view, in order. Put it in your container's body. |
+| `children` | [`ElementChildren`](/json-render-swift/api/swift/json-render-view/#elementchildren) | The child elements as a view, in order. Put it in your container's body. Empty for a component registered with `acceptsChildren: false`. |
 | `field` | [`FormField?`](/json-render-swift/api/swift/form-session/#formfield) | The validation field this element represents, when it has `checks` and a `$bindState` binding. |
 | `errors` | `[String]` | The field's error messages, or `[]` when the element is not a field or has not been validated. Show the first one. |
 | `binding(_:emitsChange:finishesEditing:)` | `-> Binding<JSONValue?>` | A two-way binding for a value prop. See below. |
@@ -125,7 +129,7 @@ public func binding(
 | | Prop bound with `$bindState` | Prop not bound |
 |---|---|---|
 | Get | `session.store.value(at: pointer)`, which observes that pointer only. | The value last written through this binding, or else the resolved prop value. |
-| Set | `session.store.set(newValue, at: pointer)`. `nil` removes the value. | Stored in the element view's local state (`nil` is stored as `null`). It lasts as long as the element stays mounted. |
+| Set | `session.store.set(newValue, at: pointer)`. `nil` removes the value. | Stored by the session for this element instance (`nil` is stored as `null`). It survives the view being rebuilt and lasts while the element stays in the spec within the render limits; a new root clears it. |
 
 After each write, the binding calls `didFinishEditing()` when `finishesEditing` is `true`, then `emit("change")` when `emitsChange` is `true`. Pass `finishesEditing: true` for controls without a focus state, such as toggles and pickers. Pass `emitsChange: false` when you want to emit `change` yourself, for example once at the end of a slider drag.
 

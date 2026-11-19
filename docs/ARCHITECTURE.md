@@ -161,13 +161,15 @@ success, warning, danger, background, surface, surfaceSecondary`) and eight modi
 accepts, applied by the renderer outside the component in this order: `padding`, `frame` (min/max points or
 `"fill"`, alignment), `background`, `cornerRadius` (clips), `foreground`, `opacity`, `accessibilityLabel`,
 `accessibilityHidden`. Values resolve through `JSONRenderTheme` (environment, host-themeable). The prompt describes
-the modifiers once; `docs/system-prompt-screen.sample.txt` is checked in and tested for freshness. Every modifier is
-always applied, with a neutral value when its prop is unset (zero padding, no fill, unbounded
-clip, hierarchical `.primary` foreground, disabled accessibility overrides), so a modifier appearing or disappearing
-never changes the element's structural identity and children keep their state. `frame` is the exception: an
-always-on flexible frame makes alternating nested stacks re-measure exponentially, so the flex frame is applied only to
-elements whose raw props contain `frame` (neutral when it resolves to nothing; a literal null declares nothing), and a `frame` inside 8 framed
-ancestors is ignored (`ElementStyle.maxNestedFrames`), bounding layout work for specs that frame every level.
+the modifiers once; `docs/system-prompt-screen.sample.txt` is checked in and tested for freshness. Padding,
+background, clip, opacity and accessibility are always applied, with a neutral value when unset (zero padding, no
+fill, unbounded clip, disabled accessibility overrides), so they never change the element's structural identity.
+`frame` and `foreground` have no neutral form (an always-on flexible frame makes nested stacks re-measure
+exponentially; any foreground, `.primary` included, replaces an inherited hierarchical style such as `.secondary`), so
+each is applied only while it resolves to a valid value. Gaining or losing one rebuilds the element's subtree once;
+values survive because bound values live in state and unbound ones in the session (see Render limits), only
+focus and scroll position reset. Only applied frames count towards `RenderLimits.maxNestedFrames` (default 4); a
+frame nested deeper is ignored and logged at debug level in DEBUG builds.
 
 Swift: `ComponentRegistry.screen` (= standard + screen renderers, `appliesStyleModifiers = true`; components that
 need the modifiers inside a tappable area, i.e. `Card`, apply them themselves). `ComponentRegistry.standard` is
@@ -184,9 +186,10 @@ so the policy can later cover `openURL` and remote images.
 
 `pnpm gen:contract` writes, from the TS catalogs, per component: prop keys, enum string values, events,
 children, bindable props (+ screen modifiers and tokens) as Swift for the test target. Each built-in renderer is
-registered with a hand-declared `ComponentContract`; `ContractTests` assert declared == generated for both registries,
-and (DEBUG only: a task-local hook in `Props`) render every component of each registry with that catalog's sample
-props and record the keys it reads, to catch unread or undeclared props per registry. The shared chart model's
+registered with a hand-declared `ComponentContract` (its `acceptsChildren` also drives the `ChildPolicy`);
+`ContractTests` assert declared == generated for both registries, and (DEBUG only: a task-local hook in `Props`)
+render every component of each registry with that catalog's sample props and record the keys only that component
+reads (its child is not recorded), to catch unread or undeclared props per registry. The shared chart model's
 BarChart-only reads for line/area/pie charts are pinned exactly as a compatibility exception.
 `InteractionContractTests` (macOS) drive each component with events or bindable props through its real control
 (AppKit views, or SwiftUI accessibility nodes with `AXEnhancedUserInterface`) and require every declared event to
@@ -194,17 +197,55 @@ dispatch and every bindable prop to write its `$bindState` path.
 
 ## Render limits
 
-`FormSession.renderLimits` (`RenderLimits`; default `maxDepth` 32 levels, `maxElements` 10,000 instances, counted
-depth-first from the root, hidden elements included, an element once per place it appears) is the single source of
-the limits. `RenderPlan` (cached on the session per spec + limits) is the only traversal of the element graph: an
-iterative pre-order walk that stops at `maxElements` instances or `maxElements` child references that render nothing
-(repeated, missing or cyclic keys), records every rendered instance (key + parent index) and, for the path to the
-last visited reference, the prefix of each ancestor's `children` list that renders. `ElementChildren` renders that
-prefix plus one placeholder (DEBUG caption). The session's validation (`visibleFields`, `validateAll`, `submit`,
-same-root spec reconciliation) and `watch` dispatch use the plan's instances filtered by visibility
-(`mountedElements`), so cut-off elements never validate or fire, and no session code recurses through the raw graph.
-Repeated children (`repeat`, later) should become plan instances with their item scope, so they count against the
-same budget and validation can be keyed per instance.
+`FormSession.renderLimits` (`RenderLimits`: `maxDepth` 11 levels, `maxElements` 10,000 instances counted
+depth-first from the root, hidden elements included, an element once per place it appears; `maxNestedFrames` 4) is
+the single source of the limits. They are traversal ceilings, normalized on every write (`maxDepth`/`maxElements`
+≥ 1, `maxNestedFrames` ≥ 0). An unreleased M1 build had a `.jsonRenderLimits(_:)` environment modifier; it is
+replaced by `FormSession(renderLimits:)` / `session.renderLimits`, so rendering, validation and `watch` share them.
+
+Defaults are measured with `fixtures/benchmarks/alternating-stacks.json` (alternating `HStack`/`VStack` with a `Text`
+per level) and `LayoutDepthBenchmark` (`JSONRENDER_BENCHMARK=1`). On the iOS 26.2 simulator layout time roughly
+doubles per level, in both registries, and flexible frames multiply it; iOS 27.0 and macOS are roughly linear.
+Target: the worst case the defaults admit lays out within 250 ms in a release build on iOS 26.2. Measured there:
+45 ms (forms 35 ms), 147 ms with a frame on every element; 12 levels with 4 frames took 324 ms.
+
+`RenderPlan` (cached on the session per spec, limits and `ChildPolicy`) is the only traversal of the element graph:
+an iterative pre-order walk that stops at `maxElements` instances or `maxElements` child references that render
+nothing (repeated, missing or cyclic keys). It follows an element's `children` only when its component renders them
+(`ChildPolicy`, from the registry: built-ins by contract `acceptsChildren`, host components as registered with
+`acceptsChildren:`, default `true`, unregistered types never; `JSONRenderView` hands its registry's policy to the
+session, which uses the built-in childless types until then). For the path to the last visited reference it stores
+the prefix of each ancestor's `children` list that renders; `ElementChildren` renders that prefix plus one
+placeholder (DEBUG caption). The walk also indexes instances by key, field instances and watched pointers.
+
+```mermaid
+flowchart LR
+  S[spec + RenderLimits + ChildPolicy] --> P[RenderPlan]
+  P --> R[ElementChildren: prefix + placeholder]
+  P --> V[fields: validateAll, submit, reconcile]
+  P --> W[watchers: dispatch, currentness]
+  P --> L[LocalValueStore pruning]
+  M[MountResolver: visibility of instances + ancestors] --> V
+  M --> W
+```
+
+The session never recurses through the raw graph. A state change compares only the plan's watched pointers and
+resolves visibility (`MountResolver`, memoized per call) only for the field and watcher instances involved and their
+ancestors, so its cost follows the fields and watchers, not the spec. Assigning `spec` compares identities only
+(`Spec.isIdentical(to:)`; the observation setter is hand-written because the generated one compares specs
+structurally); every plan change (spec, limits, child policy) reconciles validation, unbound values and watchers.
+
+Instances have a stable identity, `InstancePath`: a scope plus one step (element key, optional repeat item) per
+level from the root. Unbound input values live in the session's `LocalValueStore` under that path instead of view
+`@State`, so they survive any rebuild of the views; instances that leave the plan drop theirs, a new root drops all.
+
+For M2 (repeat, lazy lists): a repeated child should become one plan instance per item, with the item's key (or
+index) in its `InstancePath.Step.item`, so items count against the same budget, validation and watchers can be keyed
+per instance, and recycled rows find their unbound values again. `RenderPlan.instance(at:)` already resolves paths;
+it rejects item steps until the plan creates them. For M3 (navigation, sheets, tabs): a route or presentation
+should render its elements under its own `InstancePath.Scope`, so the same element on two screens keeps separate
+values, and decide whether it shares the root's budget. A pushed or re-shown screen rebuilds its views; values
+survive by construction.
 
 ## Actions
 

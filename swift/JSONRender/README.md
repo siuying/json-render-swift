@@ -86,7 +86,7 @@ or rebound) lose their validation state; hidden-but-present fields keep it.
 | `JSONRenderView(session:)` | Renders the spec and presents `showAlert` and `confirm` dialogs. |
 | `.onJSONRenderAction(_:perform:)` | Host handler for an action name (`submit` or a custom action). Signature: `(params: [String: JSONValue], session: FormSession) async throws`. Environment handlers attach when the `JSONRenderView` first renders; for actions performed before that (e.g. `session.perform` in tests) register on the session with `session.actions.register`. |
 | `.jsonRenderComponent(_:content:)` / `.jsonRenderRegistry(_:)` | Override or add component renderers by type name. |
-| `ComponentRegistry` | `.standard`, `register(_:content:)`, `registering(_:content:)`, `renderer(for:)`. |
+| `ComponentRegistry` | `.standard`, `.screen`, `register(_:acceptsChildren:content:)`, `registering(_:acceptsChildren:content:)`, `renderer(for:)`, `rendersChildren(of:)`. |
 | `FieldContainer(context:control:)` / `FieldTitle(text:)` | The built-in field chrome (inline red error caption, caption-style title) for custom input components. |
 | `ComponentContext` | Passed to renderers: `props` (resolved, typed accessors), `binding(_:)`, `emit(_:)`, `children`, `errors`, `field`, `didFinishEditing()`, `session`, `element`. |
 | `ActionDispatcher` (`session.actions`) | `register(_:handler:)`, `unregister(_:)`, `dispatch(_:)`. |

@@ -92,7 +92,7 @@ Use the forms catalog (`.swiftui`) when the whole result is a form: its prompt i
 
 ## Render limits
 
-A session renders, validates and runs `watch` for at most 32 levels and 10,000 element instances. An instance counts every place an element appears, so a spec whose elements share children can't expand into millions of views. Lower the limits for untrusted input, or raise them for large trusted specs:
+A session renders, validates and runs `watch` for at most 11 levels and 10,000 element instances, and applies at most 4 nested `frame` modifiers. An instance counts every place an element appears, so a spec whose elements share children can't expand into millions of views. Lower the limits for untrusted input, or raise them for large trusted specs:
 
 ```swift
 let session = FormSession(renderLimits: RenderLimits(maxDepth: 16, maxElements: 2_000))

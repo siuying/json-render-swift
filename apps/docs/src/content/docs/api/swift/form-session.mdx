@@ -97,22 +97,22 @@ A spec can then use `{ "type": "zipCode", "message": "Enter a 5-digit zip code" 
 | `actions` | [`ActionDispatcher`](/json-render-swift/api/swift/action-dispatcher/) | Runs action bindings. Register host handlers here. Created on first access. |
 | `validators` | `[String: ValidationFunction]` | Custom check types. Built-in check types take precedence, so a custom `email` never runs. Not observed: a change applies from the next validation run. |
 | `spec` | `Spec?` | The spec being rendered. May be partial while streaming. Assigning it updates state and validation, see [Spec updates](#spec-updates). |
-| `renderLimits` | [`RenderLimits`](/json-render-swift/api/swift/json-render-view/#renderlimits) | The depth and element budgets. `JSONRenderView` renders only the elements within them, and validation, `submit` and `watch` cover only those elements. Observed. |
+| `renderLimits` | [`RenderLimits`](/json-render-swift/api/swift/json-render-view/#renderlimits) | The depth, element and nested-frame budgets. `JSONRenderView` renders only the elements within them, and validation, `submit` and `watch` cover only those elements. Changing them reconciles like a same-root spec update. Observed. |
 | `initialState` | `JSONValue` | The `state` of the current spec (`{}` when absent). `resetForm` restores it. |
 | `alert` | [`AlertRequest?`](/json-render-swift/api/swift/json-render-view/#alertrequest) | Set by the `showAlert` action. `JSONRenderView` presents it and sets it back to `nil` when dismissed. You can set it yourself. |
 | `confirmation` | [`ConfirmationRequest?`](/json-render-swift/api/swift/json-render-view/#confirmationrequest) | The pending `confirm` dialog, if any. Complete it with `resolveConfirmation(_:)`. |
 | `runningActions` | `Set<String>` | Names of host handlers that are currently running, for example `"submit"` while your submit handler awaits. Built-in actions never appear here. The standard `Button` disables itself and shows a spinner while one of its `press` actions is in this set. |
-| `visibleFields` | [`[FormField]`](#formfield) | Fields reachable from the root through visible elements within `renderLimits`, in render order. Evaluated against the current state on each read, without observing state. Empty when `spec` is `nil`. |
+| `visibleFields` | [`[FormField]`](#formfield) | Fields reachable from the root through visible elements within `renderLimits`, under components that render their children, in render order. Evaluated against the current state on each read, without observing state. Empty when `spec` is `nil`. |
 
 ### Spec updates
 
-Assigning `spec` is cheap, so you can assign every partial spec while a stream arrives. What happens depends on whether the root key changed:
+Assigning `spec` is cheap, so you can assign every partial spec while a stream arrives. Specs are never compared element by element: the work an assignment does is bounded by `renderLimits`, however large the spec. What happens depends on whether the root key changed:
 
 | Assignment | Effect |
 |---|---|
-| Equal to the current spec | Nothing. |
-| Root key changed (including to or from `nil`) | Treated as a new form. Cancels every running `watch` chain, sets `initialState` to the new `spec.state`, clears all validation state, and replaces the store contents with the new `spec.state`. |
-| Same root key | Merges the new `spec.state` into the live state when it differs from `initialState`, and sets `initialState` to it. Cancels `watch` chains of elements that were removed or no longer declare `watch`. Clears validation state of fields that no longer render (removed, bound to a different pointer, or cut off by `renderLimits`). Re-validates visible fields that were already validated, because their `checks` may have changed. |
+| The spec the session holds (the same value, see `Spec.isIdentical(to:)`) | Nothing. |
+| Root key changed (including to or from `nil`) | Treated as a new form. Cancels every running `watch` chain, sets `initialState` to the new `spec.state`, clears all validation state and the values of unbound inputs, and replaces the store contents with the new `spec.state`. |
+| Same root key (also after a change of `renderLimits`) | Merges the new `spec.state` into the live state when it differs from `initialState`, and sets `initialState` to it. Cancels `watch` chains of elements that were removed, no longer render or no longer declare `watch`. Clears validation state of fields that no longer render (removed, bound to a different pointer, or cut off by `renderLimits`), and the values of unbound inputs that no longer render. Re-validates visible fields that were already validated, because their `checks` may have changed. |
 
 The merge keeps what the user entered. It applies these rules recursively:
 
@@ -208,7 +208,7 @@ Completes the pending confirmation. `true` runs the action; `false` cancels it a
 
 ### watch bindings
 
-The session fires `watch` bindings itself; there is no public API for them. After each state change it checks the mounted elements (visible and within `renderLimits`) that declare `watch`. When a watched pointer's value changed, it runs that element's bindings for the changed pointers. Each element runs one chain at a time: a newer change cancels the older chain. A chain stops once its element is removed or hidden, or a new root is loaded. [Watchers](/json-render-swift/watchers/) has the details.
+The session fires `watch` bindings itself; there is no public API for them. After each state change it checks the mounted elements (visible and within `renderLimits`) that watch a changed pointer; the cost follows the number of watchers, not the size of the spec. When a watched pointer's value changed, it runs that element's bindings for the changed pointers. Each element runs one chain at a time: a newer change cancels the older chain. A chain stops once its element is removed or hidden, or a new root is loaded. [Watchers](/json-render-swift/watchers/) has the details.
 
 ## FormField
 

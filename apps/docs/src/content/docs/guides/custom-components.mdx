@@ -45,8 +45,9 @@ Apply `.jsonRenderComponent` closer to the view than `.jsonRenderRegistry`; the 
 | `init()` | `init()` | An empty registry. |
 | `types` | `var types: [String]` | Registered type names, sorted. |
 | `renderer(for:)` | `func renderer(for type: String) -> Renderer?` | The renderer for a type, if any. |
-| `register(_:content:)` | `mutating func register<Content: View>(_ type: String, @ViewBuilder content: @escaping @MainActor @Sendable (ComponentContext) -> Content)` | Adds or replaces a renderer. |
-| `registering(_:content:)` | same parameters, returns `ComponentRegistry` | A copy with the renderer added. |
+| `register(_:acceptsChildren:content:)` | `mutating func register<Content: View>(_ type: String, acceptsChildren: Bool = true, @ViewBuilder content: @escaping @MainActor @Sendable (ComponentContext) -> Content)` | Adds or replaces a renderer. Pass `acceptsChildren: false` for a component that never renders its children (see [Containers](#containers)). |
+| `registering(_:acceptsChildren:content:)` | same parameters, returns `ComponentRegistry` | A copy with the renderer added. |
+| `rendersChildren(of:)` | `func rendersChildren(of type: String) -> Bool` | Whether elements of a type render their children with this registry. |
 | `unregister(_:)` | `mutating func unregister(_ type: String)` | Removes a renderer. Elements of that type then render the DEBUG-only placeholder. |
 | `Renderer` | `typealias Renderer = @MainActor @Sendable (ComponentContext) -> AnyView` | The stored closure type. |
 
@@ -98,7 +99,7 @@ let disabled = context.props.bool("disabled") == true
 `binding(_:emitsChange:finishesEditing:)` returns a `Binding<JSONValue?>` for a prop:
 
 - If the prop is `{ "$bindState": "/form/rating" }`, the binding reads and writes that pointer in `session.store`. Writing `nil` removes the value from state.
-- If the prop is a literal or missing, the binding reads the prop and writes to storage local to the element view, so the control still works but nothing reaches state.
+- If the prop is a literal or missing, the binding reads the prop and writes to a value the session keeps for this element instance, so the control still works but nothing reaches state. The value survives the view being rebuilt; see [Values of unbound inputs](/json-render-swift/rendering/#values-of-unbound-inputs).
 
 The two flags control what a write does after storing the value:
 
@@ -148,6 +149,16 @@ struct CardContainer: View {
 ```
 
 `context.children.isEmpty` is `true` when the element lists no children (it doesn't account for hidden or missing ones).
+
+### Children
+
+The session treats an element's children as part of the screen only when its component renders them: only then are they counted against the [render limits](/json-render-swift/rendering/#render-limits), validated and watched. A component you register is assumed to render its children, so a container works without extra setup. Register a leaf component with `acceptsChildren: false`:
+
+```swift
+registry.register("Rating", acceptsChildren: false) { context in RatingView(context: context) }
+```
+
+Then a field a model lists under a `Rating` is neither drawn nor validated, so it can't block `submit` with an error nobody can see. For such a component `context.children` is empty. `.jsonRenderComponent(_:acceptsChildren:content:)` takes the same parameter.
 
 ## Inputs: errors and blur
 

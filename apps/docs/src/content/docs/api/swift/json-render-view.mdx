@@ -195,14 +195,19 @@ JSONRenderView(session: session)
 
 ```swift
 public struct RenderLimits: Sendable, Hashable {
-    public var maxDepth: Int      // levels that render, root included; default 32
-    public var maxElements: Int   // rendered element instances (and skipped child references); default 10,000
-    public init(maxDepth: Int = 32, maxElements: Int = 10_000)   // values below 1 become 1
+    public var maxDepth: Int         // levels that render, root included; default 11
+    public var maxElements: Int      // rendered element instances (and skipped child references); default 10,000
+    public var maxNestedFrames: Int  // applied `frame` modifiers along one path (screens); default 4
+    public init(maxDepth: Int = 11, maxElements: Int = 10_000, maxNestedFrames: Int = 4)
     public static let standard: RenderLimits
 }
 ```
 
-Set on the session with [`FormSession(renderLimits:)`](/json-render-swift/api/swift/form-session/#initspecvalidatorsrenderlimits) or `session.renderLimits`. See [Render limits](/json-render-swift/rendering/#render-limits).
+`maxDepth` and `maxElements` below 1 become 1, and `maxNestedFrames` below 0 becomes 0, in the initializer and when set later. Set on the session with [`FormSession(renderLimits:)`](/json-render-swift/api/swift/form-session/#initspecvalidatorsrenderlimits) or `session.renderLimits`. See [Render limits](/json-render-swift/rendering/#render-limits).
+
+<Aside type="note">
+Earlier development builds set the limits with a `.jsonRenderLimits(_:)` view modifier. It is gone: the limits belong to the session, so validation and `watch` cover exactly what renders. Replace `.jsonRenderLimits(limits)` with `FormSession(spec: spec, renderLimits: limits)` or `session.renderLimits = limits`.
+</Aside>
 
 ## AlertRequest
 

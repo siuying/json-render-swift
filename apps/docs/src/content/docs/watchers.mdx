@@ -61,7 +61,7 @@ After every state change, `FormSession` compares the state before and after. For
 
 - **Value changes only.** A write that stores an equal value doesn't fire. Values compare as JSON, so replacing an object with an identical copy doesn't fire either.
 - **Any source.** User edits, actions (`setState`, `pushState`, `removeState`, `resetForm`, `onSuccess`/`onError` `set`) and writes from Swift through `session.store` all fire watchers.
-- **Mounted elements only.** An element is mounted when it and all its ancestors are visible in the new state and it is reachable from the root. Hidden elements don't watch.
+- **Mounted elements only.** An element is mounted when it and all its ancestors are visible in the new state and it is reachable from the root within the [render limits](/json-render-swift/rendering/#render-limits), through components that render their children. Hidden elements, and children listed under a component that doesn't render them (such as a `Text`), don't watch.
 - **Not on load.** Seeding state from `spec.state`, and merging newly streamed `spec.state` during [streaming](/json-render-swift/streaming/), doesn't fire watchers. A `resetForm` does, for each watched value it changes.
 
 <Aside type="caution">
