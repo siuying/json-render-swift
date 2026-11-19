@@ -54,24 +54,33 @@ public final class ActionDispatcher {
 
     /// Runs bindings while `isCurrent()` holds (checked before each binding and after every
     /// suspension). Returns `false` when the chain halted or became stale.
+    /// - Parameter scope: the repeat scope params resolve in, asked for at each binding (an
+    ///   item may move while the chain runs).
     @discardableResult
-    func run(_ bindings: [ActionBinding], datum: JSONValue? = nil, while isCurrent: () -> Bool) async -> Bool {
+    func run(
+        _ bindings: [ActionBinding], datum: JSONValue? = nil, scope: () -> RepeatScope? = { nil },
+        while isCurrent: () -> Bool
+    ) async -> Bool {
         for binding in bindings {
-            guard isCurrent(), await run(binding, datum: datum, while: isCurrent) else { return false }
+            guard isCurrent(), await run(binding, datum: datum, scope: scope, while: isCurrent) else { return false }
         }
         return true
     }
 
     @discardableResult
-    func run(_ binding: ActionBinding, datum: JSONValue? = nil, while isCurrent: () -> Bool) async -> Bool {
+    func run(
+        _ binding: ActionBinding, datum: JSONValue? = nil, scope: () -> RepeatScope? = { nil },
+        while isCurrent: () -> Bool
+    ) async -> Bool {
         guard isCurrent() else { return false }
         let state = session.store.peek(at: "") ?? .object([:])
+        let repeatScope = scope()
         var params: [String: JSONValue] = [:]
         for (key, value) in binding.params {
             if let path = value["$datum"]?.stringValue {
                 params[key] = datum.map { path.isEmpty ? $0 : ($0.value(at: path) ?? .null) } ?? .null
             } else {
-                params[key] = Expressions.resolveActionParam(value, state: state)
+                params[key] = Expressions.resolveActionParam(value, state: state, scope: repeatScope)
             }
         }
         if let confirm = binding.confirm {
@@ -88,7 +97,7 @@ public final class ActionDispatcher {
         do {
             guard try await execute(binding.action, params: params) == .completed, isCurrent() else { return false }
             if let onSuccess = binding.onSuccess {
-                return await runFollowUp(onSuccess, error: nil, while: isCurrent)
+                return await runFollowUp(onSuccess, error: nil, scope: scope, while: isCurrent)
             }
             return true
         } catch {
@@ -97,7 +106,7 @@ public final class ActionDispatcher {
                 return false
             }
             guard isCurrent() else { return false }
-            return await runFollowUp(onError, error: error, while: isCurrent)
+            return await runFollowUp(onError, error: error, scope: scope, while: isCurrent)
         }
     }
 
@@ -172,7 +181,9 @@ public final class ActionDispatcher {
     }
 
     /// `onSuccess` / `onError`: `{ "set": { ptr: value } }` or `{ "action", "params"? }`.
-    private func runFollowUp(_ followUp: JSONValue, error: Error?, while isCurrent: () -> Bool) async -> Bool {
+    private func runFollowUp(
+        _ followUp: JSONValue, error: Error?, scope: () -> RepeatScope?, while isCurrent: () -> Bool
+    ) async -> Bool {
         if let assignments = followUp["set"]?.objectValue {
             session.store.update(assignments.map { pointer, value in
                 if let error, value == .string("$error.message") {
@@ -181,7 +192,7 @@ public final class ActionDispatcher {
                 return (pointer, value)
             })
         } else if let binding = ActionBinding(json: followUp) {
-            return await run(binding, while: isCurrent)
+            return await run(binding, scope: scope, while: isCurrent)
         } else if followUp["navigate"] != nil {
             Logger.jsonRender.info("onSuccess.navigate is not supported by the SwiftUI runtime")
         }

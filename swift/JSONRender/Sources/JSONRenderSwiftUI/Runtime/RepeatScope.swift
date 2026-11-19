@@ -60,6 +60,17 @@ public struct RepeatConfig: Sendable, Hashable {
         }
     }
 
+    /// The key of `item` for item identity: its `key` field converted like JavaScript
+    /// `String(value)`, when that field is a string, number or boolean; `nil` otherwise (the
+    /// item is identified by its index).
+    func identityKey(of item: JSONValue) -> String? {
+        guard let key, let value = item[key] else { return nil }
+        switch value {
+        case .string, .number, .bool: return JS.toString(value)
+        default: return nil
+        }
+    }
+
     /// Identity of an item: its `key` field when present, else the index.
     public func identity(of scope: RepeatScope) -> String {
         if let key, let value = scope.item?[key], value != .null { return JS.toString(value) }

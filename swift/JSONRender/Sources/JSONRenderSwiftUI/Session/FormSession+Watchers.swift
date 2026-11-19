@@ -1,0 +1,125 @@
+import Foundation
+
+extension FormSession {
+    // MARK: Watchers
+
+    /// Fires `watch` bindings of mounted (visible, within ``renderLimits``) watchers whose
+    /// watched value changed, in render order.
+    ///
+    /// A watcher is an element, once per repeat item it renders in (an element shared by several
+    /// parents is one watcher). Each runs one chain at a time (a newer change cancels the older
+    /// chain); its `$item` / `$index` params resolve, at each binding, against where its item is
+    /// then; and the chain stops once no instance of it mounts (the element or its item is
+    /// removed or hidden) or a new root is loaded.
+    ///
+    /// Only the plan's watched pointers are compared and only the instances of watchers of a
+    /// changed one are checked, so the cost follows the watchers, not the size of the spec.
+    func fireWatchers(_ change: StateStore.Change) {
+        guard var mounts = mountResolver(state: change.newState) else { return }
+        let plan = mounts.plan
+        let changed = plan.watchers.filter { change.oldState.value(at: $0.key) != change.newState.value(at: $0.key) }
+        guard !changed.isEmpty else { return }
+        // Each watcher starts at its first mounted instance, in render order.
+        var due: [(instance: Int, watcher: RenderPlan.WatcherID)] = []
+        for watcher in Set(changed.values.joined()) {
+            guard let instance = mounts.firstMounted(watcher) else { continue }
+            due.append((instance, watcher))
+        }
+        for (_, watcher) in due.sorted(by: { $0.instance < $1.instance }) {
+            guard let element = mounts.spec.elements[watcher.key] else { continue }
+            let triggered = element.watch.sorted(by: { $0.key < $1.key })
+                .filter { changed[$0.key] != nil }
+                .flatMap(\.value)
+            startWatcher(watcher, bindings: triggered)
+        }
+        #if DEBUG
+        watcherMountChecks += mounts.evaluated
+        #endif
+    }
+
+    private func startWatcher(_ watcher: RenderPlan.WatcherID, bindings: [ActionBinding]) {
+        watchTasks[watcher]?.task.cancel()
+        let id = UUID()
+        let generation = generation
+        let task = Task { [weak self] in
+            guard let self else { return }
+            await actions.run(
+                bindings,
+                scope: { self.watcherScope(watcher) },
+                while: { self.isWatcherCurrent(watcher, generation: generation) }
+            )
+            if watchTasks[watcher]?.id == id { watchTasks[watcher] = nil }
+        }
+        watchTasks[watcher] = (id, task)
+    }
+
+    /// Whether a watcher chain may go on: same root, the element still watches and one of the
+    /// watcher's instances mounts. Checks only those instances and their ancestors.
+    private func isWatcherCurrent(_ watcher: RenderPlan.WatcherID, generation: Int) -> Bool {
+        guard !Task.isCancelled, generation == self.generation, spec?.elements[watcher.key]?.watch.isEmpty == false,
+              var mounts = mountResolver() else {
+            return false
+        }
+        #if DEBUG
+        defer { watcherMountChecks += mounts.evaluated }
+        #endif
+        return mounts.firstMounted(watcher) != nil
+    }
+
+    /// The repeat scope of the watcher's first mounted instance, where its item is now.
+    private func watcherScope(_ watcher: RenderPlan.WatcherID) -> RepeatScope? {
+        guard !watcher.items.isEmpty, var mounts = mountResolver(),
+              let instance = mounts.firstMounted(watcher) else { return nil }
+        return mounts.plan.instances[instance].scope?.repeatScope(in: store)
+    }
+
+    func cancelWatchers(where shouldCancel: (RenderPlan.WatcherID) -> Bool) {
+        for (watcher, entry) in watchTasks where shouldCancel(watcher) {
+            entry.task.cancel()
+            watchTasks[watcher] = nil
+        }
+    }
+
+    // MARK: Container chains
+
+    /// Runs a container's lifecycle event (e.g. `endReached`) as a chain that a newer run of the
+    /// same event on the same container supersedes, and that stops once the container leaves
+    /// the plan or a new root is loaded. Params resolve against the container's repeat item.
+    func runContainerEvent(_ event: String, key: String, at path: InstancePath, itemScope: RenderPlan.ItemScope?) {
+        guard let bindings = spec?.elements[key]?.on[event] else { return }
+        let chain = ContainerChain(path: path, event: event)
+        containerTasks[chain]?.task.cancel()
+        let id = UUID()
+        let generation = generation
+        var lastScope = itemScope
+        let task = Task { [weak self] in
+            guard let self else { return }
+            await actions.run(
+                bindings,
+                scope: {
+                    if case .some(let current) = self.itemScope(at: path) { lastScope = current }
+                    return lastScope?.repeatScope(in: self.store)
+                },
+                while: {
+                    !Task.isCancelled && generation == self.generation && self.containerTasks[chain]?.id == id
+                        && self.renderPlan.instance(at: path) != nil
+                }
+            )
+            if containerTasks[chain]?.id == id { containerTasks[chain] = nil }
+        }
+        containerTasks[chain] = (id, task)
+    }
+
+    func cancelContainerChains(where shouldCancel: (InstancePath) -> Bool) {
+        for (chain, entry) in containerTasks where shouldCancel(chain.path) {
+            entry.task.cancel()
+            containerTasks[chain] = nil
+        }
+    }
+}
+
+/// A container's lifecycle event chain (one at a time per container and event).
+struct ContainerChain: Hashable {
+    let path: InstancePath
+    let event: String
+}

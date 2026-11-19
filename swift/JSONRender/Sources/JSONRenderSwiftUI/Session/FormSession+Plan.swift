@@ -1,0 +1,230 @@
+import Observation
+
+/// One planned child of an element instance, as its container renders it.
+struct PlannedChild: Hashable, Identifiable {
+    let key: String
+    /// On the children of a `repeat` element: the item they render.
+    let item: ItemIdentity?
+    /// The repeat item the child resolves in (its own or the nearest enclosing one).
+    let scope: RenderPlan.ItemScope?
+    /// The item filter of the `repeat` parent (its `visible` conditions on `$item`/`$index`).
+    let itemFilter: JSONValue?
+
+    var id: InstancePath.Step { InstancePath.Step(key: key, item: item) }
+}
+
+/// The planned children of one container instance, observed separately: a container re-renders
+/// when its own children change (an item inserted, removed or moved), not when another
+/// container's do, and not when an item's data changes.
+@MainActor
+@Observable
+final class PlanNode {
+    private(set) var children: [PlannedChild] = []
+    /// Some of its children or repeat items were cut off by the render limits.
+    private(set) var isCut = false
+
+    func update(children: [PlannedChild], isCut: Bool) {
+        if self.children != children { self.children = children }
+        if self.isCut != isCut { self.isCut = isCut }
+    }
+}
+
+extension FormSession {
+    // MARK: Plan
+
+    /// Which parts of the spec render within ``renderLimits``, with the session's
+    /// ``childPolicy`` and the current state of the arrays it repeats. Rebuilt eagerly whenever
+    /// one of them changes (a state change only when it inserts, removes or moves a planned
+    /// item), never while views update; reading it observes nothing (containers observe their
+    /// ``PlanNode``).
+    var renderPlan: RenderPlan {
+        renderPlanCache ?? rebuildPlan()
+    }
+
+    /// The plan with other limits than ``renderLimits`` (not cached; for diagnostics and tests).
+    func renderPlan(limits: RenderLimits) -> RenderPlan {
+        guard limits != planningLimits else { return renderPlan }
+        return RenderPlan(spec: spec, state: store.peek(at: "") ?? .object([:]), limits: limits, childPolicy: planningPolicy)
+    }
+
+    /// Builds the plan from the current spec, limits, policy and state, and updates the
+    /// containers' ``PlanNode``s.
+    @discardableResult
+    func rebuildPlan() -> RenderPlan {
+        let spec = storedSpecValue
+        // Unobserved copies: views never depend on the plan as a whole.
+        let plan = RenderPlan(
+            spec: spec, state: store.peek(at: "") ?? .object([:]), limits: planningLimits, childPolicy: planningPolicy
+        )
+        renderPlanCache = plan
+        planRevision &+= 1
+        #if DEBUG
+        planBuilds += 1
+        #endif
+        refreshNodes(plan, spec: spec)
+        return plan
+    }
+
+    /// The planned children of the container instance at `path`; `nil` when it is not planned.
+    func planNode(at path: InstancePath) -> PlanNode? {
+        _ = renderPlan
+        return planNodes[path]
+    }
+
+    /// Updates the node of every planned container (an instance whose element lists children
+    /// its component renders), so only containers whose children changed re-render.
+    private func refreshNodes(_ plan: RenderPlan, spec: Spec?) {
+        guard let spec else {
+            for node in planNodes.values { node.update(children: [], isCut: false) }
+            planNodes = [:]
+            return
+        }
+        let paths = plan.allPaths()
+        var live: Set<InstancePath> = []
+        for (index, instance) in plan.instances.enumerated() {
+            guard let element = spec.elements[instance.key], !element.children.isEmpty,
+                  plan.childPolicy.rendersChildren(element.type) else { continue }
+            let children = plan.children[index].map { child in
+                let planned = plan.instances[child]
+                return PlannedChild(key: planned.key, item: planned.item, scope: planned.scope, itemFilter: plan.itemFilter(of: child))
+            }
+            let path = paths[index]
+            let node = planNodes[path] ?? PlanNode()
+            node.update(children: children, isCut: plan.cut.contains(index))
+            planNodes[path] = node
+            live.insert(path)
+        }
+        for (path, node) in planNodes where !live.contains(path) {
+            node.update(children: [], isCut: false)
+            planNodes[path] = nil
+        }
+    }
+
+    /// Where the repeat item of the instance at `path` is now: `.some(nil)` for a planned
+    /// instance outside a repeat, `nil` when the plan no longer contains the instance.
+    func itemScope(at path: InstancePath) -> RenderPlan.ItemScope?? {
+        let plan = renderPlan
+        guard let instance = plan.instance(at: path) else { return nil }
+        return .some(plan.instances[instance].scope)
+    }
+
+    /// Whether the current spec exceeds the render limits, so some elements (or repeat items)
+    /// are not rendered, validated or watched. DEBUG builds also draw a placeholder where they
+    /// were cut off, and every build logs a warning.
+    public var isRenderTruncated: Bool { !renderPlan.truncations.isEmpty }
+
+    // MARK: Repeat sources
+
+    /// Whether `change` inserted, removed or moved an item the plan expanded (or changed the
+    /// length of an expanded array), so the plan must be rebuilt. A write inside one item
+    /// checks that item's key only; typing in a row never re-plans.
+    func changeAffectsRepeats(_ change: StateStore.Change) -> Bool {
+        guard let plan = renderPlanCache, !plan.repeatSources.isEmpty else { return false }
+        let written = change.pointers.map(PointerPath.init)
+        for source in plan.repeatSources {
+            let sourcePath = PointerPath(source.pointer)
+            for pointer in written {
+                switch pointer.relation(to: sourcePath) {
+                case .unrelated:
+                    continue
+                case .item(let index):
+                    let items = change.newState.value(at: source.pointer)?.arrayValue
+                    if items?.count != source.count { return true }
+                    guard let items, index < source.items.count, index < items.count else { continue }
+                    if !source.items[index].matches(key: source.config.identityKey(of: items[index])) { return true }
+                case .whole:
+                    if repeatSourceChanged(source, state: change.newState) { return true }
+                }
+            }
+        }
+        return false
+    }
+
+    private func repeatSourceChanged(_ source: RenderPlan.RepeatSource, state: JSONValue) -> Bool {
+        let items = state.value(at: source.pointer)?.arrayValue
+        guard items?.count == source.count else { return true }
+        guard let items else { return false }
+        for (index, identity) in source.items.enumerated() where index < items.count {
+            if !identity.matches(key: source.config.identityKey(of: items[index])) { return true }
+        }
+        return false
+    }
+
+    // MARK: Child policy
+
+    /// Records the child policy of the registry a view renders with and, when the session's
+    /// policy changes, re-plans and reconciles validation, unbound values and watchers with that
+    /// plan right away. Called by ``JSONRenderView`` outside view updates, whenever its registry
+    /// changes, so every committed policy is reconciled with its own plan.
+    func commit(_ policy: ChildPolicy, for view: ObjectIdentifier) {
+        committedPolicies[view] = policy
+        reconcileCommittedPolicies()
+    }
+
+    /// Forgets the policy of a view that is gone. Views leaving in one update are one change:
+    /// the session reconciles once they all left, with the views that remain (keeping its
+    /// policy when none do), so the policy of a view about to leave too never evicts values.
+    func withdrawPolicy(for view: ObjectIdentifier) {
+        guard committedPolicies.removeValue(forKey: view) != nil, !pendingRemovalReconcile else { return }
+        pendingRemovalReconcile = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            pendingRemovalReconcile = false
+            reconcileCommittedPolicies()
+        }
+    }
+
+    private func reconcileCommittedPolicies() {
+        guard let effective = ChildPolicy.union(committedPolicies.values), effective != planningPolicy else { return }
+        planningPolicy = effective
+        childPolicy = effective
+        planDidChange()
+    }
+}
+
+extension ItemIdentity {
+    /// Whether an item whose key is now `key` still has this identity (occurrences of
+    /// duplicates are unchanged as long as every key is).
+    func matches(key: String?) -> Bool {
+        switch self {
+        case .key(let own, _): own == key
+        case .index: key == nil
+        }
+    }
+}
+
+/// A JSON Pointer's tokens, for telling whether a write can affect a location. Numeric tokens are
+/// compared as numbers (`/a/01` is `/a/1`), and `-` (an append) matches any index.
+struct PointerPath {
+    let tokens: [String]
+
+    init(_ pointer: String) {
+        tokens = pointer.isEmpty || pointer == "/" ? [] : JSONPointer.segments(pointer)
+    }
+
+    enum Relation: Equatable {
+        /// Neither contains the other.
+        case unrelated
+        /// The write is the location or one of its ancestors (or appends to it).
+        case whole
+        /// The write is inside the element `index` of the array at the location.
+        case item(Int)
+    }
+
+    /// How a write at this path relates to the array at `location`.
+    func relation(to location: PointerPath) -> Relation {
+        for (own, other) in zip(tokens, location.tokens) where !Self.sameToken(own, other) {
+            return .unrelated
+        }
+        guard tokens.count > location.tokens.count else { return .whole }
+        let next = tokens[location.tokens.count]
+        guard JSONPointer.isNumericToken(next), let index = Int(next) else { return .whole }
+        return .item(index)
+    }
+
+    private static func sameToken(_ lhs: String, _ rhs: String) -> Bool {
+        if lhs == rhs || lhs == "-" || rhs == "-" { return true }
+        guard JSONPointer.isNumericToken(lhs), JSONPointer.isNumericToken(rhs) else { return false }
+        return Int(lhs) == Int(rhs)
+    }
+}

@@ -2,10 +2,11 @@ import SwiftUI
 
 /// Everything a component renderer needs to draw one element.
 ///
-/// Props are already resolved against state. Inputs read and write their value through
-/// ``binding(_:emitsChange:finishesEditing:)``, which targets the `$bindState` pointer
-/// (or, when the prop is not bound, a value the session keeps for this element instance, so it
-/// survives the views being rebuilt).
+/// Props are already resolved against state (and, inside a `repeat`, the element's item).
+/// Inputs read and write their value through ``binding(_:emitsChange:finishesEditing:)``, which
+/// targets the `$bindState` pointer, the item field of a `$bindItem` prop, or, when the prop is
+/// not bound, a value the session keeps for this element instance, so it survives the views
+/// being rebuilt.
 @MainActor
 public struct ComponentContext {
     /// Element key in the spec.
@@ -14,17 +15,22 @@ public struct ComponentContext {
     /// Resolved props.
     public let props: Props
     public let session: FormSession
-    /// Prop name → bound state pointer (`$bindState`).
+    /// Prop name → bound state pointer (`$bindState`, or `$bindItem` resolved against the item
+    /// where it was when the element rendered).
     public let bindings: [String: String]
 
     /// Where this instance of the element renders (the keys from the root to it).
     let path: InstancePath
     /// Whether the registry rendering this element renders its children.
     let rendersChildren: Bool
+    /// The repeat item the element renders in, where it was when the element rendered.
+    let itemScope: RenderPlan.ItemScope?
+    /// Props bound with `$bindItem` → their path in the item.
+    let itemBindings: [String: String]
 
     init(
         key: String, element: Element, props: Props, session: FormSession, bindings: [String: String],
-        path: InstancePath? = nil, rendersChildren: Bool = true
+        path: InstancePath? = nil, rendersChildren: Bool = true, itemScope: RenderPlan.ItemScope? = nil
     ) {
         self.key = key
         self.element = element
@@ -33,11 +39,14 @@ public struct ComponentContext {
         self.bindings = bindings
         self.path = path ?? [key]
         self.rendersChildren = rendersChildren
+        self.itemScope = itemScope
+        itemBindings = itemScope == nil ? [:] : element.props.compactMapValues { $0["$bindItem"]?.stringValue }
     }
 
-    /// The element's child elements, rendered in order. Missing keys are skipped. Empty for
-    /// components registered as not accepting children, and for children the session does not
-    /// plan (so nothing renders that validation, `submit` and `watch` don't cover).
+    /// The element's child elements, rendered in order (a `repeat` element's once per item).
+    /// Missing keys are skipped. Empty for components registered as not accepting children, and
+    /// for children the session does not plan (so nothing renders that validation, `submit` and
+    /// `watch` don't cover).
     public var children: ElementChildren {
         let renders = rendersChildren && session.childPolicy.rendersChildren(element.type)
         return ElementChildren(keys: renders ? element.children : [], parent: path)
@@ -45,36 +54,51 @@ public struct ComponentContext {
 
     /// The validation field this element represents, if it has `checks` and a binding.
     public var field: FormField? {
-        FormField(key: key, element: element)
+        guard let itemScope else { return FormField(key: key, element: element) }
+        return FormField(key: key, element: element, instance: path, itemScope: itemScope)
     }
 
     /// Errors to show under the field (empty until validated).
     public var errors: [String] {
         guard let field else { return [] }
-        return session.validation.field(field.path).errors
+        return session.validation.field(for: field).errors
     }
 
     /// Two-way binding for a value prop.
+    ///
+    /// A `$bindItem` prop writes to its item wherever the item is when the binding is used, so a
+    /// binding kept across a reorder still edits its own item, and a binding whose item was
+    /// removed writes nothing.
     /// - Parameters:
     ///   - emitsChange: dispatch the element's `change` event after each write.
     ///   - finishesEditing: treat each write as the end of editing (validates
     ///     `validateOn: "blur"` fields); use for controls without a focus state.
     public func binding(_ prop: String, emitsChange: Bool = true, finishesEditing: Bool = false) -> Binding<JSONValue?> {
-        let pointer = bindings[prop]
+        let renderedPointer = bindings[prop]
         let session = session
         let props = props
+        let path = path
+        let itemPath = itemBindings[prop]
+        /// Where the bound value is now: `nil` when unbound or when its item is gone.
+        let pointer: () -> String? = {
+            guard let itemPath else { return renderedPointer }
+            guard case .some(let scope?) = session.itemScope(at: path) else { return nil }
+            return itemPath.isEmpty ? scope.basePath : RepeatConfig.join(scope.basePath, itemPath)
+        }
         // Unbound: this instance's storage, for its lifetime (detached once it is evicted).
-        let local = pointer == nil ? session.localValues.storage(at: path) : nil
+        let local = renderedPointer == nil ? session.localValues.storage(at: path) : nil
         return Binding(
             get: {
-                if let pointer { return session.store.value(at: pointer) }
-                return local?.value(prop) ?? props[prop]
+                if let local { return local.value(prop) ?? props[prop] }
+                return pointer().map { session.store.value(at: $0) } ?? props[prop]
             },
             set: { newValue in
-                if let pointer {
+                if let local {
+                    local.set(newValue ?? .null, for: prop)
+                } else if let pointer = pointer() {
                     session.store.set(newValue, at: pointer)
                 } else {
-                    local?.set(newValue ?? .null, for: prop)
+                    return
                 }
                 if finishesEditing { didFinishEditing() }
                 if emitsChange { emit("change") }
@@ -82,16 +106,24 @@ public struct ComponentContext {
         )
     }
 
-    /// Dispatches the element's bindings for `event` (e.g. `"press"`, `"submit"`).
+    /// Dispatches the element's bindings for `event` (e.g. `"press"`, `"submit"`). Inside a
+    /// `repeat`, `$item` and `$index` params resolve against where the item is at dispatch.
     public func emit(_ event: String, datum: JSONValue? = nil) {
         guard element.on[event] != nil else { return }
         let session = session
         let key = key
-        Task { await session.emit(event, from: key, datum: datum) }
+        let path = path
+        let itemScope = itemScope
+        Task { await session.emit(event, from: key, at: path, itemScope: itemScope, datum: datum) }
     }
 
     /// Call when editing ends (focus leaves the field).
     public func didFinishEditing() {
         if let field { session.fieldDidBlur(field) }
+    }
+
+    /// The repeat scope of the element, with its item read from state (observed).
+    var repeatScope: RepeatScope? {
+        itemScope?.repeatScope(in: session.store)
     }
 }

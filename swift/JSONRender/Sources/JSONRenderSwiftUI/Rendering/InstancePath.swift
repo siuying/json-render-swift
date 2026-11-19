@@ -5,21 +5,26 @@
 /// (unbound input values, ``LocalValueStore``) survives any rebuild of the views: a style
 /// modifier appearing, a subtree moving between lazy containers, a screen being pushed again.
 ///
-/// The structure leaves room for what later milestones render: a child repeated over a state
-/// array adds its item's identity to its ``Step``, and a navigation route or a presentation
-/// renders its elements under its own ``Scope``.
+/// A child of a `repeat` element renders once per item of a state array; its ``Step`` carries
+/// the item's ``ItemIdentity``, so values and validation stay with the item when items are
+/// inserted, removed or reordered. The structure leaves room for navigation routes and
+/// presentations, which will render their elements under their own ``Scope``.
 struct InstancePath: Hashable, Sendable, CustomStringConvertible {
     /// One level of the path.
-    struct Step: Hashable, Sendable {
+    struct Step: Hashable, Sendable, CustomStringConvertible {
         /// The element key.
         let key: String
-        /// The identity of the repeat item this step renders (its key, or its index when the
-        /// items have no key); `nil` outside a repeat.
-        let item: String?
+        /// The identity of the repeat item this step renders, on the children of a `repeat`
+        /// element; `nil` elsewhere.
+        let item: ItemIdentity?
 
-        init(key: String, item: String? = nil) {
+        init(key: String, item: ItemIdentity? = nil) {
             self.key = key
             self.item = item
+        }
+
+        var description: String {
+            item.map { "\(key)[\($0)]" } ?? key
         }
     }
 
@@ -48,7 +53,7 @@ struct InstancePath: Hashable, Sendable, CustomStringConvertible {
     }
 
     /// The path of the child `key` of the element at this path.
-    func appending(_ key: String, item: String? = nil) -> InstancePath {
+    func appending(_ key: String, item: ItemIdentity? = nil) -> InstancePath {
         var copy = self
         copy.steps.append(Step(key: key, item: item))
         return copy
@@ -65,8 +70,11 @@ struct InstancePath: Hashable, Sendable, CustomStringConvertible {
         steps.contains { $0.key == key }
     }
 
+    /// The repeat items along the path, outermost first (empty outside a repeat).
+    var items: [ItemIdentity] { steps.compactMap(\.item) }
+
     var description: String {
-        steps.map { step in step.item.map { "\(step.key)[\($0)]" } ?? step.key }.joined(separator: "/")
+        steps.map(\.description).joined(separator: "/")
     }
 }
 
@@ -74,5 +82,28 @@ extension InstancePath: ExpressibleByArrayLiteral {
     /// A path of plain element keys, from the root.
     init(arrayLiteral keys: String...) {
         self.init(keys: keys)
+    }
+}
+
+/// The identity of one item of a `repeat` among the items of its array.
+///
+/// With `repeat.key`, an item is identified by its key field converted like JavaScript
+/// `String(value)` (so `1` and `"1"` are the same key); only strings, numbers and booleans are
+/// keys. Items without a usable key (no `repeat.key`, a missing, `null`, object or array field)
+/// are identified by their index. Items that repeat an earlier item's key are told apart by how
+/// many items before them have that key, so every item renders, but those duplicates follow
+/// their order rather than their data when the array is reordered.
+enum ItemIdentity: Hashable, Sendable, CustomStringConvertible {
+    /// The item's key; `occurrence` counts the earlier items with the same key.
+    case key(String, occurrence: Int)
+    /// The item's index in the array.
+    case index(Int)
+
+    var description: String {
+        switch self {
+        case .key(let key, 0): key
+        case .key(let key, let occurrence): "\(key) (\(occurrence + 1))"
+        case .index(let index): "#\(index)"
+        }
     }
 }

@@ -6,7 +6,16 @@ import Observation
 @MainActor
 @Observable
 public final class FieldValidation {
-    public let path: String
+    /// What a field's validation state is keyed by: its bound pointer outside a repeat, its
+    /// instance inside one.
+    enum Key: Hashable, Sendable {
+        case pointer(String)
+        case instance(InstancePath)
+    }
+
+    /// The bound state pointer (for a field inside a repeat, where its item was when it was
+    /// last validated or planned).
+    public internal(set) var path: String
     /// The user has interacted with (focused and left) the field.
     public internal(set) var touched = false
     /// Validation has run at least once since the last reset.
@@ -41,21 +50,49 @@ public final class FieldValidation {
 /// change to one field's errors only re-renders that field.
 @MainActor
 public final class ValidationStore {
-    private var fields: [String: FieldValidation] = [:]
+    private var fields: [FieldValidation.Key: FieldValidation] = [:]
 
     init() {}
 
-    /// The state for `path` (created on first access).
+    /// The state of the fields bound to `path` outside a repeat (created on first access).
     public func field(_ path: String) -> FieldValidation {
-        if let field = fields[path] { return field }
+        state(for: .pointer(path), path: path)
+    }
+
+    /// The state of `field`: shared by every field bound to its pointer outside a repeat, its
+    /// own inside one (created on first access).
+    public func field(for field: FormField) -> FieldValidation {
+        let state = state(for: field.validationKey, path: field.path)
+        if state.path != field.path { state.path = field.path }
+        return state
+    }
+
+    private func state(for key: FieldValidation.Key, path: String) -> FieldValidation {
+        if let field = fields[key] { return field }
         let field = FieldValidation(path: path)
-        fields[path] = field
+        fields[key] = field
         return field
     }
 
-    /// Fields that carry any state (touched, validated or a result).
-    var fieldsWithState: [FieldValidation] {
-        fields.values.filter { $0.touched || $0.validated || $0.result != nil }
+    /// Keys of the fields that carry any state (touched, validated or a result).
+    var keysWithState: [FieldValidation.Key] {
+        fields.compactMap { $0.value.touched || $0.value.validated || $0.value.result != nil ? $0.key : nil }
+    }
+
+    /// Clears the state of `key`; drops it altogether for a repeated field's instance.
+    func reset(_ key: FieldValidation.Key) {
+        guard let field = fields[key] else { return }
+        field.reset()
+        if case .instance = key { fields[key] = nil }
+    }
+
+    /// Drops the state of repeated fields' instances `shouldRemove` returns `true` for.
+    func removeInstances(where shouldRemove: (InstancePath) -> Bool) {
+        for key in Array(fields.keys) {
+            guard case .instance(let path) = key, shouldRemove(path) else { continue }
+            fields[key]?.reset()
+            fields[key] = nil
+        }
     }
 
     /// Clears validation for fields at or below `path` (all fields when `nil`).
@@ -66,4 +103,7 @@ public final class ValidationStore {
             field.reset()
         }
     }
+
+    /// Records kept (for tests and diagnostics).
+    var count: Int { fields.count }
 }

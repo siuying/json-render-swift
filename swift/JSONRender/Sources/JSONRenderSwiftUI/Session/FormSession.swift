@@ -57,6 +57,8 @@ public final class FormSession {
         }
     }
     @ObservationIgnored private var storedSpec: Spec?
+    /// The spec without observing it.
+    var storedSpecValue: Spec? { storedSpec }
 
     /// How much of the spec renders. The single source of the limits: the renderer draws, and
     /// validation, `submit` and `watch` cover, only the elements within them. Changing them
@@ -64,17 +66,22 @@ public final class FormSession {
     public var renderLimits: RenderLimits {
         didSet {
             guard renderLimits != oldValue else { return }
+            planningLimits = renderLimits
             planDidChange()
         }
     }
+    /// ``renderLimits`` and ``childPolicy`` as the plan uses them, unobserved.
+    @ObservationIgnored var planningLimits: RenderLimits
+    @ObservationIgnored var planningPolicy: ChildPolicy = .builtIn
 
     /// Which component types render their children: the ``ChildPolicy/union(_:)`` of the
     /// policies the live ``JSONRenderView``s committed (see ``commit(_:for:)``), ``ChildPolicy/builtIn``
     /// before any did. When the last view goes away the policy stays, so values are kept for a
     /// view shown again. Read by the ``RenderPlan``.
-    private(set) var childPolicy: ChildPolicy = .builtIn
+    var childPolicy: ChildPolicy = .builtIn
     /// The policy each live view committed, by view.
-    @ObservationIgnored private var committedPolicies: [ObjectIdentifier: ChildPolicy] = [:]
+    @ObservationIgnored var committedPolicies: [ObjectIdentifier: ChildPolicy] = [:]
+    @ObservationIgnored var pendingRemovalReconcile = false
 
     /// Values of unbound input props, per element instance.
     @ObservationIgnored let localValues = LocalValueStore()
@@ -100,13 +107,20 @@ public final class FormSession {
     @ObservationIgnored private var suppressFieldValidation = false
     @ObservationIgnored private var suppressWatchers = false
     /// Incremented whenever a new root is loaded; stale watcher chains check it.
-    @ObservationIgnored private var generation = 0
-    @ObservationIgnored private var watchTasks: [String: (id: UUID, task: Task<Void, Never>)] = [:]
-    @ObservationIgnored private var renderPlanCache: RenderPlan?
+    @ObservationIgnored var generation = 0
+    @ObservationIgnored var watchTasks: [RenderPlan.WatcherID: (id: UUID, task: Task<Void, Never>)] = [:]
+    @ObservationIgnored var containerTasks: [ContainerChain: (id: UUID, task: Task<Void, Never>)] = [:]
+    @ObservationIgnored var renderPlanCache: RenderPlan?
+    /// Planned children of each container instance (see ``PlanNode``).
+    @ObservationIgnored var planNodes: [InstancePath: PlanNode] = [:]
+    /// Incremented on every re-plan (observed by containers not planned yet).
+    var planRevision = 0
     #if DEBUG
     /// Plan instances whose visibility watcher dispatch and currentness checks evaluated
     /// (instrumentation for the scaling tests, DEBUG builds only).
-    @ObservationIgnored private(set) var watcherMountChecks = 0
+    @ObservationIgnored var watcherMountChecks = 0
+    /// Plans built (instrumentation for the scaling tests, DEBUG builds only).
+    @ObservationIgnored var planBuilds = 0
     #endif
 
     public init(
@@ -117,10 +131,13 @@ public final class FormSession {
         storedSpec = spec
         self.validators = validators
         self.renderLimits = renderLimits
+        planningLimits = renderLimits
         let seed = spec?.state ?? .object([:])
         initialState = seed
         store = StateStore(initialState: seed)
         store.addObserver { [weak self] change in self?.stateDidChange(change) }
+        // Planned now, so views never build the plan during an update.
+        rebuildPlan()
     }
 
     // MARK: Spec updates
@@ -133,10 +150,13 @@ public final class FormSession {
         if spec?.root != oldSpec?.root {
             generation += 1
             cancelWatchers { _ in true }
+            cancelContainerChains { _ in true }
             initialState = newSeed
             validation.reset()
+            validation.removeInstances { _ in true }
             localValues.removeAll { _ in true }
             seeding { store.replace(with: newSeed) }
+            rebuildPlan()
             return
         }
         if newSeed != initialState {
@@ -147,104 +167,76 @@ public final class FormSession {
         planDidChange()
     }
 
-    /// After the plan changed with the same root (a spec update, new limits or a new child
-    /// policy): clears the validation state of fields no longer rendered (removed, rebound or
-    /// cut off) and re-runs validation for validated fields, whose checks may have changed; drops
-    /// the local values of instances no longer rendered; stops watchers of elements that no
-    /// longer watch or render. Hidden-but-present fields keep their state.
-    private func planDidChange() {
-        renderPlanCache = nil
+    /// Re-plans after the spec (same root), the limits, the child policy or a repeated array
+    /// changed, and reconciles with the new plan: clears the validation state of fields no
+    /// longer planned (removed, rebound, cut off, or of a removed repeat item) and re-runs
+    /// validation for validated fields, whose checks may have changed; drops the local values of
+    /// instances no longer planned; stops watchers and container chains no longer planned.
+    /// Hidden-but-present fields keep their state.
+    func planDidChange() {
+        let plan = rebuildPlan()
         guard let spec else { return }
-        let plan = renderPlan
         localValues.removeAll { plan.instance(at: $0) == nil }
-        cancelWatchers { key in
-            spec.elements[key]?.watch.isEmpty != false || plan.instancesByKey[key] == nil
+        cancelWatchers { watcher in
+            spec.elements[watcher.key]?.watch.isEmpty != false || plan.watcherInstances[watcher] == nil
         }
+        cancelContainerChains { plan.instance(at: $0) == nil }
         var mounts = MountResolver(plan: plan, spec: spec, state: store.peek(at: "") ?? .object([:]))
-        let declaredPaths = Set(FormField.fields(mounts: &mounts, includeHidden: true).map(\.path))
-        for field in validation.fieldsWithState where !declaredPaths.contains(field.path) {
-            field.reset()
+        let declared = Set(FormField.fields(mounts: &mounts, includeHidden: true).map(\.validationKey))
+        for key in validation.keysWithState where !declared.contains(key) {
+            validation.reset(key)
         }
-        for field in FormField.fields(mounts: &mounts) where validation.field(field.path).validated {
+        validation.removeInstances { !declared.contains(.instance($0)) }
+        for field in FormField.fields(mounts: &mounts) where validation.field(for: field).validated {
             validate(field)
         }
     }
 
-    @ObservationIgnored private var pendingRemovalReconcile = false
-
-    /// Records the child policy of the registry a view renders with and, when the session's
-    /// policy changes, re-plans and reconciles validation, unbound values and watchers with that
-    /// plan right away. Called by ``JSONRenderView`` outside view updates, whenever its registry
-    /// changes, so every committed policy is reconciled with its own plan.
-    func commit(_ policy: ChildPolicy, for view: ObjectIdentifier) {
-        committedPolicies[view] = policy
-        reconcileCommittedPolicies()
-    }
-
-    /// Forgets the policy of a view that is gone. Views leaving in one update are one change:
-    /// the session reconciles once they all left, with the views that remain (keeping its
-    /// policy when none do), so the policy of a view about to leave too never evicts values.
-    func withdrawPolicy(for view: ObjectIdentifier) {
-        guard committedPolicies.removeValue(forKey: view) != nil, !pendingRemovalReconcile else { return }
-        pendingRemovalReconcile = true
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            pendingRemovalReconcile = false
-            reconcileCommittedPolicies()
-        }
-    }
-
-    private func reconcileCommittedPolicies() {
-        guard let effective = ChildPolicy.union(committedPolicies.values), effective != childPolicy else { return }
-        childPolicy = effective
-        planDidChange()
-    }
-
     // MARK: Rendering
 
-    /// Which parts of the spec render within ``renderLimits``; cached until the spec, the
-    /// limits or the child policy change. Reading it observes all three.
-    var renderPlan: RenderPlan { renderPlan(limits: renderLimits) }
-
-    /// Which parts of the spec render within `limits`; cached until the spec or the child policy
-    /// change. Reading it observes both.
-    func renderPlan(limits: RenderLimits) -> RenderPlan {
-        let spec = spec
-        let policy = childPolicy
-        if let cached = renderPlanCache, cached.limits == limits, cached.childPolicy == policy { return cached }
-        let plan = RenderPlan(spec: spec, limits: limits, childPolicy: policy)
-        renderPlanCache = plan
-        return plan
-    }
-
     /// Resolves which plan instances mount with the current state.
-    private func mountResolver(state: JSONValue? = nil) -> MountResolver? {
+    func mountResolver(state: JSONValue? = nil) -> MountResolver? {
         guard let spec else { return nil }
         return MountResolver(plan: renderPlan, spec: spec, state: state ?? store.peek(at: "") ?? .object([:]))
     }
 
     // MARK: Fields
 
-    /// Fields (elements with `checks` bound via `$bindState`) currently visible and within
-    /// ``renderLimits``.
+    /// Fields (elements with `checks` bound via `$bindState`, or `$bindItem` inside a `repeat`)
+    /// currently visible and within ``renderLimits``: one per element outside a repeat, one per
+    /// instance inside one. Lazy containers don't change it: every planned row counts, whether or
+    /// not its view has been created.
     public var visibleFields: [FormField] {
         guard var mounts = mountResolver() else { return [] }
         return FormField.fields(mounts: &mounts)
     }
 
-    /// Runs validation for one field and records the result.
+    /// Runs validation for one field and records the result. A repeated field is validated
+    /// where its item is now; a field whose item is gone passes without recording anything.
     @discardableResult
     public func validate(_ field: FormField) -> ValidationResult {
+        guard let field = current(field) else { return .passed }
         let state = store.peek(at: "") ?? .object([:])
         let result = Validation.run(
             field.config,
             value: state.value(at: field.path),
             state: state,
             customFunctions: validators,
-            valuePointer: field.path
+            valuePointer: field.path,
+            scope: field.itemScope?.repeatScope(in: state)
         )
-        validation.field(field.path).record(result)
+        validation.field(for: field).record(result)
         return result
+    }
+
+    /// A repeated field as planned now (its item may have moved); `nil` when its instance is no
+    /// longer planned. Fields outside a repeat are returned as they are.
+    private func current(_ field: FormField) -> FormField? {
+        guard let instance = field.instance else { return field }
+        guard let spec, let element = spec.elements[field.key], case .some(let itemScope) = itemScope(at: instance) else {
+            return nil
+        }
+        return FormField(key: field.key, element: element, instance: instance, itemScope: itemScope)
     }
 
     /// Validates every visible field within ``renderLimits``; returns `true` when all pass
@@ -260,7 +252,8 @@ public final class FormSession {
 
     /// Called by input components when focus leaves a field.
     public func fieldDidBlur(_ field: FormField) {
-        validation.field(field.path).touched = true
+        guard let field = current(field) else { return }
+        validation.field(for: field).touched = true
         if field.validateOn == .blur { validate(field) }
     }
 
@@ -280,12 +273,16 @@ public final class FormSession {
 
     /// Re-validates fields that already show results, plus `validateOn: change` fields
     /// whose value changed, so errors stay current (including cross-field checks).
+    ///
+    /// A change that inserts, removes or moves a planned repeat item (or changes the length of a
+    /// repeated array) re-plans first, so validation and watchers see the new items.
     private func stateDidChange(_ change: StateStore.Change) {
         guard spec != nil else { return }
+        if changeAffectsRepeats(change) { planDidChange() }
         if !suppressFieldValidation {
             for field in visibleFields {
                 let valueChanged = change.oldState.value(at: field.path) != change.newState.value(at: field.path)
-                if validation.field(field.path).validated || (field.validateOn == .change && valueChanged) {
+                if validation.field(for: field).validated || (field.validateOn == .change && valueChanged) {
                     validate(field)
                 }
             }
@@ -313,71 +310,25 @@ public final class FormSession {
         await actions.dispatch(bindings, datum: datum)
     }
 
+    /// Dispatches an element instance's bindings for `event`. Inside a repeat, `$item` and
+    /// `$index` params resolve at each binding against where the instance's item is then (or,
+    /// once the item is gone, where it last was), so a chain that removes its own item goes on
+    /// with that item's last position.
+    func emit(_ event: String, from elementKey: String, at path: InstancePath, itemScope: RenderPlan.ItemScope?,
+              datum: JSONValue? = nil) async {
+        guard let bindings = spec?.elements[elementKey]?.on[event] else { return }
+        guard itemScope != nil else { return await actions.dispatch(bindings, datum: datum) }
+        var lastScope = itemScope
+        await actions.run(bindings, datum: datum, scope: { [weak self] in
+            guard let self else { return nil }
+            if case .some(let current) = self.itemScope(at: path) { lastScope = current }
+            return lastScope?.repeatScope(in: self.store)
+        }, while: { true })
+    }
+
     /// Runs an action by name; `params` may contain expressions.
     public func perform(_ action: String, params: [String: JSONValue] = [:]) async {
         await actions.dispatch(ActionBinding(action: action, params: params))
-    }
-
-    /// Fires `watch` bindings of mounted (visible, within ``renderLimits``) elements whose
-    /// watched value changed, in render order.
-    /// Each element runs one chain at a time (a newer change cancels the older chain), and
-    /// a chain stops once its element is removed, hidden or a new root is loaded.
-    ///
-    /// Only the plan's watched pointers are compared and only the instances watching a changed
-    /// one are checked, so the cost follows the watchers, not the size of the spec.
-    private func fireWatchers(_ change: StateStore.Change) {
-        guard var mounts = mountResolver(state: change.newState) else { return }
-        let plan = mounts.plan
-        let changed = plan.watchers.filter { change.oldState.value(at: $0.key) != change.newState.value(at: $0.key) }
-        guard !changed.isEmpty else { return }
-        // Each element starts at its first mounted instance, in render order.
-        var due: [(instance: Int, key: String)] = []
-        for key in Set(changed.values.joined()) {
-            guard let instance = plan.instancesByKey[key]?.first(where: { mounts.isMounted($0) }) else { continue }
-            due.append((instance, key))
-        }
-        for (_, key) in due.sorted(by: { $0.instance < $1.instance }) {
-            guard let element = mounts.spec.elements[key] else { continue }
-            let triggered = element.watch.sorted(by: { $0.key < $1.key })
-                .filter { changed[$0.key] != nil }
-                .flatMap(\.value)
-            startWatcher(key: key, bindings: triggered)
-        }
-        #if DEBUG
-        watcherMountChecks += mounts.evaluated
-        #endif
-    }
-
-    private func startWatcher(key: String, bindings: [ActionBinding]) {
-        watchTasks[key]?.task.cancel()
-        let id = UUID()
-        let generation = generation
-        let task = Task { [weak self] in
-            guard let self else { return }
-            await actions.run(bindings, while: { self.isWatcherCurrent(key: key, generation: generation) })
-            if watchTasks[key]?.id == id { watchTasks[key] = nil }
-        }
-        watchTasks[key] = (id, task)
-    }
-
-    /// Whether a watcher chain of `key` may go on: same root, the element still watches and one
-    /// of its instances mounts. Checks only that element's instances and their ancestors.
-    private func isWatcherCurrent(key: String, generation: Int) -> Bool {
-        guard !Task.isCancelled, generation == self.generation, spec?.elements[key]?.watch.isEmpty == false,
-              var mounts = mountResolver() else {
-            return false
-        }
-        #if DEBUG
-        defer { watcherMountChecks += mounts.evaluated }
-        #endif
-        return mounts.isMounted(key: key)
-    }
-
-    private func cancelWatchers(where shouldCancel: (String) -> Bool) {
-        for (key, entry) in watchTasks where shouldCancel(key) {
-            entry.task.cancel()
-            watchTasks[key] = nil
-        }
     }
 
     func actionStarted(_ action: String) { runningCounts[action, default: 0] += 1 }
