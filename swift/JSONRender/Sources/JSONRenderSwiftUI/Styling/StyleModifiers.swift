@@ -13,9 +13,9 @@ struct ElementStyle: Equatable {
     /// The largest size a frame accepts, in points.
     static let maxDimension: CGFloat = 10_000
     /// How many elements with a `frame` may nest: a deeper `frame` is ignored. Each nested
-    /// flexible frame in alternating stacks about doubles layout work, so a spec framing every
-    /// level could otherwise stall layout within the render limits.
-    static let maxNestedFrames = 12
+    /// flexible frame in alternating stacks multiplies layout work (about 2.5× per level on
+    /// iOS), so a spec framing every level could otherwise stall layout within the render limits.
+    static let maxNestedFrames = 8
 
     struct Padding: Equatable {
         var top, leading, bottom, trailing: SpacingToken?
@@ -191,7 +191,8 @@ extension ComponentContext {
 
     /// Applies the element's style modifiers (see ``ElementStyleModifier``).
     func styleModifier(defaults: [String: JSONValue] = [:]) -> ElementStyleModifier {
-        ElementStyleModifier(style: style(defaults: defaults), declaresFrame: element.props["frame"] != nil)
+        // A literal null (which models emit for unset props) declares nothing.
+        ElementStyleModifier(style: style(defaults: defaults), declaresFrame: (element.props["frame"] ?? .null) != .null)
     }
 }
 

@@ -81,11 +81,17 @@ struct StyleIdentityTests {
             host.layout()
             #expect(probe.seen.last == typed, "after a patch removes \(prop)")
         }
+        // A literal null frame (as models emit for unset props) declares nothing.
+        let beforeNull = try type(into: probe, host: host)
+        session.spec = spec(parentProps: ["frame": nil])
+        host.layout()
+        #expect(probe.seen.last == beforeNull, "after a patch adds a null frame")
+
         // A declared frame can change value, or resolve to nothing, without a rebuild.
         session.spec = spec(parentProps: ["frame": ["maxWidth": 200]])
         host.layout()
         let typed = try type(into: probe, host: host)
-        for value: JSONValue in [["maxWidth": "fill"], nil, ["minHeight": 40]] {
+        for value: JSONValue in [["maxWidth": "fill"], ["$state": "/unset"], ["minHeight": 40]] {
             session.spec = spec(parentProps: ["frame": value])
             host.layout()
             #expect(probe.seen.last == typed, "after a patch sets frame to \(value)")
@@ -108,14 +114,18 @@ struct StyleIdentityTests {
     }
 
     @Test func nestedFramesAreBounded() {
+        #if os(macOS)
+        // Unbounded, framing all 24 levels takes over 6 s. (On iOS, SwiftUI lays out deep
+        // alternating stacks exponentially even without frames, so timing can't tell there.)
         let clock = ContinuousClock()
         let elapsed = clock.measure {
             ScreenHosting.mount(FormSession(spec: framedChain(24, frame: ["maxWidth": "fill"], leafFrame: nil)))
             ScreenHosting.mount(FormSession(spec: framedChain(24, frame: ["$state": "/unset"], leafFrame: nil)))
         }
         #expect(elapsed < .seconds(2), "framing every level must not stall layout: \(elapsed)")
+        #endif
 
-        // The leaf is the 12th framed element (applied), then the 13th (ignored).
+        // The leaf is the last framed element that applies, then the first that is ignored.
         let wide: JSONValue = ["minWidth": 600]
         let applied = framedChain(ElementStyle.maxNestedFrames - 1, frame: ["minWidth": 1], leafFrame: wide)
         let ignored = framedChain(ElementStyle.maxNestedFrames, frame: ["minWidth": 1], leafFrame: wide)

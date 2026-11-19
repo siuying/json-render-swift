@@ -166,7 +166,7 @@ always applied, with a neutral value when its prop is unset (zero padding, no fi
 clip, hierarchical `.primary` foreground, disabled accessibility overrides), so a modifier appearing or disappearing
 never changes the element's structural identity and children keep their state. `frame` is the exception: an
 always-on flexible frame makes alternating nested stacks re-measure exponentially, so the flex frame is applied only to
-elements whose raw props contain `frame` (neutral when it resolves to nothing), and a `frame` inside 12 framed
+elements whose raw props contain `frame` (neutral when it resolves to nothing; a literal null declares nothing), and a `frame` inside 8 framed
 ancestors is ignored (`ElementStyle.maxNestedFrames`), bounding layout work for specs that frame every level.
 
 Swift: `ComponentRegistry.screen` (= standard + screen renderers, `appliesStyleModifiers = true`; components that

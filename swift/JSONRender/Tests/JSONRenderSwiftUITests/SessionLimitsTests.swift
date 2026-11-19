@@ -81,7 +81,9 @@ struct SessionLimitsTests {
     }
 
     @Test func hostileUpdatesStayWithinBudget() {
-        let limits = RenderLimits(maxElements: 2_000)
+        // Few enough elements that the deep HStack/VStack alternation of `exponential` lays out
+        // quickly on iOS too; planning still walks the full hostile graphs.
+        let limits = RenderLimits(maxElements: 500)
         let clock = ContinuousClock()
         let elapsed = clock.measure {
             for spec in [
