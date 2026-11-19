@@ -11,6 +11,9 @@ public struct Props: Sendable, Hashable {
 
     /// The value for `key`; `nil` when absent or `null`.
     public subscript(key: String) -> JSONValue? {
+        #if DEBUG
+        Self.readRecorder?.record(key)
+        #endif
         guard let value = values[key], value != .null else { return nil }
         return value
     }
@@ -46,3 +49,23 @@ public struct Props: Sendable, Hashable {
         string(key).flatMap(T.init(rawValue:))
     }
 }
+
+#if DEBUG
+import Synchronization
+
+extension Props {
+    /// Test hook: while bound, records every prop key read through ``Props`` accessors.
+    @TaskLocal static var readRecorder: PropReadRecorder?
+}
+
+/// Collects the prop keys components read (DEBUG builds only).
+final class PropReadRecorder: Sendable {
+    private let keys = Mutex<Set<String>>([])
+
+    var recorded: Set<String> { keys.withLock { $0 } }
+
+    func record(_ key: String) {
+        keys.withLock { _ = $0.insert(key) }
+    }
+}
+#endif

@@ -5,6 +5,13 @@ import SwiftUI
 struct StepperComponent: View {
     let context: ComponentContext
 
+    nonisolated static let contract = ComponentContract(
+        props: ["label": [], "value": [], "minimum": [], "maximum": [], "step": [], "disabled": [],
+                "checks": [], "enabled": []],
+        events: ["change"],
+        bindable: ["value"]
+    )
+
     var body: some View {
         let props = context.props
         let range = NumberRange(minimum: props.double("minimum"), maximum: props.double("maximum"))
@@ -28,6 +35,13 @@ struct StepperComponent: View {
 /// `checks`; emits `change` when a drag ends.
 struct SliderComponent: View {
     let context: ComponentContext
+
+    nonisolated static let contract = ComponentContract(
+        props: ["label": [], "value": [], "minimum": [], "maximum": [], "step": [], "showValue": [],
+                "disabled": [], "checks": [], "enabled": []],
+        events: ["change"],
+        bindable: ["value"]
+    )
 
     var body: some View {
         let props = context.props

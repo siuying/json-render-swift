@@ -5,6 +5,8 @@ struct FormComponent: View {
     let context: ComponentContext
     @Environment(\.jsonRenderInsideForm) private var insideForm
 
+    nonisolated static let contract = ComponentContract(props: ["title": [], "subtitle": []], acceptsChildren: true)
+
     var body: some View {
         if insideForm {
             context.children
@@ -23,6 +25,8 @@ struct FormComponent: View {
 struct SectionComponent: View {
     let context: ComponentContext
 
+    nonisolated static let contract = ComponentContract(props: ["header": [], "footer": []], acceptsChildren: true)
+
     var body: some View {
         Section {
             context.children
@@ -34,40 +38,43 @@ struct SectionComponent: View {
     }
 }
 
-/// `VStack` — `spacing`, `alignment` (leading/center/trailing).
+/// `VStack` — `spacing` (points, or a spacing token in screens), `alignment`
+/// (leading/center/trailing).
 struct VStackComponent: View {
     let context: ComponentContext
+    @Environment(\.jsonRenderTheme) private var theme
+
+    nonisolated static let formsContract = ComponentContract(
+        props: ["spacing": [], "alignment": HorizontalAlignmentToken.names], acceptsChildren: true
+    )
+    nonisolated static let screenContract = formsContract.adding(["spacing": SpacingToken.names])
 
     var body: some View {
-        VStack(alignment: alignment, spacing: context.props.double("spacing").map { CGFloat($0) }) {
+        VStack(
+            alignment: context.props.enum("alignment", as: HorizontalAlignmentToken.self)?.alignment ?? .center,
+            spacing: context.props.spacing("spacing", theme: theme)
+        ) {
             context.children
-        }
-    }
-
-    private var alignment: HorizontalAlignment {
-        switch context.props.string("alignment") {
-        case "leading": .leading
-        case "trailing": .trailing
-        default: .center
         }
     }
 }
 
-/// `HStack` — `spacing`, `alignment` (top/center/bottom).
+/// `HStack` — `spacing` (points, or a spacing token in screens), `alignment` (top/center/bottom).
 struct HStackComponent: View {
     let context: ComponentContext
+    @Environment(\.jsonRenderTheme) private var theme
+
+    nonisolated static let formsContract = ComponentContract(
+        props: ["spacing": [], "alignment": VerticalAlignmentToken.names], acceptsChildren: true
+    )
+    nonisolated static let screenContract = formsContract.adding(["spacing": SpacingToken.names])
 
     var body: some View {
-        HStack(alignment: alignment, spacing: context.props.double("spacing").map { CGFloat($0) }) {
+        HStack(
+            alignment: context.props.enum("alignment", as: VerticalAlignmentToken.self)?.alignment ?? .center,
+            spacing: context.props.spacing("spacing", theme: theme)
+        ) {
             context.children
-        }
-    }
-
-    private var alignment: VerticalAlignment {
-        switch context.props.string("alignment") {
-        case "top": .top
-        case "bottom": .bottom
-        default: .center
         }
     }
 }

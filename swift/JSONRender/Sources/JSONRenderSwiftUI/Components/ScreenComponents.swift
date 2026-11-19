@@ -1,0 +1,43 @@
+import SwiftUI
+
+extension ComponentRegistry {
+    /// Native SwiftUI renderers for every component in the `swiftui-screen` catalog: layout
+    /// (`ScrollView`, stacks, `Grid`, `Card`, …), display (`Markdown`, `Image`, `Badge`, …),
+    /// `Button`, and every forms and chart component. It applies the screen style modifier
+    /// props (``appliesStyleModifiers``), with tokens resolved through ``JSONRenderTheme``.
+    ///
+    /// ```swift
+    /// JSONRenderView(session: session)
+    ///     .jsonRenderRegistry(.screen)
+    /// ```
+    public static let screen: ComponentRegistry = {
+        var registry = ComponentRegistry.standard
+        registry.appliesStyleModifiers = true
+
+        // Forms components with screen-only props.
+        registry.register("VStack", contract: VStackComponent.screenContract) { VStackComponent(context: $0) }
+        registry.register("HStack", contract: HStackComponent.screenContract) { HStackComponent(context: $0) }
+        registry.register("Text", contract: TextComponent.screenContract) { TextComponent(context: $0) }
+        registry.register("Button", contract: ButtonComponent.screenContract) { ButtonComponent(context: $0) }
+
+        // Layout.
+        registry.register("ScrollView", contract: ScrollViewComponent.contract) { ScrollViewComponent(context: $0) }
+        registry.register("ZStack", contract: ZStackComponent.contract) { ZStackComponent(context: $0) }
+        registry.register("Grid", contract: GridComponent.contract) { GridComponent(context: $0) }
+        registry.register("GridRow", contract: GridRowComponent.contract) { GridRowComponent(context: $0) }
+        registry.register("Spacer", contract: SpacerComponent.contract) { SpacerComponent(context: $0) }
+        registry.register("Card", contract: CardComponent.contract, stylesItself: true) { CardComponent(context: $0) }
+        registry.register("DisclosureGroup", contract: DisclosureGroupComponent.contract) {
+            DisclosureGroupComponent(context: $0)
+        }
+
+        // Display.
+        registry.register("Markdown", contract: MarkdownComponent.contract) { MarkdownComponent(context: $0) }
+        registry.register("Label", contract: LabelComponent.contract) { LabelComponent(context: $0) }
+        registry.register("Icon", contract: IconComponent.contract) { IconComponent(context: $0) }
+        registry.register("Image", contract: ImageComponent.contract) { ImageComponent(context: $0) }
+        registry.register("Badge", contract: BadgeComponent.contract) { BadgeComponent(context: $0) }
+        registry.register("ProgressView", contract: ProgressViewComponent.contract) { ProgressViewComponent(context: $0) }
+        return registry
+    }()
+}

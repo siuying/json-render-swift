@@ -6,6 +6,15 @@ import SwiftUI
 struct DatePickerComponent: View {
     let context: ComponentContext
 
+    nonisolated static let contract = ComponentContract(
+        props: [
+            "label": [], "selection": [], "components": ["date", "hourAndMinute", "dateAndTime"],
+            "minimum": [], "maximum": [], "style": ["automatic", "compact", "graphical", "wheel"], "disabled": [],
+        ].merging(validationProps) { $1 },
+        events: ["change"],
+        bindable: ["selection"]
+    )
+
     var body: some View {
         let props = context.props
         let dateOnly = (props.string("components") ?? "date") == "date"

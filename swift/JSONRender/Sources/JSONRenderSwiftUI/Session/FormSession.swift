@@ -33,7 +33,10 @@ public final class FormSession {
 
     /// The spec being rendered. May be partial while streaming.
     public var spec: Spec? {
-        didSet { specDidChange(from: oldValue) }
+        didSet {
+            renderPlanCache = nil
+            specDidChange(from: oldValue)
+        }
     }
 
     /// The state the form resets to (`spec.state` of the current spec).
@@ -59,6 +62,7 @@ public final class FormSession {
     /// Incremented whenever a new root is loaded; stale watcher chains check it.
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var watchTasks: [String: (id: UUID, task: Task<Void, Never>)] = [:]
+    @ObservationIgnored private var renderPlanCache: RenderPlan?
 
     public init(spec: Spec? = nil, validators: [String: ValidationFunction] = [:]) {
         self.spec = spec
@@ -106,6 +110,18 @@ public final class FormSession {
         for field in FormField.fields(in: spec, state: state) where validation.field(field.path).validated {
             validate(field)
         }
+    }
+
+    // MARK: Rendering
+
+    /// Which parts of the spec render within `limits`; cached until the spec changes. Reading
+    /// it observes ``spec``.
+    func renderPlan(limits: RenderLimits) -> RenderPlan {
+        let spec = spec
+        if let cached = renderPlanCache, cached.limits == limits { return cached }
+        let plan = RenderPlan(spec: spec, limits: limits)
+        renderPlanCache = plan
+        return plan
     }
 
     // MARK: Fields

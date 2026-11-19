@@ -1,8 +1,9 @@
 import SwiftUI
 
 /// Renders one spec element by key: evaluates visibility, resolves props and hands a
-/// ``ComponentContext`` to the registered component. Renders nothing for missing keys
-/// (partially streamed specs), hidden elements and reference cycles.
+/// ``ComponentContext`` to the registered component, then applies the screen style modifiers
+/// when the registry asks for them. Renders nothing for missing keys (partially streamed
+/// specs), hidden elements and reference cycles.
 struct ElementView: View {
     let key: String
     let ancestors: [String]
@@ -26,7 +27,13 @@ struct ElementView: View {
                 localValues: $localValues
             )
             if let render = registry.renderer(for: element.type) {
-                render(context)
+                let style = registry.appliesStyleModifiers && !registry.selfStyledTypes.contains(element.type)
+                    ? context.style() : ElementStyle()
+                if style.isEmpty {
+                    render(context)
+                } else {
+                    render(context).modifier(ElementStyleModifier(style: style))
+                }
             } else {
                 UnknownComponentView(type: element.type)
             }
@@ -34,18 +41,26 @@ struct ElementView: View {
     }
 }
 
-/// An element's children, in order. Duplicate keys render once.
+/// An element's children, in order. Duplicate keys render once. Children past the
+/// ``RenderLimits`` render as one placeholder.
 public struct ElementChildren: View {
     let keys: [String]
     let ancestors: [String]
+
+    @Environment(FormSession.self) private var session
+    @Environment(\.jsonRenderLimits) private var limits
 
     public var isEmpty: Bool { keys.isEmpty }
 
     public var body: some View {
         var seen: Set<String> = []
         let unique = keys.filter { seen.insert($0).inserted }
-        ForEach(unique, id: \.self) { key in
+        let limit = session.renderPlan(limits: limits).childLimit(at: ancestors) ?? unique.count
+        ForEach(unique.prefix(limit), id: \.self) { key in
             ElementView(key: key, ancestors: ancestors)
+        }
+        if limit < unique.count {
+            RenderLimitPlaceholder()
         }
     }
 }
