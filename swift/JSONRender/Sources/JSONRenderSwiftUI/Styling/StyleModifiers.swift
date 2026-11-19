@@ -1,3 +1,4 @@
+import OSLog
 import SwiftUI
 
 /// The `swiftui-screen` style modifier props of one element, parsed. Unknown tokens and
@@ -12,9 +13,11 @@ struct ElementStyle: Equatable {
     static let frameKeys = ["minWidth", "maxWidth", "minHeight", "maxHeight", "alignment"]
     /// The largest size a frame accepts, in points.
     static let maxDimension: CGFloat = 10_000
-    /// How many elements with a `frame` may nest: a deeper `frame` is ignored. Each nested
-    /// flexible frame in alternating stacks multiplies layout work (about 2.5× per level on
-    /// iOS), so a spec framing every level could otherwise stall layout within the render limits.
+    /// How many applied frames may nest: a frame inside this many applied frames is ignored
+    /// (logged in DEBUG builds). Each nested flexible frame in alternating stacks multiplies
+    /// layout work, so a spec framing every level could otherwise stall layout within the render
+    /// limits. Only frames that apply count: an unset expression, `null` or a value without a
+    /// valid size is no frame.
     static let maxNestedFrames = 8
 
     struct Padding: Equatable {
@@ -95,31 +98,30 @@ struct ElementStyle: Equatable {
 /// radius (clipping), foreground, opacity, accessibility. Tokens resolve through the
 /// environment's ``JSONRenderTheme``.
 ///
-/// Every modifier is always applied, with a neutral value for an unset prop (zero padding, no
-/// fill, an unbounded clip, the inherited foreground, full opacity, disabled accessibility
-/// overrides). The content therefore keeps one structural identity whichever values are set,
-/// so children keep their state (focus, local input values) when a streamed patch or a `$state`
-/// value adds or removes a modifier.
+/// Padding, background, clip, opacity and accessibility are always applied, with a neutral value
+/// for an unset prop (zero padding, no fill, an unbounded clip, full opacity, disabled
+/// accessibility overrides), so they never change the content's structural identity.
 ///
-/// The exception is `frame`: a flexible frame makes nested stacks re-measure their children
-/// at every level (exponential in depth), so it is applied only to elements that declare a
-/// `frame` prop (`declaresFrame`, from the raw props), neutral while the value resolves to
-/// nothing. Adding or removing the `frame` key itself rebuilds that element once. A `frame` inside
-/// ``ElementStyle/maxNestedFrames`` framed ancestors is ignored.
+/// `frame` and `foreground` have no neutral form: an always-on flexible frame makes nested stacks
+/// re-measure their children at every level (exponential in depth), and any foreground style
+/// replaces the inherited one, hierarchical level (`.secondary`, `.tertiary`, …) included. So
+/// each is applied only while its value resolves to a valid frame or colour token. Gaining or
+/// losing one rebuilds the element's subtree once: values bound to state and unbound input
+/// values (kept by the session per element instance) are unaffected, while view-local state
+/// such as focus or a scroll position starts over.
 struct ElementStyleModifier: ViewModifier {
+    let key: String
     let style: ElementStyle
-    let declaresFrame: Bool
     @Environment(\.jsonRenderTheme) private var theme
 
     func body(content: Content) -> some View {
         let shape = style.cornerRadius.map(theme.shape)
         content
             .padding(padding)
-            .modifier(DeclaredFrame(frame: style.frame, declared: declaresFrame))
+            .modifier(AppliedFrame(key: key, frame: style.frame))
             .background { BackgroundFill(color: style.background.map { theme.colors[$0] }, shape: shape) }
             .clipShape(OptionalClipShape(shape: shape))
-            // Hierarchical `.primary` resolves to the inherited foreground style, levels included.
-            .foregroundStyle(style.foreground.map { AnyShapeStyle(theme.colors[$0]) } ?? AnyShapeStyle(.primary))
+            .modifier(AppliedForeground(color: style.foreground.map { theme.colors[$0] }))
             .opacity(style.opacity ?? 1)
             .accessibilityHidden(true, isEnabled: style.accessibilityHidden)
             .accessibilityLabel(Text(style.accessibilityLabel ?? ""),
@@ -134,20 +136,41 @@ struct ElementStyleModifier: ViewModifier {
     }
 }
 
-/// A flexible frame for elements that declare `frame`, up to ``ElementStyle/maxNestedFrames``
-/// deep; nothing for the others.
-private struct DeclaredFrame: ViewModifier {
+/// A flexible frame, when the element has a valid one and fewer than
+/// ``ElementStyle/maxNestedFrames`` applied frames around it; otherwise the content as is.
+private struct AppliedFrame: ViewModifier {
+    let key: String
     let frame: ElementStyle.Frame?
-    let declared: Bool
     @Environment(\.jsonRenderFrameNesting) private var nesting
 
     func body(content: Content) -> some View {
-        if declared && nesting < ElementStyle.maxNestedFrames {
+        if let frame, nesting < ElementStyle.maxNestedFrames {
             content
                 .environment(\.jsonRenderFrameNesting, nesting + 1)
-                .frame(minWidth: frame?.minWidth, maxWidth: frame?.maxWidth,
-                       minHeight: frame?.minHeight, maxHeight: frame?.maxHeight,
-                       alignment: frame?.alignment ?? .center)
+                .frame(minWidth: frame.minWidth, maxWidth: frame.maxWidth,
+                       minHeight: frame.minHeight, maxHeight: frame.maxHeight,
+                       alignment: frame.alignment)
+        } else {
+            #if DEBUG
+            if frame != nil {
+                let _ = Logger.jsonRender.debug(
+                    "Ignoring the frame of \(key, privacy: .public): it is nested in \(ElementStyle.maxNestedFrames) framed elements"
+                )
+            }
+            #endif
+            content
+        }
+    }
+}
+
+/// The foreground colour when the element sets one; otherwise the content as is, so it keeps
+/// the inherited style exactly.
+private struct AppliedForeground: ViewModifier {
+    let color: Color?
+
+    func body(content: Content) -> some View {
+        if let color {
+            content.foregroundStyle(color)
         } else {
             content
         }
@@ -155,7 +178,7 @@ private struct DeclaredFrame: ViewModifier {
 }
 
 extension EnvironmentValues {
-    /// How many ancestors apply a declared `frame`.
+    /// How many ancestors apply a `frame`.
     @Entry var jsonRenderFrameNesting = 0
 }
 
@@ -191,8 +214,7 @@ extension ComponentContext {
 
     /// Applies the element's style modifiers (see ``ElementStyleModifier``).
     func styleModifier(defaults: [String: JSONValue] = [:]) -> ElementStyleModifier {
-        // A literal null (which models emit for unset props) declares nothing.
-        ElementStyleModifier(style: style(defaults: defaults), declaresFrame: (element.props["frame"] ?? .null) != .null)
+        ElementStyleModifier(key: key, style: style(defaults: defaults))
     }
 }
 

@@ -64,15 +64,13 @@ struct StyleIdentityTests {
         }
     }
 
-    /// Streamed patches add and remove every modifier prop except `frame`, which is applied only
-    /// to elements that declare it (see ``ElementStyleModifier``); a `$state`-driven frame is
-    /// covered above.
+    /// Streamed patches add and remove every modifier prop.
     @Test func localInputStateSurvivesStreamedStyles() throws {
         let probe = Probe()
         let session = FormSession(spec: spec(parentProps: [:]))
         let host = ScreenHosting.host(session, registry: registry(probe))
         defer { host.close() }
-        for (prop, value) in Self.modifiers where prop != "frame" {
+        for (prop, value) in Self.modifiers {
             let typed = try type(into: probe, host: host)
             session.spec = spec(parentProps: [prop: value])
             host.layout()
@@ -87,7 +85,7 @@ struct StyleIdentityTests {
         host.layout()
         #expect(probe.seen.last == beforeNull, "after a patch adds a null frame")
 
-        // A declared frame can change value, or resolve to nothing, without a rebuild.
+        // A frame can change value, or resolve to nothing.
         session.spec = spec(parentProps: ["frame": ["maxWidth": 200]])
         host.layout()
         let typed = try type(into: probe, host: host)
@@ -95,6 +93,29 @@ struct StyleIdentityTests {
             session.spec = spec(parentProps: ["frame": value])
             host.layout()
             #expect(probe.seen.last == typed, "after a patch sets frame to \(value)")
+        }
+    }
+
+    /// Adding a valid frame to a parent, or removing it, rebuilds the parent's subtree; the
+    /// child's unbound value lives in the session, so it survives (streamed patches and state).
+    @Test func localInputStateSurvivesAddingAndRemovingAFrame() throws {
+        let probe = Probe()
+        let session = FormSession(spec: spec(parentProps: [:]))
+        let host = ScreenHosting.host(session, registry: registry(probe))
+        defer { host.close() }
+        let typed = try type(into: probe, host: host)
+        for props: [String: JSONValue] in [["frame": ["maxWidth": 200]], [:], ["frame": ["minHeight": 40]], ["frame": "wide"], [:]] {
+            session.spec = spec(parentProps: props)
+            host.layout()
+            #expect(probe.seen.last == typed, "after a patch sets the parent's props to \(props)")
+        }
+
+        session.spec = spec(parentProps: ["frame": ["$state": "/frame"]])
+        host.layout()
+        for value: JSONValue? in [["maxWidth": "fill"], nil, ["minWidth": 10, "maxWidth": 300], ["maxWidth": "fill"], nil] {
+            session.store.set(value, at: "/frame")
+            host.layout()
+            #expect(probe.seen.last == typed, "after the state sets the parent's frame to \(String(describing: value))")
         }
     }
 
@@ -131,6 +152,61 @@ struct StyleIdentityTests {
         let ignored = framedChain(ElementStyle.maxNestedFrames, frame: ["minWidth": 1], leafFrame: wide)
         #expect(ScreenHosting.fittingSize(FormSession(spec: applied)).width >= 600)
         #expect(ScreenHosting.fittingSize(FormSession(spec: ignored)).width < 600)
+    }
+
+    /// Only frames that apply count towards ``ElementStyle/maxNestedFrames``: unset
+    /// expressions, nulls and malformed values on the ancestors leave the leaf's frame alone.
+    @Test func onlyAppliedFramesCountTowardsTheNestingCap() {
+        let wide: JSONValue = ["minWidth": 600]
+        let levels = ElementStyle.maxNestedFrames + 4
+        for inert: JSONValue in [["$state": "/unset"], "wide", ["alignment": "top"], [:], ["maxWidth": "big"]] {
+            let spec = framedChain(levels, frame: inert, leafFrame: wide)
+            #expect(ScreenHosting.fittingSize(FormSession(spec: spec)).width >= 600, "ancestors framed with \(inert)")
+        }
+    }
+
+    /// The centre pixel (premultiplied RGBA, 0–255) of `view` drawn at 40×40 by `ImageRenderer`.
+    private func centrePixel(_ view: some View) throws -> [Int] {
+        let renderer = ImageRenderer(content: view.frame(width: 40, height: 40).environment(\.colorScheme, .light))
+        let image = try #require(renderer.cgImage)
+        var pixel = [UInt8](repeating: 0, count: 4)
+        let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try #require(CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: space,
+                                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(image, in: CGRect(x: -image.width / 2, y: -image.height / 2, width: image.width, height: image.height))
+        return pixel.map(Int.init)
+    }
+
+    /// A host foreground style, applied around the rendered spec.
+    private struct HostStyle: ViewModifier {
+        let name: String
+        func body(content: Content) -> some View {
+            switch name {
+            case "secondary": content.foregroundStyle(.secondary)
+            case "tertiary": content.foregroundStyle(.tertiary)
+            case "quaternary": content.foregroundStyle(.quaternary)
+            default: content.foregroundStyle(.red)
+            }
+        }
+    }
+
+    /// An element that leaves `foreground` unset draws exactly as the host styled it, hierarchical
+    /// levels included, before and after a `$state` foreground comes and goes.
+    @Test(arguments: ["secondary", "tertiary", "quaternary", "red"])
+    func unsetForegroundKeepsTheHostsStyle(_ hostStyle: String) throws {
+        let swatch = Rectangle().fill(.foreground).frame(width: 40, height: 40)
+        let registry = ComponentRegistry.screen.registering("Swatch") { _ in swatch }
+        let session = FormSession(spec: screenSpec([
+            "root": ["type": "VStack", "props": ["foreground": ["$state": "/tone"]], "children": ["swatch"]],
+            "swatch": ["type": "Swatch"],
+        ]))
+        let rendered = { try self.centrePixel(JSONRenderView(session: session).jsonRenderRegistry(registry).modifier(HostStyle(name: hostStyle))) }
+        let expected = try centrePixel(swatch.modifier(HostStyle(name: hostStyle)))
+        #expect(try rendered() == expected, "unset foreground under a host \(hostStyle) style")
+        session.store.set("success", at: "/tone")
+        #expect(try rendered() != expected, "the foreground token applies")
+        session.store.set(nil, at: "/tone")
+        #expect(try rendered() == expected, "unset again")
     }
 
     #if os(macOS)
