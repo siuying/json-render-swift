@@ -127,9 +127,10 @@ struct ContractTests {
         }
         var allowed = Set(declared.props.keys)
         if catalog.registry.appliesStyleModifiers {
-            // `frame` members are read through a nested Props.
+            // Only the top-level modifier keys: `frame` members are read through a nested
+            // `Props` of the frame object, which is not recorded, so a top-level `minWidth`
+            // or `alignment` read is still caught.
             allowed.formUnion(ElementStyle.keys)
-            allowed.formUnion(ElementStyle.frameKeys)
         }
         let unexpected = recorder.recorded.subtracting(allowed)
         #expect(unexpected == Self.chartCompatibilityReads[type] ?? [],
