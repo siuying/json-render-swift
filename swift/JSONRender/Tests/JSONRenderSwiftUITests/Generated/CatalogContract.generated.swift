@@ -374,6 +374,44 @@ enum GeneratedContract {
             acceptsChildren: false,
             bindable: []
         ),
+        "List": ComponentContract(
+            props: [
+                "style": ["automatic", "plain", "inset", "grouped"],
+                "selection": [],
+            ],
+            events: ["press", "delete", "refresh", "endReached"],
+            acceptsChildren: true,
+            bindable: ["selection"]
+        ),
+        "LazyVStack": ComponentContract(
+            props: [
+                "spacing": ["none", "xs", "sm", "md", "lg", "xl"],
+                "alignment": ["leading", "center", "trailing"],
+            ],
+            events: ["endReached"],
+            acceptsChildren: true,
+            bindable: []
+        ),
+        "LazyHStack": ComponentContract(
+            props: [
+                "spacing": ["none", "xs", "sm", "md", "lg", "xl"],
+                "alignment": ["top", "center", "bottom"],
+            ],
+            events: ["endReached"],
+            acceptsChildren: true,
+            bindable: []
+        ),
+        "LazyVGrid": ComponentContract(
+            props: [
+                "columns": [],
+                "minColumnWidth": [],
+                "spacing": ["none", "xs", "sm", "md", "lg", "xl"],
+                "alignment": ["leading", "center", "trailing"],
+            ],
+            events: ["endReached"],
+            acceptsChildren: true,
+            bindable: []
+        ),
         "Text": ComponentContract(
             props: [
                 "content": [],
@@ -763,6 +801,10 @@ enum GeneratedContract {
         "Card": "{\"spacing\":\"sm\",\"alignment\":\"leading\"}",
         "DisclosureGroup": "{\"label\":\"Shipping details\",\"isExpanded\":{\"$bindState\":\"/ui/shippingExpanded\"}}",
         "Divider": "{}",
+        "List": "{\"style\":\"inset\",\"selection\":{\"$bindState\":\"/ui/selectedId\"}}",
+        "LazyVStack": "{\"spacing\":\"md\",\"alignment\":\"leading\"}",
+        "LazyHStack": "{\"spacing\":\"md\",\"alignment\":\"top\"}",
+        "LazyVGrid": "{\"columns\":2,\"minColumnWidth\":1,\"spacing\":\"md\",\"alignment\":\"leading\"}",
         "Text": "{\"content\":\"Welcome back\",\"style\":\"title\",\"weight\":\"bold\",\"alignment\":\"leading\",\"lineLimit\":1,\"foreground\":\"primary\"}",
         "Markdown": "{\"content\":\"By continuing you accept the [terms](https://example.com/terms).\",\"style\":\"footnote\"}",
         "Label": "{\"title\":\"Free delivery\",\"systemImage\":\"shippingbox\",\"style\":\"largeTitle\"}",

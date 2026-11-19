@@ -110,12 +110,28 @@ extension FormSession {
         containerTasks[chain] = (id, task)
     }
 
+    /// A container's last planned child appeared: runs its `endReached` bindings, once per
+    /// distinct last child and child count, superseding a run still in progress.
+    func containerEndReached(key: String, at path: InstancePath, itemScope: RenderPlan.ItemScope?,
+                             last: InstancePath.Step, count: Int) {
+        let token = EndReachedToken(last: last, count: count)
+        guard endReachedTokens[path] != token else { return }
+        endReachedTokens[path] = token
+        runContainerEvent("endReached", key: key, at: path, itemScope: itemScope)
+    }
+
     func cancelContainerChains(where shouldCancel: (InstancePath) -> Bool) {
         for (chain, entry) in containerTasks where shouldCancel(chain.path) {
             entry.task.cancel()
             containerTasks[chain] = nil
         }
     }
+}
+
+/// What `endReached` last ran for, per container.
+struct EndReachedToken: Hashable {
+    let last: InstancePath.Step
+    let count: Int
 }
 
 /// A container's lifecycle event chain (one at a time per container and event).

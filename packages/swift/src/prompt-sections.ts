@@ -62,11 +62,14 @@ export function outputFormatLines(
   return lines;
 }
 
-/** ELEMENTS: the element shape. */
-export function elementLines(): string[] {
+/** ELEMENTS: the element shape. `repeat` adds the screens' `repeat` field. */
+export function elementLines(options: { repeat?: boolean } = {}): string[] {
+  const fields = options.repeat
+    ? 'plus optional "visible", "on" and "repeat". "visible", "on" and "repeat" are siblings'
+    : 'plus optional "visible" and "on". "visible" and "on" are siblings';
   return [
     "ELEMENTS:",
-    'Each element is { "type", "props", "children": [child keys] } plus optional "visible" and "on". "visible" and "on" are siblings of "props", never inside it. Leaf elements use "children": []. Every key listed in children must be defined as an element.',
+    `Each element is { "type", "props", "children": [child keys] } ${fields} of "props", never inside it. Leaf elements use "children": []. Every key listed in children must be defined as an element.`,
     "",
   ];
 }

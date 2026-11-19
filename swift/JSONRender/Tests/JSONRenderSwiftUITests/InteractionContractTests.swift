@@ -26,7 +26,11 @@ struct InteractionContractTests {
         "DisclosureGroup": (["isExpanded": false], [:]),
         "TextField": (["value": ""], [:]),
         "SecureField": (["value": ""], [:]),
+        "List": (["selection": .null], [:]),
     ]
+
+    /// Collections are driven through their rows: one row per item of `/rows`.
+    private static let collections: Set<String> = ["List", "LazyVStack", "LazyHStack", "LazyVGrid"]
 
     @Test("declared events and bindings reach the session", arguments: cases)
     func interactionsReachTheSession(_ name: String) async throws {
@@ -55,7 +59,16 @@ struct InteractionContractTests {
         }
         guard case .object(var state) = ContractTests.state else { return }
         state["bound"] = .object(bound)
-        let session = FormSession(spec: screenSpec(["root": ["type": .string(type), "props": .object(props), "on": .object(on)]], state: .object(state)))
+        var root: [String: JSONValue] = ["type": .string(type), "props": .object(props), "on": .object(on)]
+        var elements: [String: JSONValue] = [:]
+        if Self.collections.contains(type) {
+            root["repeat"] = ["statePath": "/rows", "key": "id"]
+            root["children"] = ["row"]
+            elements["row"] = ["type": "Text", "props": ["content": ["$item": "title"]]]
+            state["rows"] = [["id": "a", "title": "Alpha"], ["id": "b", "title": "Beta"]]
+        }
+        elements["root"] = .object(root)
+        let session = FormSession(spec: screenSpec(elements, state: .object(state)))
         var fired: Set<String> = []
         session.actions.register("record") { params, _ in
             if let event = params["event"]?.stringValue { fired.insert(event) }
@@ -101,6 +114,17 @@ struct InteractionContractTests {
         },
         "TextField": typeAndSubmit,
         "SecureField": typeAndSubmit,
+        "List": { host in
+            // Tapping a row selects it and dispatches press; delete and refresh are the row's
+            // swipe action and the list's refresh, offered as accessibility actions.
+            try await host.node(role: "AXButton").press()
+            try await host.customAction(named: "Delete").perform()
+            try await host.customAction(named: "Refresh").perform()
+        },
+        // endReached: the last row appears when the stack is shown.
+        "LazyVStack": { _ in },
+        "LazyHStack": { _ in },
+        "LazyVGrid": { _ in },
         "BarChart": pressChartMark,
         "LineChart": pressChartMark,
         "AreaChart": pressChartMark,
@@ -172,6 +196,30 @@ final class InteractionHost {
         accessibilityObjects().compactMap { $0 as? any NSAccessibilityProtocol }
     }
 
+    /// The first accessibility custom action named `name` (e.g. a swipe action) of any node.
+    func customAction(named name: String) async throws -> NSAccessibilityCustomAction {
+        try await wait {
+            accessibilityObjects().lazy.compactMap { object -> NSAccessibilityCustomAction? in
+                guard object.responds(to: NSSelectorFromString("accessibilityCustomActions")),
+                      let actions = object.value(forKey: "accessibilityCustomActions") as? [NSAccessibilityCustomAction]
+                else { return nil }
+                return actions.first { $0.name == name }
+            }.first
+        }
+    }
+
+    /// Every accessibility node, SwiftUI's and AppKit's.
+    func nodes() -> [AccessibilityObject] {
+        accessibilityObjects().map(AccessibilityObject.init)
+    }
+
+    /// The first accessibility node with `role` whose label (or title) is `label`.
+    func node(role: String, label: String) async throws -> AccessibilityObject {
+        try await wait {
+            accessibilityObjects().lazy.map(AccessibilityObject.init).first { $0.role == role && $0.label == label }
+        }
+    }
+
     /// The first accessibility node (SwiftUI's or AppKit's) with `role`.
     func node(role: String) async throws -> AccessibilityObject {
         try await wait {
@@ -204,6 +252,19 @@ struct AccessibilityObject {
         object.responds(to: NSSelectorFromString("accessibilityRole")) ? object.value(forKey: "accessibilityRole") as? String : nil
     }
 
+    var label: String? {
+        for key in ["accessibilityLabel", "accessibilityTitle", "accessibilityValue"] where object.responds(to: NSSelectorFromString(key)) {
+            if let label = object.value(forKey: key) as? String, !label.isEmpty { return label }
+        }
+        return nil
+    }
+
+    /// Custom actions (e.g. swipe actions) of this node.
+    var customActions: [NSAccessibilityCustomAction] {
+        guard object.responds(to: NSSelectorFromString("accessibilityCustomActions")) else { return [] }
+        return object.value(forKey: "accessibilityCustomActions") as? [NSAccessibilityCustomAction] ?? []
+    }
+
     func press() throws {
         try perform("accessibilityPerformPress")
     }
@@ -216,6 +277,17 @@ struct AccessibilityObject {
         let selector = NSSelectorFromString(name)
         try #require(object.responds(to: selector), "\(object) does not respond to \(name)")
         _ = object.perform(selector)
+    }
+}
+extension NSAccessibilityCustomAction {
+    /// Runs the action like an assistive client would.
+    func perform() throws {
+        if let handler {
+            _ = handler()
+        } else {
+            let target = try #require(target as? NSObject, "\(name) has no handler or target")
+            _ = target.perform(try #require(selector))
+        }
     }
 }
 #endif

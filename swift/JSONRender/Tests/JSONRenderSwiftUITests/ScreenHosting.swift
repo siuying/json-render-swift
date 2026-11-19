@@ -94,6 +94,36 @@ enum ScreenHosting {
             #endif
         }
 
+        /// Scrolls the first scroll view in the hierarchy to `fraction` (0 top, 1 bottom) of its
+        /// content and lays out.
+        func scroll(to fraction: CGFloat) {
+            #if canImport(UIKit)
+            var pending: [UIView] = [controller.view]
+            while let candidate = pending.popLast() {
+                if let scrollView = candidate as? UIScrollView {
+                    let maxY = max(0, scrollView.contentSize.height - scrollView.bounds.height)
+                    scrollView.setContentOffset(CGPoint(x: 0, y: maxY * fraction), animated: false)
+                    break
+                }
+                pending.insert(contentsOf: candidate.subviews, at: 0)
+            }
+            #else
+            var pending: [NSView] = [view]
+            while let candidate = pending.popLast() {
+                if let scrollView = candidate as? NSScrollView, let document = scrollView.documentView {
+                    let maxY = max(0, document.frame.height - scrollView.contentView.bounds.height)
+                    let y = document.isFlipped ? maxY * fraction : maxY * (1 - fraction)
+                    scrollView.contentView.scroll(to: CGPoint(x: 0, y: y))
+                    scrollView.reflectScrolledClipView(scrollView.contentView)
+                    break
+                }
+                pending.insert(contentsOf: candidate.subviews, at: 0)
+            }
+            #endif
+            layout()
+            layout()
+        }
+
         /// Removes the views (releasing their state) and hides the window.
         func close() {
             #if canImport(UIKit)

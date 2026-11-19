@@ -44,6 +44,10 @@ const NEW_COMPONENTS = [
   "Image",
   "Badge",
   "ProgressView",
+  "List",
+  "LazyVStack",
+  "LazyHStack",
+  "LazyVGrid",
 ];
 
 function screen(elements: Record<string, unknown>, state: object = {}) {
@@ -142,6 +146,67 @@ describe("screen catalog", () => {
   });
 });
 
+describe("repeat", () => {
+  const list = (repeat: unknown, rowProps: Record<string, unknown> = { content: { $item: "title" } }) =>
+    screen(
+      {
+        root: { type: "List", props: {}, repeat, children: ["row"] },
+        row: { type: "Text", props: rowProps, children: [] },
+      },
+      { todos: [{ id: "a", title: "A" }] },
+    );
+
+  it("is part of the screen grammar: item scopes validate and survive catalog.validate", () => {
+    const spec = list({ statePath: "/todos", key: "id" }, {
+      content: { $template: "${title} #${/count}" },
+    });
+    expect(validate(spec)).toEqual({ valid: true, issues: [] });
+    const field = list({ statePath: "/todos", key: "id" });
+    field.elements.row = {
+      type: "TextField",
+      props: { label: { $item: "title" }, value: { $bindItem: "title" } },
+      children: [],
+    };
+    expect(validate(field)).toEqual({ valid: true, issues: [] });
+    const parsed = screenCatalog.validate(spec);
+    expect(parsed.success).toBe(true);
+    expect((parsed.data as { elements: Record<string, { repeat?: unknown }> }).elements.root?.repeat).toEqual({
+      statePath: "/todos",
+      key: "id",
+    });
+  });
+
+  it("reports a malformed repeat", () => {
+    for (const repeat of [{ statePath: 3 }, { key: "id" }, "todos", { statePath: "/todos", key: 1 }]) {
+      expect(validate(list(repeat)).issues.map((i) => i.code), JSON.stringify(repeat)).toContain("invalid_repeat");
+    }
+  });
+
+  it("is not part of the forms grammar", () => {
+    const spec = {
+      root: "form",
+      elements: {
+        form: { type: "Form", props: {}, repeat: { statePath: "/todos" }, children: ["t"] },
+        t: { type: "Text", props: { content: { $item: "title" } }, children: [] },
+      },
+      state: { todos: [] },
+    };
+    const codes = validateSpecForCatalog(catalog, spec).issues.map((i) => i.code);
+    expect(codes).toContain("unsupported_expression");
+    expect(catalog.jsonSchema()).not.toHaveProperty(
+      "properties.elements.additionalProperties.properties.repeat",
+    );
+  });
+
+  it("collections declare their events and the List selection binding", () => {
+    expect(screenComponentDefinitions.List.events).toEqual(["press", "delete", "refresh", "endReached"]);
+    for (const name of ["LazyVStack", "LazyHStack", "LazyVGrid"] as const) {
+      expect(screenComponentDefinitions[name].events).toEqual(["endReached"]);
+    }
+    expect(screenBindableProps.List).toEqual(["selection"]);
+  });
+});
+
 describe("style modifiers", () => {
   const text = (props: Record<string, unknown>) =>
     validate(screen({ root: { type: "Text", props: { content: "x", ...props }, children: [] } }));
@@ -214,6 +279,26 @@ describe("screen fixtures", () => {
     }
   });
 
+  for (const file of readdirSync(screensDir).filter((f) => f.endsWith(".jsonl")).sort()) {
+    const json = join(screensDir, file.replace(/\.jsonl$/, ".json"));
+    it(`${file} compiles to its final spec and every prefix validates apart from missing children`, () => {
+      const text = readText(join(screensDir, file));
+      const lines = text.trim().split("\n");
+      const final = compileSpecStream(text);
+      if (readdirSync(screensDir).includes(file.replace(/\.jsonl$/, ".json"))) {
+        expect(final).toEqual(readJSON(json));
+      }
+      expect(validate(final)).toEqual({ valid: true, issues: [] });
+      for (let n = 1; n <= lines.length; n++) {
+        const spec = compileSpecStream(lines.slice(0, n).join("\n"));
+        if (!spec.root || Object.keys(spec.elements ?? {}).length === 0) continue;
+        for (const issue of validate(spec).issues) {
+          expect(["missing_child", "missing_root"], `${file} line ${n}: ${issue.message}`).toContain(issue.code);
+        }
+      }
+    });
+  }
+
   it("streaming prefixes with elements only report missing children", () => {
     const lines = readText(join(screensDir, "dashboard.jsonl")).trim().split("\n");
     // Lines 1-2 are /root and /state: no elements yet.
@@ -248,10 +333,23 @@ describe("screen prompt", () => {
     expect(prompt).toContain("never put one inside a ScrollView or stack");
   });
 
-  it("does not teach repeat or item scopes, or remote images", () => {
-    expect(prompt).not.toContain("repeat");
-    expect(prompt).not.toContain("$item");
+  it("teaches repeat, item scopes, keys, lists and loading more, but not remote images", () => {
+    expect(prompt).toContain('REPEAT (the element-level "repeat" field):');
+    for (const expression of ['{ "$item": "title" }', '{ "$index": true }', '{ "$bindItem": "done" }']) {
+      expect(prompt).toContain(expression);
+    }
+    expect(prompt).toContain('"key" names a field that is unique and stable per item');
+    expect(prompt).toContain('"visible": { "$state": "/todos/0", "not": true }');
+    expect(prompt).toContain("on.endReached");
+    expect(prompt).toContain("Never put a List inside a ScrollView");
+    expect(screenPromptExampleJsonl).toContain('"repeat":{"statePath":"/order/lines","key":"id"}');
     expect(prompt).toContain("Remote URLs are not supported");
+  });
+
+  it("leaves the forms prompt without repeat", () => {
+    const forms = catalog.prompt();
+    expect(forms).not.toContain("repeat");
+    expect(forms).not.toContain("$item");
   });
 
   it("numbers the schema rules followed by custom rules", () => {

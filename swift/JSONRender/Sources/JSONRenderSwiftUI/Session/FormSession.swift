@@ -110,6 +110,8 @@ public final class FormSession {
     @ObservationIgnored var generation = 0
     @ObservationIgnored var watchTasks: [RenderPlan.WatcherID: (id: UUID, task: Task<Void, Never>)] = [:]
     @ObservationIgnored var containerTasks: [ContainerChain: (id: UUID, task: Task<Void, Never>)] = [:]
+    /// The last child each container ran `endReached` for.
+    @ObservationIgnored var endReachedTokens: [InstancePath: EndReachedToken] = [:]
     @ObservationIgnored var renderPlanCache: RenderPlan?
     /// Planned children of each container instance (see ``PlanNode``).
     @ObservationIgnored var planNodes: [InstancePath: PlanNode] = [:]
@@ -151,6 +153,7 @@ public final class FormSession {
             generation += 1
             cancelWatchers { _ in true }
             cancelContainerChains { _ in true }
+            endReachedTokens = [:]
             initialState = newSeed
             validation.reset()
             validation.removeInstances { _ in true }
@@ -181,6 +184,7 @@ public final class FormSession {
             spec.elements[watcher.key]?.watch.isEmpty != false || plan.watcherInstances[watcher] == nil
         }
         cancelContainerChains { plan.instance(at: $0) == nil }
+        endReachedTokens = endReachedTokens.filter { plan.instance(at: $0.key) != nil }
         var mounts = MountResolver(plan: plan, spec: spec, state: store.peek(at: "") ?? .object([:]))
         let declared = Set(FormField.fields(mounts: &mounts, includeHidden: true).map(\.validationKey))
         for key in validation.keysWithState where !declared.contains(key) {

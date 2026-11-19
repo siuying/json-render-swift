@@ -2,7 +2,8 @@ import SwiftUI
 
 extension ComponentRegistry {
     /// Native SwiftUI renderers for every component in the `swiftui-screen` catalog: layout
-    /// (`ScrollView`, stacks, `Grid`, `Card`, …), display (`Markdown`, `Image`, `Badge`, …),
+    /// (`ScrollView`, stacks, `Grid`, `Card`, …), collections (`List`, lazy stacks and
+    /// `LazyVGrid`), display (`Markdown`, `Image`, `Badge`, …),
     /// `Button`, and every forms and chart component. It applies the screen style modifier
     /// props (``appliesStyleModifiers``), with tokens resolved through ``JSONRenderTheme``.
     ///
@@ -30,6 +31,12 @@ extension ComponentRegistry {
         registry.register("DisclosureGroup", contract: DisclosureGroupComponent.contract) {
             DisclosureGroupComponent(context: $0)
         }
+
+        // Collections.
+        registry.register("List", contract: ListComponent.contract) { ListComponent(context: $0) }
+        registry.register("LazyVStack", contract: LazyVStackComponent.contract) { LazyVStackComponent(context: $0) }
+        registry.register("LazyHStack", contract: LazyHStackComponent.contract) { LazyHStackComponent(context: $0) }
+        registry.register("LazyVGrid", contract: LazyVGridComponent.contract) { LazyVGridComponent(context: $0) }
 
         // Display.
         registry.register("Markdown", contract: MarkdownComponent.contract) { MarkdownComponent(context: $0) }

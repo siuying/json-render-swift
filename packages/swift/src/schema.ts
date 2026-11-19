@@ -159,11 +159,15 @@ function swiftUIFormPrompt(context: PromptContext): string {
 
 /**
  * The spec grammar and catalog shape of the SwiftUI schemas (forms and screens):
- * - Spec: a flat map of elements (type, props, children, visible, on, watch) plus initial state
+ * - Spec: a flat map of elements (type, props, children, visible, on, watch, and with
+ *   `repeat: true` the screens' `repeat`) plus initial state
  * - Catalog: components with props schemas, slots, events and examples; actions with params;
  *   and the validation check types described to the LLM
  */
-export function swiftUISchemaDefinition(s: SchemaBuilder) {
+export function swiftUISchemaDefinition(
+  s: SchemaBuilder,
+  options: { repeat?: boolean } = {},
+) {
   return {
     // What the AI-generated SPEC looks like
     spec: s.object({
@@ -184,6 +188,10 @@ export function swiftUISchemaDefinition(s: SchemaBuilder) {
           on: { ...s.record(s.any()), ...s.optional() },
           /** State path -> action binding(s) */
           watch: { ...s.record(s.any()), ...s.optional() },
+          /** Render children once per item of a state array (screens only) */
+          ...(options.repeat
+            ? { repeat: { ...s.any(), ...s.optional() } }
+            : {}),
         }),
       ),
       /** Initial state model */

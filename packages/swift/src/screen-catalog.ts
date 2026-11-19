@@ -121,6 +121,59 @@ const layoutComponents = {
   },
 };
 
+/** Collections. Their rows usually come from `repeat` on the collection itself. */
+const collectionComponents = {
+  List: {
+    props: z.object({
+      style: z.enum(["automatic", "plain", "inset", "grouped"]).nullish(),
+      selection: z.union([z.string(), z.number()]).nullish(),
+    }),
+    slots: ["default"],
+    events: ["press", "delete", "refresh", "endReached"],
+    description:
+      'A scrolling list of rows (SwiftUI List); it scrolls by itself, so use it as the root and never inside a ScrollView or stack. Each child is a row; Section children group rows under a header. Put "repeat" on the List (or on a Section inside it) for one row per item. With on.press a row is tappable and $item / $index in the params are the tapped row\'s; bind selection with { "$bindState": "/ui/selectedId" } to highlight one row and store its repeat key value (its index without a key). on.delete adds swipe-to-delete (params use the swiped row\'s $index); on.refresh runs on pull to refresh; on.endReached runs when the last row appears (load more). style "automatic" (default), "inset", "plain" or "grouped".',
+    example: { style: "inset", selection: { $bindState: "/ui/selectedId" } },
+  },
+
+  LazyVStack: {
+    props: z.object({
+      spacing,
+      alignment: horizontalAlignment,
+    }),
+    slots: ["default"],
+    events: ["endReached"],
+    description:
+      'A vertical stack that creates rows only as they scroll into view: use it inside a ScrollView for long or growing feeds (with "repeat" on it). on.endReached runs when the last row appears.',
+    example: { spacing: "md", alignment: "leading" },
+  },
+
+  LazyHStack: {
+    props: z.object({
+      spacing,
+      alignment: verticalAlignment,
+    }),
+    slots: ["default"],
+    events: ["endReached"],
+    description:
+      'A horizontal stack that creates items only as they scroll into view: use it inside a horizontal ScrollView for carousels (with "repeat" on it). on.endReached runs when the last item appears.',
+    example: { spacing: "md" },
+  },
+
+  LazyVGrid: {
+    props: z.object({
+      columns: z.number().int().min(1).max(6).nullish(),
+      minColumnWidth: z.number().positive().nullish(),
+      spacing,
+      alignment: horizontalAlignment,
+    }),
+    slots: ["default"],
+    events: ["endReached"],
+    description:
+      'A grid that fills rows left to right and creates cells only as they scroll into view: use it inside a ScrollView for galleries and tiles (with "repeat" on it). columns is a fixed column count (1-6); or minColumnWidth (points) fits as many columns as the width allows. Default 2 columns. spacing applies between rows and columns. on.endReached runs when the last cell appears.',
+    example: { columns: 2, spacing: "md" },
+  },
+};
+
 /** Display components. */
 const displayComponents = {
   Text: {
@@ -249,11 +302,12 @@ const formsComponents = {
 };
 
 /**
- * Component definitions of the `swiftui-screen` catalog: layout, display, action,
- * forms and chart components, each with the style modifier props.
+ * Component definitions of the `swiftui-screen` catalog: layout, collection, display,
+ * action, forms and chart components, each with the style modifier props.
  */
 export const screenComponentDefinitions = withStyleModifiers({
   ...layoutComponents,
+  ...collectionComponents,
   ...displayComponents,
   ...actionComponents,
   ...formsComponents,
@@ -268,5 +322,6 @@ export type ScreenComponentName = keyof typeof screenComponentDefinitions;
  */
 export const screenBindableProps: Partial<Record<ScreenComponentName, string[]>> = {
   DisclosureGroup: ["isExpanded"],
+  List: ["selection"],
   ...bindableProps,
 };

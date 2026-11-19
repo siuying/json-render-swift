@@ -23,6 +23,18 @@ final class PlanNode {
     /// Some of its children or repeat items were cut off by the render limits.
     private(set) var isCut = false
 
+    /// The child `endReached` waits for: the last repeat item, or the last child when none of
+    /// the children come from a repeat.
+    var lastRow: PlannedChild? {
+        children.last { $0.item != nil } ?? children.last
+    }
+
+    /// How many children are rows for `endReached` (the repeat items, else all).
+    var rowCount: Int {
+        let items = children.reduce(0) { $0 + ($1.item == nil ? 0 : 1) }
+        return items > 0 ? items : children.count
+    }
+
     func update(children: [PlannedChild], isCut: Bool) {
         if self.children != children { self.children = children }
         if self.isCut != isCut { self.isCut = isCut }
