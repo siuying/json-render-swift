@@ -58,17 +58,18 @@ public struct ComponentContext {
         let pointer = bindings[prop]
         let session = session
         let props = props
-        let instance = path
+        // Unbound: this instance's storage, for its lifetime (detached once it is evicted).
+        let local = pointer == nil ? session.localValues.storage(at: path) : nil
         return Binding(
             get: {
                 if let pointer { return session.store.value(at: pointer) }
-                return session.localValues.value(prop, at: instance) ?? props[prop]
+                return local?.value(prop) ?? props[prop]
             },
             set: { newValue in
                 if let pointer {
                     session.store.set(newValue, at: pointer)
                 } else {
-                    session.localValues.set(newValue ?? .null, for: prop, at: instance)
+                    local?.set(newValue ?? .null, for: prop)
                 }
                 if finishesEditing { didFinishEditing() }
                 if emitsChange { emit("change") }

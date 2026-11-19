@@ -92,4 +92,30 @@ struct LocalValueTests {
         host.layout()
         #expect(probes.seen["root/parent/probe"] == .some(nil), "a new root: a fresh value")
     }
+
+    /// A binding outlives its instance (a recycled row, a dismissed presentation, a late
+    /// callback): once the instance is evicted, the binding neither writes into nor reads from a
+    /// later instance at the same path.
+    @Test func retainedBindingsCannotReachALaterInstance() throws {
+        let probes = Probes()
+        let session = FormSession(spec: spec())
+        let host = ScreenHosting.host(session, registry: registry(probes))
+        defer { host.close() }
+        let retained = try #require(probes.bindings["root/parent/probe"])
+        retained.wrappedValue = "typed"
+
+        session.spec = spec(children: [])
+        host.layout()
+        retained.wrappedValue = "late write"
+        #expect(retained.wrappedValue == nil, "an evicted binding reads no value")
+
+        session.spec = spec()
+        host.layout()
+        #expect(probes.seen["root/parent/probe"] == .some(nil), "the re-added instance starts fresh")
+        let current = try #require(probes.bindings["root/parent/probe"])
+        current.wrappedValue = "new"
+        retained.wrappedValue = "later write"
+        host.layout()
+        #expect(probes.seen["root/parent/probe"] == "new")
+    }
 }
