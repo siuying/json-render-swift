@@ -212,8 +212,8 @@ struct BridgeTests {
 
     @Test func catalogKeepsTheFormerEnumAPI() throws {
         typealias Catalog = JSONRenderBridge.Catalog
-        #expect(Catalog.allCases == [.swiftui, .pdf])
-        #expect(Catalog.allCases.map(\.rawValue) == ["swiftui", "pdf"])
+        #expect(Catalog.allCases == [.swiftui, .pdf, .screen])
+        #expect(Catalog.allCases.map(\.rawValue) == ["swiftui", "pdf", "swiftui-screen"])
         if let pdf = Catalog(rawValue: "pdf") {
             #expect(pdf == .pdf)
         } else {
@@ -234,7 +234,7 @@ struct BridgeTests {
             default: catalog.rawValue
             }
         }
-        #expect(Catalog.allCases.map(title) == ["Form", "Document"])
+        #expect(Catalog.allCases.map(title) == ["Form", "Document", "swiftui-screen"])
         #expect(title(literal) == "database")
     }
 
@@ -244,7 +244,7 @@ struct BridgeTests {
             _ = try await bridge.catalogManifest(catalog: "database")
             Issue.record("expected an error")
         } catch let JSONRenderBridgeError.javaScript(message, _) {
-            #expect(message == "Unknown catalog: database (expected swiftui | pdf)")
+            #expect(message == "Unknown catalog: database (expected swiftui | pdf | swiftui-screen)")
         }
         await #expect(throws: JSONRenderBridgeError.self) {
             try await bridge.validateSpec(Spec(json: ["root": "a", "elements": [:]]), catalog: .init("toString"))

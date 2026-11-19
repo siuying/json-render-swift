@@ -1,8 +1,18 @@
-import { buildEditInstructions, defineSchema } from "@json-render/core";
-import type { PromptContext } from "@json-render/core";
+import { defineSchema } from "@json-render/core";
+import type { PromptContext, SchemaBuilder } from "@json-render/core";
 import { chartRules } from "./charts";
-import { formatProps } from "./prompt-format";
-import type { z } from "zod";
+import {
+  actionLines,
+  componentLines,
+  dynamicValueLines,
+  editingLines,
+  elementLines,
+  examplePatches,
+  outputFormatLines,
+  ruleLines,
+  validationLines,
+  visibilityLines,
+} from "./prompt-sections";
 
 /**
  * Forms-specific rules. Exposed as `schema.defaultRules` and rendered by the
@@ -103,32 +113,10 @@ const exampleSpec = {
 };
 
 /** Patch order: root, then elements top-down with each bound field's state right after it. */
-const examplePatches = [
-  { op: "add", path: "/root", value: exampleSpec.root },
-  ...Object.entries(exampleSpec.elements).flatMap(([key, element]) => {
-    const patches: object[] = [
-      { op: "add", path: `/elements/${key}`, value: element },
-    ];
-    for (const prop of Object.values(element.props)) {
-      const bound = (prop as { $bindState?: string } | null)?.$bindState;
-      if (bound?.startsWith("/form/")) {
-        const field = bound.slice("/form/".length);
-        patches.push({
-          op: "add",
-          path: `/state${bound}`,
-          value:
-            exampleSpec.state.form[
-              field as keyof typeof exampleSpec.state.form
-            ],
-        });
-      }
-    }
-    return patches;
-  }),
-];
+const examplePatchList = examplePatches(exampleSpec);
 
 /** The example form shown in the system prompt, as JSONL. Exported for tests. */
-export const promptExampleJsonl = examplePatches
+export const promptExampleJsonl = examplePatchList
   .map((patch) => JSON.stringify(patch))
   .join("\n");
 
@@ -136,146 +124,33 @@ export const promptExampleJsonl = examplePatches
 // Prompt template
 // =============================================================================
 
-interface ComponentDef {
-  props?: z.ZodType;
-  description?: string;
-  slots?: string[];
-  events?: string[];
-}
-
-interface ActionDef {
-  description?: string;
-}
-
-interface CatalogData {
-  components?: Record<string, ComponentDef>;
-  actions?: Record<string, ActionDef>;
-  checkTypes?: Record<string, string>;
-}
-
 function swiftUIFormPrompt(context: PromptContext): string {
-  const { options, formatZodType } = context;
-  const data = context.catalog as CatalogData;
-  const components = data.components ?? {};
-  const actions = data.actions ?? {};
-  const inline = options.mode === "inline" || options.mode === "chat";
-  const lines: string[] = [];
-
-  lines.push(
-    options.system ??
+  return [
+    context.options.system ??
       "You are a form generator for a native iOS app. You design SwiftUI forms and describe them as a json-render spec.",
-  );
-  lines.push("");
-
-  lines.push("OUTPUT FORMAT (JSONL, RFC 6902 JSON Patch):");
-  if (inline) {
-    lines.push(
-      "Reply with 1-3 sentences, then output the patch lines inside a ```spec code fence. If no form is needed, reply with text only.",
-    );
-  } else {
-    lines.push(
-      "Output ONLY JSONL: one JSON Patch object per line. No prose, no markdown, no code fences.",
-    );
-  }
-  lines.push(
-    'The patches build a spec { "root": "<key>", "elements": { "<key>": <element> }, "state": { ... } }. Emit /root first, then elements top-down, adding each field\'s /state/form/<field> patch right after the element bound to it, so the form renders progressively while streaming.',
-  );
-  lines.push("");
-  lines.push("Example:");
-  if (inline) lines.push("```spec");
-  lines.push(promptExampleJsonl);
-  if (inline) lines.push("```");
-  lines.push("");
-
-  lines.push("ELEMENTS:");
-  lines.push(
-    'Each element is { "type", "props", "children": [child keys] } plus optional "visible" and "on". "visible" and "on" are siblings of "props", never inside it. Leaf elements use "children": []. Every key listed in children must be defined as an element.',
-  );
-  lines.push("");
-
-  lines.push(`AVAILABLE COMPONENTS (${context.componentNames.length}):`);
-  for (const [name, def] of Object.entries(components)) {
-    const desc = def.description ? ` - ${def.description}` : "";
-    const children = def.slots?.length ? " [accepts children]" : "";
-    const events = def.events?.length
-      ? ` [events: ${def.events.join(", ")}]`
-      : "";
-    lines.push(
-      `- ${name}: ${formatProps(def.props, formatZodType, { checks: "Check[]", enabled: "Condition" })}${desc}${children}${events}`,
-    );
-  }
-  lines.push("");
-
-  lines.push("DYNAMIC VALUES (usable in any prop, action param or check arg):");
-  lines.push(
-    '- { "$bindState": "/form/email" } - two-way binding. Use on input props: value, isOn, selection.',
-  );
-  lines.push('- { "$state": "/form/email" } - read a state value.');
-  lines.push(
-    '- { "$template": "Thanks, ${/form/firstName}!" } - string with ${/path} placeholders.',
-  );
-  lines.push(
-    '- { "$cond": <condition>, "$then": <value>, "$else": <value> } - choose a value using a visibility condition.',
-  );
-  lines.push(
-    '- In chart on.press action params, { "$datum": "" } reads the tapped datum: {index, label, value, records, fraction?}. index is its displayed position, records preserves contributing source rows, and fraction is present for pies. Use JSON Pointers such as { "$datum": "/label" } or { "$datum": "/records/0/filter" } to select a field. $datum is supported only as a top-level param value, not nested inside objects or arrays. Without a datum payload it resolves to null.',
-  );
-  lines.push(
-    'Paths are JSON Pointers ("/form/address/city"), never dot notation.',
-  );
-  lines.push("");
-
-  const checkTypes = data.checkTypes ?? {};
-  lines.push("VALIDATION:");
-  lines.push(
-    'Inputs accept "checks": Check[] where Check is { "type": "<check type>", "args"?: { ... }, "message": "<shown under the field>" }, and components that list "validateOn" accept "change" | "blur" | "submit" (default "submit"); Stepper and Slider have no validateOn and validate on submit only. "enabled": <visibility condition> runs the checks only while it is true. Every check runs on submit; failing checks block the submit action.',
-  );
-  lines.push("Check types:");
-  for (const [type, description] of Object.entries(checkTypes)) {
-    lines.push(`- ${type}: ${description}`);
-  }
-  lines.push(
-    'Example: "checks": [{ "type": "required", "message": "Zip code is required" }, { "type": "pattern", "args": { "pattern": "^[0-9]{5}$" }, "message": "Enter a 5-digit zip code" }]',
-  );
-  lines.push("");
-
-  lines.push('VISIBILITY (the element-level "visible" field):');
-  lines.push(
-    '- { "$state": "/form/x" } - visible when the value is truthy; add "not": true to invert.',
-  );
-  lines.push(
-    '- { "$state": "/form/x", "eq": "value" } - also "neq", and numeric "gt", "gte", "lt", "lte". One operator per condition; the compared value may be { "$state": "/path" }.',
-  );
-  lines.push(
-    '- [cond, cond] or { "$and": [...] } - all true; { "$or": [...] } - any true; true / false - always shown / hidden.',
-  );
-  lines.push("");
-
-  lines.push('ACTIONS (the element-level "on" field):');
-  lines.push(
-    'Map an event from the component\'s [events] to { "action": "<name>", "params": { ... } }, or to an array of such bindings run in order. Add "confirm": { "title": "...", "message": "..." } to ask before running.',
-  );
-  for (const [name, def] of Object.entries(actions)) {
-    lines.push(`- ${name}${def.description ? `: ${def.description}` : ""}`);
-  }
-  lines.push("");
-
-  lines.push("EDITING:");
-  lines.push(
-    'When the message includes CURRENT UI STATE, output only the patches that change it; never re-emit unchanged elements. To add a field, add its element, append its key with {"op":"add","path":"/elements/<section>/children/-","value":"<key>"}, and seed its state. Use "replace" to change a prop (path /elements/<key>/props/<prop>) and "remove" to delete an element (also remove it from its parent\'s children).',
-  );
-  lines.push("");
-  if (options.editModes && options.editModes.length > 0) {
-    lines.push(buildEditInstructions({ modes: options.editModes }, "json"));
-  }
-
-  lines.push("RULES:");
-  const rules = [...swiftUIFormRules, ...(options.customRules ?? [])];
-  rules.forEach((rule, i) => {
-    lines.push(`${i + 1}. ${rule}`);
-  });
-
-  return lines.join("\n");
+    "",
+    ...outputFormatLines(
+      context,
+      "If no form is needed, reply with text only.",
+      'The patches build a spec { "root": "<key>", "elements": { "<key>": <element> }, "state": { ... } }. Emit /root first, then elements top-down, adding each field\'s /state/form/<field> patch right after the element bound to it, so the form renders progressively while streaming.',
+      promptExampleJsonl,
+    ),
+    ...elementLines(),
+    ...componentLines(context),
+    ...dynamicValueLines(
+      '- { "$bindState": "/form/email" } - two-way binding. Use on input props: value, isOn, selection.',
+      "/form/email",
+      "/form/firstName",
+    ),
+    ...validationLines(context),
+    ...visibilityLines("/form/x"),
+    ...actionLines(context),
+    ...editingLines(
+      context,
+      'To add a field, add its element, append its key with {"op":"add","path":"/elements/<section>/children/-","value":"<key>"}, and seed its state.',
+    ),
+    ...ruleLines(context, swiftUIFormRules),
+  ].join("\n");
 }
 
 // =============================================================================
@@ -283,15 +158,13 @@ function swiftUIFormPrompt(context: PromptContext): string {
 // =============================================================================
 
 /**
- * The schema for @json-render/swift
- *
- * Defines:
+ * The spec grammar and catalog shape of the SwiftUI schemas (forms and screens):
  * - Spec: a flat map of elements (type, props, children, visible, on, watch) plus initial state
  * - Catalog: components with props schemas, slots, events and examples; actions with params;
  *   and the validation check types described to the LLM
  */
-export const schema = defineSchema(
-  (s) => ({
+export function swiftUISchemaDefinition(s: SchemaBuilder) {
+  return {
     // What the AI-generated SPEC looks like
     spec: s.object({
       /** Root element key */
@@ -342,12 +215,16 @@ export const schema = defineSchema(
       /** Validation check type -> description for the prompt */
       checkTypes: s.record(s.string()),
     }),
-  }),
-  {
-    promptTemplate: swiftUIFormPrompt,
-    defaultRules: swiftUIFormRules,
-  },
-);
+  };
+}
+
+/**
+ * The schema for @json-render/swift forms: the SwiftUI grammar with the forms prompt.
+ */
+export const schema = defineSchema(swiftUISchemaDefinition, {
+  promptTemplate: swiftUIFormPrompt,
+  defaultRules: swiftUIFormRules,
+});
 
 /**
  * Type for the SwiftUI schema

@@ -1,0 +1,82 @@
+{
+  "root": "screen",
+  "elements": {
+    "screen": { "type": "ScrollView", "props": {}, "children": ["content"] },
+    "content": {
+      "type": "VStack",
+      "props": { "spacing": "lg", "padding": "lg" },
+      "children": ["avatar", "name", "badges", "about", "contact", "actions"]
+    },
+    "avatar": {
+      "type": "ZStack",
+      "props": { "alignment": "bottomTrailing" },
+      "children": ["avatar-image", "avatar-status"]
+    },
+    "avatar-image": {
+      "type": "Image",
+      "props": {
+        "systemName": "person.crop.circle.fill",
+        "contentMode": "fit",
+        "frame": { "minWidth": 96, "maxWidth": 96, "minHeight": 96, "maxHeight": 96 },
+        "foreground": "accent",
+        "accessibilityLabel": "Profile photo"
+      },
+      "children": []
+    },
+    "avatar-status": {
+      "type": "Icon",
+      "props": { "name": "checkmark.seal.fill", "style": "title2", "foreground": "success", "accessibilityLabel": "Verified" },
+      "children": []
+    },
+    "name": {
+      "type": "VStack",
+      "props": { "spacing": "xs" },
+      "children": ["name-text", "role-text"]
+    },
+    "name-text": { "type": "Text", "props": { "content": { "$state": "/user/name" }, "style": "title", "weight": "bold", "alignment": "center" }, "children": [] },
+    "role-text": { "type": "Text", "props": { "content": { "$state": "/user/role" }, "style": "subheadline", "foreground": "secondary" }, "children": [] },
+    "badges": {
+      "type": "HStack",
+      "props": { "spacing": "sm" },
+      "children": ["badge-pro", "badge-team"]
+    },
+    "badge-pro": { "type": "Badge", "props": { "label": "Pro", "tone": "accent" }, "children": [] },
+    "badge-team": { "type": "Badge", "props": { "label": { "$template": "${/user/teamSize} teammates" }, "tone": "secondary" }, "children": [] },
+    "about": { "type": "Card", "props": {}, "children": ["about-title", "about-text"] },
+    "about-title": { "type": "Text", "props": { "content": "About", "style": "headline" }, "children": [] },
+    "about-text": {
+      "type": "Markdown",
+      "props": { "content": "Designs **native** apps and writes about _accessibility_. Portfolio: [ada.example.com](https://ada.example.com)", "style": "body" },
+      "children": []
+    },
+    "contact": {
+      "type": "DisclosureGroup",
+      "props": { "label": "Contact", "padding": { "horizontal": "xs" } },
+      "children": ["contact-email", "contact-phone"]
+    },
+    "contact-email": { "type": "Label", "props": { "title": { "$state": "/user/email" }, "systemImage": "envelope" }, "children": [] },
+    "contact-phone": { "type": "Label", "props": { "title": { "$state": "/user/phone" }, "systemImage": "phone" }, "children": [] },
+    "actions": {
+      "type": "HStack",
+      "props": { "spacing": "md" },
+      "children": ["message", "spacer", "follow"]
+    },
+    "message": {
+      "type": "Button",
+      "props": { "label": "Message", "systemImage": "bubble.left", "style": "bordered" },
+      "on": { "press": { "action": "openURL", "params": { "url": { "$template": "mailto:${/user/email}" } } } },
+      "children": []
+    },
+    "spacer": { "type": "Spacer", "props": { "minLength": "md" }, "children": [] },
+    "follow": {
+      "type": "Button",
+      "props": { "label": { "$cond": { "$state": "/ui/following" }, "$then": "Following", "$else": "Follow" }, "style": "borderedProminent" },
+      "on": { "press": { "action": "setState", "params": { "statePath": "/ui/following", "value": true } } },
+      "children": []
+    }
+  },
+  "state": {
+    "user": { "name": "Ada Park", "role": "Product designer", "teamSize": 6, "email": "ada@example.com", "phone": "+1 555 0100" },
+    "ui": { "following": false }
+  }
+}

@@ -1,0 +1,263 @@
+import { defineSchema } from "@json-render/core";
+import type { PromptContext } from "@json-render/core";
+import { chartRules } from "./charts";
+import {
+  actionLines,
+  componentLines,
+  dynamicValueLines,
+  editingLines,
+  elementLines,
+  outputFormatLines,
+  ruleLines,
+  validationLines,
+  visibilityLines,
+} from "./prompt-sections";
+import {
+  colorTokens,
+  cornerRadiusTokens,
+  spacingTokens,
+  styleModifierDescriptions,
+  styleModifierNames,
+} from "./screen-style";
+import { swiftUISchemaDefinition } from "./schema";
+
+/**
+ * Screen-specific rules. Exposed as `screenSchema.defaultRules` and rendered by the
+ * prompt template before any `customRules`.
+ */
+export const swiftUIScreenRules = [
+  'Pick the root by purpose. Most screens (dashboards, details, summaries, settings, onboarding, empty states): a ScrollView whose only child is a VStack with padding "lg" and spacing "lg". Screens that are mainly data entry: a Form with Sections as the root. A Form scrolls by itself, so never put one inside a ScrollView or stack.',
+  "Compose layouts from VStack (vertical), HStack (horizontal), ZStack (layers), Grid with GridRows (aligned columns, e.g. a 2x2 of stat Cards) and Spacer (pushes siblings apart). Keep nesting shallow: very deep or very large specs are cut off when rendered.",
+  'Group related content in Cards. Give the screen one clear title (Text style "largeTitle" or "title" with weight "bold"); secondary text uses style "subheadline" or "footnote" with foreground "secondary".',
+  "Style only with the modifier props and tokens above. Colours are semantic: success / warning / danger for status, accent for emphasis, surface or surfaceSecondary for areas on the background. There are no hex colours, fonts or sizes outside charts.",
+  "Pick the most specific display component: Text for plain strings, Markdown only for inline emphasis or links, Label for an icon with text, Icon for a standalone symbol, Badge for a status or count, ProgressView for progress, LabeledContent for label/value rows. Image shows an SF Symbol (systemName) or an image bundled with the app (name); it cannot load URLs, so prefer SF Symbols unless the user names an asset.",
+  'Buttons and tappable Cards (on.press) run actions. The primary Button uses style "borderedProminent" (with fullWidth: true at the bottom of a screen); others use "bordered" or "borderless". Use openURL for links, showAlert for short messages, setState to change UI state and submit to send entered values to the app.',
+  'Seed every state path the screen reads or binds in /state, with a typed value. Keep screen data under descriptive roots (/user, /order, /stats), entered values under /form/<camelCaseField>, and UI state such as expanded DisclosureGroups under /ui/<name>.',
+  'Inputs follow the form rules: add checks with friendly messages to fields the user must fill in (validateOn "blur" on TextField/SecureField), and send entered values with a Button whose on.press is { "action": "submit", "params": { "data": { "$state": "/form" } } }.',
+  "Give Images and Icons that carry meaning an accessibilityLabel; set accessibilityHidden: true on decorative ones.",
+  "Use only the components, props and actions listed above. Omit optional props you do not need rather than setting them to null.",
+  'Element keys are unique, short and descriptive ("header", "stats-grid", "checkout").',
+  ...chartRules,
+];
+
+// =============================================================================
+// Prompt example (a small order-status screen, emitted as JSONL)
+// =============================================================================
+
+const exampleSpec = {
+  root: "screen",
+  state: {
+    order: {
+      number: "1042",
+      eta: "Thursday",
+      status: "Shipped",
+      progress: 0.6,
+      items: 3,
+      total: "$84.00",
+      trackingURL: "https://example.com/track/1042",
+    },
+    ui: { detailsExpanded: false },
+  },
+  elements: {
+    screen: { type: "ScrollView", props: {}, children: ["content"] },
+    content: {
+      type: "VStack",
+      props: { spacing: "lg", alignment: "leading", padding: "lg" },
+      children: ["header", "progress-card", "summary", "details", "track"],
+    },
+    header: {
+      type: "HStack",
+      props: { spacing: "md" },
+      children: ["header-icon", "header-title", "header-spacer", "status"],
+    },
+    "header-icon": {
+      type: "Icon",
+      props: {
+        name: "shippingbox.fill",
+        style: "title",
+        foreground: "accent",
+        accessibilityHidden: true,
+      },
+      children: [],
+    },
+    "header-title": {
+      type: "Text",
+      props: {
+        content: { $template: "Order ${/order/number}" },
+        style: "title2",
+        weight: "bold",
+      },
+      children: [],
+    },
+    "header-spacer": { type: "Spacer", props: {}, children: [] },
+    status: {
+      type: "Badge",
+      props: { label: { $state: "/order/status" }, tone: "success" },
+      children: [],
+    },
+    "progress-card": {
+      type: "Card",
+      props: {},
+      children: ["progress"],
+    },
+    progress: {
+      type: "ProgressView",
+      props: {
+        value: { $state: "/order/progress" },
+        label: { $template: "Arrives ${/order/eta}" },
+      },
+      children: [],
+    },
+    summary: {
+      type: "Grid",
+      props: { horizontalSpacing: "md" },
+      children: ["summary-row"],
+    },
+    "summary-row": {
+      type: "GridRow",
+      props: {},
+      children: ["items", "total"],
+    },
+    items: {
+      type: "Card",
+      props: {},
+      children: ["items-label", "items-value"],
+    },
+    "items-label": {
+      type: "Text",
+      props: { content: "Items", style: "footnote", foreground: "secondary" },
+      children: [],
+    },
+    "items-value": {
+      type: "Text",
+      props: { content: { $template: "${/order/items}" }, style: "title2" },
+      children: [],
+    },
+    total: {
+      type: "Card",
+      props: {},
+      children: ["total-label", "total-value"],
+    },
+    "total-label": {
+      type: "Text",
+      props: { content: "Total", style: "footnote", foreground: "secondary" },
+      children: [],
+    },
+    "total-value": {
+      type: "Text",
+      props: { content: { $state: "/order/total" }, style: "title2" },
+      children: [],
+    },
+    details: {
+      type: "DisclosureGroup",
+      props: {
+        label: "Delivery details",
+        isExpanded: { $bindState: "/ui/detailsExpanded" },
+      },
+      children: ["help"],
+    },
+    help: {
+      type: "Markdown",
+      props: {
+        content:
+          "Leave at the door if nobody answers. Questions? [Contact support](https://example.com/support).",
+        style: "callout",
+      },
+      children: [],
+    },
+    track: {
+      type: "Button",
+      props: {
+        label: "Track package",
+        systemImage: "location",
+        style: "borderedProminent",
+        fullWidth: true,
+      },
+      on: {
+        press: {
+          action: "openURL",
+          params: { url: { $state: "/order/trackingURL" } },
+        },
+      },
+      children: [],
+    },
+  },
+};
+
+/** Patch order: /root, then the data in /state, then elements top-down. */
+const examplePatches = [
+  { op: "add", path: "/root", value: exampleSpec.root },
+  { op: "add", path: "/state", value: exampleSpec.state },
+  ...Object.entries(exampleSpec.elements).map(([key, element]) => ({
+    op: "add",
+    path: `/elements/${key}`,
+    value: element,
+  })),
+];
+
+/** The example screen shown in the system prompt, as JSONL. Exported for tests. */
+export const screenPromptExampleJsonl = examplePatches
+  .map((patch) => JSON.stringify(patch))
+  .join("\n");
+
+// =============================================================================
+// Prompt template
+// =============================================================================
+
+function styleLines(): string[] {
+  return [
+    "STYLE (modifier props every component accepts; applied outside the component in this order):",
+    ...styleModifierNames.map(
+      (name) => `- ${name}?: ${styleModifierDescriptions[name]}`,
+    ),
+    `Spacing tokens: ${spacingTokens.join(" | ")}. Corner radius tokens: ${cornerRadiusTokens.join(" | ")} ("full" is a capsule). Colour tokens: ${colorTokens.join(" | ")}: primary and secondary are text colours, accent is the app tint, background / surface / surfaceSecondary are the page, card and inset backgrounds. The app's theme sets the exact values.`,
+    'Example: { "padding": "md", "background": "surface", "cornerRadius": "lg", "frame": { "maxWidth": "fill", "alignment": "leading" } }',
+    "",
+  ];
+}
+
+function swiftUIScreenPrompt(context: PromptContext): string {
+  return [
+    context.options.system ??
+      "You are a screen generator for a native iOS app. You design SwiftUI screens (dashboards, details, summaries, settings, onboarding, empty states and forms) and describe them as a json-render spec.",
+    "",
+    ...outputFormatLines(
+      context,
+      "If no screen is needed, reply with text only.",
+      'The patches build a spec { "root": "<key>", "elements": { "<key>": <element> }, "state": { ... } }. Emit /root first, then /state with the data the screen shows and every bound path seeded, then elements top-down (each parent before its children), so the screen renders progressively while streaming.',
+      screenPromptExampleJsonl,
+    ),
+    ...elementLines(),
+    ...componentLines(context, new Set(styleModifierNames)),
+    ...styleLines(),
+    ...dynamicValueLines(
+      '- { "$bindState": "/form/email" } - two-way binding. Use on input props (value, isOn, selection) and DisclosureGroup isExpanded.',
+      "/order/total",
+      "/user/firstName",
+    ),
+    ...validationLines(context),
+    ...visibilityLines("/ui/x"),
+    ...actionLines(context),
+    ...editingLines(
+      context,
+      'To add an element, add it, append its key with {"op":"add","path":"/elements/<parent>/children/-","value":"<key>"}, and seed any state it reads or binds.',
+    ),
+    ...ruleLines(context, swiftUIScreenRules),
+  ].join("\n");
+}
+
+// =============================================================================
+// Schema
+// =============================================================================
+
+/**
+ * The schema of the `swiftui-screen` catalog: the SwiftUI spec grammar (same elements,
+ * state, `on`, `visible` and `watch` as forms) with the screen prompt. The root may be any
+ * component.
+ */
+export const screenSchema = defineSchema(swiftUISchemaDefinition, {
+  promptTemplate: swiftUIScreenPrompt,
+  defaultRules: swiftUIScreenRules,
+});
+
+export type SwiftUIScreenSchema = typeof screenSchema;

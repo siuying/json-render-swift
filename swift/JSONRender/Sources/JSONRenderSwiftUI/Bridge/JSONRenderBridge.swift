@@ -25,7 +25,7 @@ public actor JSONRenderBridge {
 
     /// Which catalog a call targets, by its name in the bridge script.
     ///
-    /// The bundled script has ``swiftui`` and ``pdf``. A script built with `installBridge({ catalogs })`
+    /// The bundled script has ``swiftui``, ``pdf`` and ``screen``. A script built with `installBridge({ catalogs })`
     /// from `@json-render/swift/bridge` (loaded with ``init(script:sourceURL:)``) adds its own names:
     ///
     /// ```swift
@@ -59,10 +59,14 @@ public actor JSONRenderBridge {
         public static let swiftui = Self("swiftui")
         /// Documents (`@json-render/react-pdf` standard components).
         public static let pdf = Self("pdf")
+        /// General screens (`swiftui-screen`): layout, display and action components, style
+        /// tokens and modifiers, plus every forms and chart component. Render with
+        /// ``ComponentRegistry/screen``.
+        public static let screen = Self("swiftui-screen")
 
-        /// The built-in catalogs only, `[.swiftui, .pdf]`: catalogs a custom script adds aren't
-        /// known on the Swift side.
-        public static let allCases: [Self] = [.swiftui, .pdf]
+        /// The built-in catalogs only, `[.swiftui, .pdf, .screen]`: catalogs a custom script
+        /// adds aren't known on the Swift side.
+        public static let allCases: [Self] = [.swiftui, .pdf, .screen]
     }
 
     public enum PromptMode: String, Sendable {

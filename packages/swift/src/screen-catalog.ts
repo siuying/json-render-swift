@@ -1,0 +1,283 @@
+import { z } from "zod";
+import { componentDefinitions as formComponents } from "./catalog";
+import { chartComponentDefinitions } from "./charts";
+import {
+  alignmentToken,
+  colorToken,
+  spacingValue,
+  withStyleModifiers,
+} from "./screen-style";
+
+// =============================================================================
+// The `swiftui-screen` catalog: general screens built from layout, display and
+// action components, plus every forms and chart component. Every component also
+// accepts the style modifier props (src/screen-style.ts).
+// =============================================================================
+
+const textStyle = formComponents.Text.props.shape.style;
+const horizontalAlignment = z.enum(["leading", "center", "trailing"]).nullish();
+const verticalAlignment = z.enum(["top", "center", "bottom"]).nullish();
+const spacing = spacingValue.nullish();
+
+/** Layout containers. */
+const layoutComponents = {
+  ScrollView: {
+    props: z.object({
+      axis: z.enum(["vertical", "horizontal"]).nullish(),
+      spacing,
+      showsIndicators: z.boolean().nullish(),
+    }),
+    slots: ["default"],
+    description:
+      "Scrolls its children, stacked along axis (vertical by default) with spacing. Use it as the root of any screen that can be taller than the display, usually with one VStack child; a horizontal ScrollView holds a row of Cards.",
+    example: { axis: "vertical" },
+  },
+
+  VStack: {
+    props: z.object({
+      spacing,
+      alignment: horizontalAlignment,
+    }),
+    slots: ["default"],
+    description:
+      'Stacks children vertically. spacing is a spacing token ("md") or points; alignment places narrower children.',
+    example: { spacing: "md", alignment: "leading", padding: "lg" },
+  },
+
+  HStack: {
+    props: z.object({
+      spacing,
+      alignment: verticalAlignment,
+    }),
+    slots: ["default"],
+    description:
+      "Stacks children horizontally, e.g. an Icon beside a title, or two Buttons. Add a Spacer to push the following children to the trailing edge.",
+    example: { spacing: "sm" },
+  },
+
+  ZStack: {
+    props: z.object({
+      alignment: alignmentToken.nullish(),
+    }),
+    slots: ["default"],
+    description:
+      "Overlays children back to front (first child at the back), e.g. a Badge over an Image with alignment \"topTrailing\".",
+    example: { alignment: "bottomLeading" },
+  },
+
+  Grid: {
+    props: z.object({
+      horizontalSpacing: spacing,
+      verticalSpacing: spacing,
+      alignment: alignmentToken.nullish(),
+    }),
+    slots: ["default"],
+    description:
+      "Aligns cells in rows and columns. Children are GridRows; their cells line up in columns (a non-GridRow child spans the whole width). Use for 2x2 stat Cards or label/value tables.",
+    example: { horizontalSpacing: "md", verticalSpacing: "md" },
+  },
+
+  GridRow: {
+    props: z.object({
+      alignment: verticalAlignment,
+    }),
+    slots: ["default"],
+    description: "One row of a Grid; each child is a cell. Only valid as a child of Grid.",
+  },
+
+  Spacer: {
+    props: z.object({
+      minLength: spacing,
+    }),
+    description:
+      "Flexible empty space inside a VStack or HStack that pushes its siblings apart.",
+  },
+
+  Card: {
+    props: z.object({
+      spacing,
+      alignment: horizontalAlignment,
+    }),
+    slots: ["default"],
+    events: ["press"],
+    description:
+      'Groups related content: stacks children vertically (leading, spacing "sm" by default) and fills the available width, on a "surface" background with "md" padding and "lg" cornerRadius; padding, background and cornerRadius override those. With on.press the whole card is tappable; then do not put Buttons or inputs inside it.',
+    example: { spacing: "sm" },
+  },
+
+  DisclosureGroup: {
+    props: z.object({
+      label: z.string(),
+      isExpanded: z.boolean().nullish(),
+    }),
+    slots: ["default"],
+    description:
+      'A label that expands to reveal its children, e.g. details or FAQs. Collapsed by default; bind isExpanded with { "$bindState": "/ui/detailsExpanded" } to set or read it.',
+    example: {
+      label: "Shipping details",
+      isExpanded: { $bindState: "/ui/shippingExpanded" },
+    },
+  },
+
+  Divider: {
+    props: z.object({}),
+    description:
+      "Thin separator line: horizontal in a VStack, vertical in an HStack.",
+  },
+};
+
+/** Display components. */
+const displayComponents = {
+  Text: {
+    props: z.object({
+      content: z.string(),
+      style: textStyle,
+      weight: z.enum(["regular", "medium", "semibold", "bold"]).nullish(),
+      alignment: horizontalAlignment,
+      lineLimit: z.number().int().positive().nullish(),
+    }),
+    description:
+      'Plain text. style is the text style ("largeTitle" ... "footnote"); colour it with the foreground modifier. alignment aligns wrapped lines; lineLimit truncates. content may be { "$template": "Hi ${/user/name}" }.',
+    example: {
+      content: "Welcome back",
+      style: "title",
+      weight: "bold",
+      foreground: "primary",
+    },
+  },
+
+  Markdown: {
+    props: z.object({
+      content: z.string(),
+      style: textStyle,
+    }),
+    description:
+      "Inline Markdown: **bold**, _italic_, `code`, ~~strikethrough~~ and [links](https://example.com). Line breaks are kept; no headings, lists or images. Links run the openURL action.",
+    example: {
+      content: "By continuing you accept the [terms](https://example.com/terms).",
+      style: "footnote",
+    },
+  },
+
+  Label: {
+    props: z.object({
+      title: z.string(),
+      systemImage: z.string(),
+      style: textStyle,
+    }),
+    description:
+      'An SF Symbol followed by a title, e.g. { "title": "2 guests", "systemImage": "person.2" }.',
+    example: { title: "Free delivery", systemImage: "shippingbox" },
+  },
+
+  Icon: {
+    props: z.object({
+      name: z.string(),
+      style: textStyle,
+    }),
+    description:
+      'A standalone SF Symbol (name, e.g. "star.fill"), sized like text of the given style. Colour it with foreground.',
+    example: { name: "checkmark.circle.fill", style: "title", foreground: "success" },
+  },
+
+  Image: {
+    props: z.object({
+      systemName: z.string().nullish(),
+      name: z.string().nullish(),
+      contentMode: z.enum(["fit", "fill"]).nullish(),
+    }),
+    description:
+      'A picture scaled to its frame: an SF Symbol (systemName) or an image bundled with the app (name). Remote URLs are not supported. contentMode "fit" (default) shows all of it, "fill" covers the frame; size it with frame (e.g. { "maxWidth": "fill", "maxHeight": 180 }) and round it with cornerRadius.',
+    example: {
+      systemName: "photo",
+      contentMode: "fit",
+      frame: { maxWidth: 80, maxHeight: 80 },
+    },
+  },
+
+  Badge: {
+    props: z.object({
+      label: z.string(),
+      tone: colorToken.nullish(),
+    }),
+    description:
+      'A small capsule tag such as a status ("Shipped") or a count; tone is a colour token (default "accent").',
+    example: { label: "New", tone: "success" },
+  },
+
+  ProgressView: {
+    props: z.object({
+      value: z.number().nullish(),
+      total: z.number().positive().nullish(),
+      label: z.string().nullish(),
+      style: z.enum(["linear", "circular"]).nullish(),
+    }),
+    description:
+      "Progress from 0 to total (default 1). Omit value for an indeterminate spinner. style \"linear\" (default when value is set) or \"circular\".",
+    example: { value: { $state: "/order/progress" }, label: "Preparing" },
+  },
+
+  LabeledContent: {
+    ...formComponents.LabeledContent,
+    description:
+      'A label with a trailing value on one row, e.g. "Total" / "$42.00". value is often { "$template": ... }.',
+  },
+};
+
+/** Actions. */
+const actionComponents = {
+  Button: {
+    ...formComponents.Button,
+    props: formComponents.Button.props.extend({
+      fullWidth: z.boolean().nullish(),
+    }),
+    description:
+      'Tappable button; bind on.press to an action. style "borderedProminent" for the primary action, "bordered" for secondary ones. fullWidth: true stretches the button (e.g. a bottom call to action). systemImage is an SF Symbol name.',
+  },
+};
+
+/** Forms components, unchanged apart from Form's description. */
+const formsComponents = {
+  Form: {
+    ...formComponents.Form,
+    description:
+      "A data-entry screen (SwiftUI Form with a navigation title). Children are Sections. Use it only as the root: a Form scrolls by itself, so never put it inside a ScrollView or stack.",
+  },
+  Section: formComponents.Section,
+  TextField: formComponents.TextField,
+  SecureField: formComponents.SecureField,
+  Toggle: formComponents.Toggle,
+  Picker: formComponents.Picker,
+  DatePicker: formComponents.DatePicker,
+  Stepper: formComponents.Stepper,
+  Slider: formComponents.Slider,
+};
+
+/**
+ * Component definitions of the `swiftui-screen` catalog: layout, display, action,
+ * forms and chart components, each with the style modifier props.
+ */
+export const screenComponentDefinitions = withStyleModifiers({
+  ...layoutComponents,
+  ...displayComponents,
+  ...actionComponents,
+  ...formsComponents,
+  ...chartComponentDefinitions,
+});
+
+export type ScreenComponentName = keyof typeof screenComponentDefinitions;
+
+/**
+ * Props the native runtime binds two-way with `{ "$bindState": ptr }`, by component.
+ * Shared by the prompt and the Swift contract.
+ */
+export const screenBindableProps: Partial<Record<ScreenComponentName, string[]>> = {
+  DisclosureGroup: ["isExpanded"],
+  TextField: ["value"],
+  SecureField: ["value"],
+  Toggle: ["isOn"],
+  Picker: ["selection"],
+  DatePicker: ["selection"],
+  Stepper: ["value"],
+  Slider: ["value"],
+};

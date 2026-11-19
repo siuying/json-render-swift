@@ -531,3 +531,17 @@ export const actionDefinitions = {
 
 export type ComponentName = keyof typeof componentDefinitions;
 export type ActionName = keyof typeof actionDefinitions;
+
+/**
+ * Props the native runtime binds two-way with `{ "$bindState": ptr }`, by component.
+ * Used by the Swift contract (scripts/gen-swift-contract.ts); the forms prompt names them in prose.
+ */
+export const bindableProps: Partial<Record<ComponentName, string[]>> = {
+  TextField: ["value"],
+  SecureField: ["value"],
+  Toggle: ["isOn"],
+  Picker: ["selection"],
+  DatePicker: ["selection"],
+  Stepper: ["value"],
+  Slider: ["value"],
+};
