@@ -94,7 +94,8 @@ enum JS {
 
     // MARK: Numbers
 
-    /// `parseInt(string, 10)`; `nil` when the result is `NaN`.
+    /// `parseInt(string, 10)`; `nil` when the result is `NaN`. Results beyond `Int` saturate to
+    /// `±Int.max` (never wrapping, never trapping): as an index, any of them reads nothing.
     static func parseInt(_ string: String) -> Int? {
         var scalars = Substring(trim(string)).unicodeScalars[...]
         var negative = false
@@ -104,9 +105,15 @@ enum JS {
         }
         let digits = scalars.prefix { ("0"..."9").contains($0) }
         guard !digits.isEmpty else { return nil }
-        let magnitude = digits.reduce(0) { partial, digit in
-            partial.multipliedReportingOverflow(by: 10).partialValue
-                .addingReportingOverflow(Int(digit.value - 48)).partialValue
+        var magnitude = 0
+        for digit in digits {
+            let (shifted, overflowed) = magnitude.multipliedReportingOverflow(by: 10)
+            let (sum, carried) = shifted.addingReportingOverflow(Int(digit.value - 48))
+            guard !overflowed, !carried else {
+                magnitude = .max
+                break
+            }
+            magnitude = sum
         }
         return negative ? -magnitude : magnitude
     }

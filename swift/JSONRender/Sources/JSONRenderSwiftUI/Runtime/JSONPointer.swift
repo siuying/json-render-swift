@@ -42,9 +42,15 @@ public enum JSONPointer {
         return current
     }
 
+    /// How far past an array's end a write may land: the gap is padded with `null`s, so a write
+    /// further out (a hostile index such as `/items/4294967294`) is refused rather than padding
+    /// the array with millions of them.
+    static let maxPadding = 10_000
+
     /// `immutableSetByPath`: returns `root` with `value` written at `pointer`,
     /// creating intermediate containers (arrays when the next token is numeric).
-    /// Passing `nil` stores `null`-free absence: the member is removed.
+    /// Passing `nil` stores `null`-free absence: the member is removed. A write more than
+    /// ``maxPadding`` items past an array's end, or at a negative index, changes nothing.
     public static func setting(_ value: JSONValue?, at pointer: String, in root: JSONValue) -> JSONValue {
         let tokens = segments(pointer)
         guard !tokens.isEmpty else { return root }
@@ -70,13 +76,13 @@ public enum JSONPointer {
                 if token == "-" {
                     items.append(value ?? .null)
                 } else {
-                    guard let index = JS.parseInt(token), index >= 0 else { return nil }
+                    guard let index = JS.parseInt(token), index >= 0, index - items.count <= maxPadding else { return nil }
                     while items.count <= index { items.append(.null) }
                     items[index] = value ?? .null
                 }
             } else {
                 // Intermediate array access only works for canonical indices ("0", "12").
-                guard let index = Int(token), String(index) == token, index >= 0 else { return nil }
+                guard let index = Int(token), String(index) == token, index >= 0, index - items.count <= maxPadding else { return nil }
                 while items.count <= index { items.append(.null) }
                 let child = intermediate(items[index], nextToken: rest.first!)
                 guard let updated = write(value, tokens: rest, into: child) else { return nil }
