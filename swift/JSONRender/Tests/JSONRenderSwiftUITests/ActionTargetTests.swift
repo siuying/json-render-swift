@@ -261,3 +261,78 @@ struct ActionTargetTests {
         #expect(session.lifetime(at: path(.key("a", occurrence: 0), "title")).isLive)
     }
 }
+
+/// A chain whose item was retired by anything but its own step halts completely; one that retired
+/// its own item goes on with the item's last data, to host actions and literal destinations only.
+@Suite("Repeat: retired chains", .serialized)
+@MainActor
+struct RetiredChainTests {
+    private typealias Item = RepeatSpecs
+
+    private func context(_ session: FormSession, _ id: String, _ key: String) throws -> ComponentContext {
+        let path = InstancePath(scope: .main, steps: [.init(key: "root"), .init(key: "list"), .init(key: key, item: .key(id, occurrence: 0))])
+        let plan = session.renderPlan
+        let instance = try #require(plan.instance(at: path))
+        return ComponentContext(
+            key: key, element: try #require(session.spec?.elements[key]), props: Props([:]), session: session,
+            bindings: [:], path: path, itemScope: plan.instances[instance].scope
+        )
+    }
+
+    private func button(_ press: JSONValue) -> JSONValue {
+        ["type": "Button", "props": ["label": "Go"], "on": ["press": press]]
+    }
+
+    /// A rename confirmation is open; the row's slot is replaced from outside; the confirmed
+    /// rename writes nothing, not even to its literal destination, and nothing after it runs.
+    @Test func aConfirmedRenameAfterItsRowWasReplacedWritesNothing() async throws {
+        let session = FormSession(spec: Item.todos([Item.item("a", "A"), Item.item("b", "B")], rowChildren: ["button": button([
+            ["action": "setState", "params": ["statePath": "/todos/0/title", "value": "renamed"], "confirm": ["title": "Rename?", "message": ""]],
+            ["action": "after"],
+        ])]))
+        var after = 0
+        session.actions.register("after") { _, _ in after += 1 }
+        try context(session, "a", "button").emit("press")
+        #expect(await eventually { session.confirmation != nil })
+        session.store.set(["id": "a", "title": "replacement"], at: "/todos/0")
+        session.resolveConfirmation(true)
+        for _ in 0..<30 { await Task.yield() }
+        #expect(session.store.peek(at: "/todos/0/title") == "replacement")
+        #expect(after == 0)
+    }
+
+    /// A host action removes the row while the chain waits: the follow-up `set` and later bindings
+    /// don't run.
+    @Test func aRowRemovedWhileItsHandlerRunsStopsTheChain() async throws {
+        final class Gate { var continuation: CheckedContinuation<Void, Never>? }
+        let gate = Gate()
+        let session = FormSession(spec: Item.todos([Item.item("a", "A"), Item.item("b", "B")], rowChildren: ["button": button([
+            ["action": "wait", "onSuccess": ["set": ["/done": true]]],
+            ["action": "setState", "params": ["statePath": "/log", "value": "ran"]],
+        ])]))
+        session.actions.register("wait") { _, _ in await withCheckedContinuation { gate.continuation = $0 } }
+        try context(session, "a", "button").emit("press")
+        #expect(await eventually { gate.continuation != nil })
+        session.store.set([Item.item("b", "B")], at: "/todos")
+        gate.continuation?.resume()
+        for _ in 0..<30 { await Task.yield() }
+        #expect(session.store.peek(at: "/done") == nil)
+        #expect(session.store.peek(at: "/log") == nil)
+    }
+
+    /// `[removeState, save, setState /lastRemoved]`: the chain removed its own row, so it goes on
+    /// with the row's last data.
+    @Test func aChainThatRemovedItsOwnRowGoesOnToLiteralDestinations() async throws {
+        let session = FormSession(spec: Item.todos([Item.item("a", "A"), Item.item("b", "B")], rowChildren: ["button": button([
+            ["action": "removeState", "params": ["statePath": "/todos", "index": ["$index": true]]],
+            ["action": "save", "params": ["row": ["title": ["$item": "title"]]]],
+            ["action": "setState", "params": ["statePath": "/lastRemoved", "value": ["id": ["$item": "id"]]]],
+        ])]))
+        var saved: [JSONValue] = []
+        session.actions.register("save") { params, _ in saved.append(.object(params)) }
+        try context(session, "b", "button").emit("press")
+        #expect(await eventually { session.store.peek(at: "/lastRemoved") != nil })
+        #expect(saved == [["row": ["title": "B"]]])
+        #expect(session.store.peek(at: "/lastRemoved") == ["id": "b"])
+    }
+}

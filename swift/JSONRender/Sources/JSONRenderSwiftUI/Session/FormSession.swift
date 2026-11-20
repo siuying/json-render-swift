@@ -401,8 +401,9 @@ public final class FormSession {
     /// late callback) dispatches nothing, inside a repeat or not. Outside a repeat the bindings run
     /// as a plain chain (params resolve before the confirmation, as in core). Inside one, `$item`
     /// and `$index` params resolve at each binding, after its confirmation, against where the
-    /// instance's item is then; once the lifetime ended, against the item's last value and index,
-    /// and state built-ins whose destination depends on the item stop the chain (``ActionOrigin``).
+    /// instance's item is then. Once the lifetime ended the chain stops, unless its own state
+    /// built-in ended it: then params resolve against the item's last value and index, and state
+    /// built-ins whose destination depends on the item stop the chain (``ActionOrigin``).
     func emit(_ event: String, from elementKey: String, origin lifetime: InstanceLifetime, datum: JSONValue? = nil) async {
         guard let bindings = spec?.elements[elementKey]?.on[event] else { return }
         guard lifetime.isLive else {

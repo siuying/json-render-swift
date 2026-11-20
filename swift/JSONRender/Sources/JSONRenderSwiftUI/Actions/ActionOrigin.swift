@@ -5,6 +5,8 @@ struct ActionTarget {
     /// path, so item pointers resolve to absent, and state built-ins whose destination depends on
     /// the item are refused.
     var isDetached = false
+    /// The lifetime ended by anything but one of the chain's own state built-ins: nothing more runs.
+    var halts = false
 }
 
 /// The repeat item an action chain acts for: the item of the instance whose lifetime
@@ -16,10 +18,14 @@ struct ActionTarget {
 /// The chain resolves its item at each binding, after the binding's confirmation and after the
 /// previous binding's handler returned, so it acts on the item where it is then, never where it
 /// was when the chain started. Whether it is still the same item is the lifetimes' call: once all
-/// of them ended (the item removed, re-pointed, or moved while its identity was ambiguous, even by
-/// the chain's own `removeState`), the origin is detached for good. Later bindings then see the
-/// item's last value and index from just before the change (so `[removeState, save]` saves the
-/// removed item's data), and state built-ins whose destination depends on the item halt the chain.
+/// of them ended (the item removed, re-pointed, replaced, or moved while its identity was
+/// ambiguous), the origin is detached for good, and what happens next depends on who ended them:
+/// - anything but the chain itself (another chain, the user, the host, the stream): the chain
+///   halts; nothing more of it runs, whatever its destination;
+/// - one of the chain's own state built-ins (its `removeState` removed its own row): later bindings
+///   see the item's last value and index from just before the change (so `[removeState, save]`
+///   saves the removed item's data) and may run host actions and writes to literal paths, but a
+///   state built-in whose destination depends on the item halts the chain.
 @MainActor
 final class ActionOrigin {
     /// The placements' lifetimes, in render order.
@@ -31,6 +37,8 @@ final class ActionOrigin {
     /// The lifetime the chain last acted through.
     private var current: InstanceLifetime?
     private var detached = false
+    /// Every lifetime ended during one of the chain's own state built-ins (``runOwnStep(_:)``).
+    private var retiredItself = false
 
     init(lifetimes: [InstanceLifetime], store: StateStore, locate: @escaping (InstanceLifetime) -> RenderPlan.ItemScope?) {
         self.lifetimes = lifetimes
@@ -50,6 +58,14 @@ final class ActionOrigin {
         detached ? nil : lifetimes.first(where: \.isLive)
     }
 
+    /// Runs one of the chain's own state writes (synchronously: nothing else runs meanwhile), noting
+    /// whether it ended the last live lifetime.
+    func runOwnStep(_ body: () -> Void) {
+        let wasLive = isLive
+        body()
+        if wasLive, !lifetimes.contains(where: \.isLive) { retiredItself = true }
+    }
+
     /// The item now, or its last snapshot once every lifetime ended.
     func target() -> ActionTarget {
         if !detached {
@@ -62,7 +78,9 @@ final class ActionOrigin {
             detached = true
             if let last = current?.lastScope { snapshot = last }
         }
-        return ActionTarget(scope: snapshot.map { RepeatScope(item: $0.item, index: $0.index, basePath: nil) }, isDetached: true)
+        return ActionTarget(
+            scope: snapshot.map { RepeatScope(item: $0.item, index: $0.index, basePath: nil) }, isDetached: true, halts: !retiredItself
+        )
     }
 }
 

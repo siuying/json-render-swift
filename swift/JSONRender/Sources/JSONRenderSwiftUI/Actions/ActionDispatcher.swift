@@ -56,9 +56,11 @@ public final class ActionDispatcher {
     /// suspension). Returns `false` when the chain halted or became stale.
     /// - Parameter origin: the repeat item the chain acts for. Its `$item`, `$index` and item
     ///   pointers resolve at each binding after the binding's confirmation (and each follow-up
-    ///   after the handler before it returned), against where the item is then; once its lifetime
-    ///   ended, against its last value, and state built-ins whose destination depends on the item
-    ///   halt the chain instead of acting on whatever item took its place.
+    ///   after the handler before it returned), against where the item is then. Once its lifetime
+    ///   ended the chain halts, unless one of its own state built-ins ended it: then later bindings
+    ///   resolve against the item's last value, and state built-ins whose destination depends on
+    ///   the item halt the chain instead of acting on whatever item took its place
+    ///   (``ActionOrigin``).
     @discardableResult
     func run(
         _ bindings: [ActionBinding], datum: JSONValue? = nil, origin: ActionOrigin? = nil,
@@ -92,6 +94,10 @@ public final class ActionDispatcher {
         }
         if let origin {
             let target = origin.target()
+            if target.halts {
+                Logger.jsonRender.info("\(binding.action, privacy: .public) of a repeat item that was retired meanwhile; the chain stops")
+                return false
+            }
             if target.isDetached, binding.destinationDependsOnItem {
                 Logger.jsonRender.warning(
                     "\(binding.action, privacy: .public) writes where a repeat item that is gone was; the chain stops"
@@ -102,7 +108,7 @@ public final class ActionDispatcher {
         }
 
         do {
-            let outcome = try await execute(binding.action, params: params, writer: origin?.writer)
+            let outcome = try await execute(binding.action, params: params, origin: origin)
             guard outcome == .completed, isCurrent() else { return false }
             if let onSuccess = binding.onSuccess {
                 return await runFollowUp(onSuccess, error: nil, origin: origin, while: isCurrent)
@@ -133,14 +139,22 @@ public final class ActionDispatcher {
 
     // MARK: Execution
 
-    /// Runs `action`; state built-ins write as `writer` (the chain's item, while attached).
-    private func execute(_ action: String, params: [String: JSONValue], writer: InstanceLifetime?) async throws -> Outcome {
+    /// Runs `body` (one of the chain's own state writes) as the chain's item while it is attached
+    /// (``FormSession/write(as:_:)``), noting whether it retired the item (``ActionOrigin``).
+    private func write(as origin: ActionOrigin?, _ body: () -> Void) {
+        guard let origin else { return body() }
+        let writer = origin.writer
+        origin.runOwnStep { session.write(as: writer, body) }
+    }
+
+    /// Runs `action` for `origin`.
+    private func execute(_ action: String, params: [String: JSONValue], origin: ActionOrigin?) async throws -> Outcome {
         let store = session.store
         let session = session
         switch action {
         case "setState":
             guard let path = params["statePath"]?.stringValue, !path.isEmpty else { return .completed }
-            session.write(as: writer) { store.set(params["value"], at: path) }
+            write(as: origin) { store.set(params["value"], at: path) }
             return .completed
 
         case "pushState":
@@ -151,7 +165,7 @@ public final class ActionDispatcher {
             if let clear = params["clearStatePath"]?.stringValue, !clear.isEmpty {
                 writes.append((clear, .string("")))
             }
-            session.write(as: writer) { store.update(writes) }
+            write(as: origin) { store.update(writes) }
             return .completed
 
         case "removeState":
@@ -160,11 +174,11 @@ public final class ActionDispatcher {
             }
             let items = store.peek(at: path)?.arrayValue ?? []
             let kept = items.enumerated().filter { Double($0.offset) != index }.map(\.element)
-            session.write(as: writer) { store.set(.array(kept), at: path) }
+            write(as: origin) { store.set(.array(kept), at: path) }
             return .completed
 
         case "resetForm":
-            session.write(as: writer) { session.resetForm(statePath: params["statePath"]?.stringValue, value: params["value"]) }
+            write(as: origin) { session.resetForm(statePath: params["statePath"]?.stringValue, value: params["value"]) }
             return .completed
 
         case "submit":
@@ -208,13 +222,15 @@ public final class ActionDispatcher {
         _ followUp: JSONValue, error: Error?, origin: ActionOrigin?, while isCurrent: () -> Bool
     ) async -> Bool {
         if let assignments = followUp["set"]?.objectValue {
+            // Literal pointers: they run unless the chain's item was retired by something else.
+            if origin?.target().halts == true { return false }
             let writes = assignments.map { pointer, value -> (pointer: String, value: JSONValue?) in
                 if let error, value == .string("$error.message") {
                     return (pointer, .string(error.localizedDescription))
                 }
                 return (pointer, value)
             }
-            session.write(as: origin?.writer) { session.store.update(writes) }
+            write(as: origin) { session.store.update(writes) }
         } else if let binding = ActionBinding(json: followUp) {
             return await run(binding, origin: origin, while: isCurrent)
         } else if followUp["navigate"] != nil {
