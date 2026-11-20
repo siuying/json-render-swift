@@ -2,6 +2,7 @@ import { defineCatalog } from "@json-render/core";
 import { schema } from "./schema";
 import { screenSchema } from "./screen-schema";
 import { screenComponentDefinitions } from "./screen-catalog";
+import { screenActionDefinitions } from "./screen-navigation";
 import {
   actionDefinitions,
   checkTypeDescriptions,
@@ -42,6 +43,12 @@ export {
   screenBindableProps,
   type ScreenComponentName,
 } from "./screen-catalog";
+export {
+  navigationComponentDefinitions,
+  navigationBindableProps,
+  navigationPathEntry,
+  screenActionDefinitions,
+} from "./screen-navigation";
 export {
   spacingTokens,
   cornerRadiusTokens,
@@ -106,7 +113,7 @@ export type SwiftUICatalog = typeof catalog;
 export const screenCatalog = withRepeatJsonSchema(
   defineCatalog(screenSchema, {
     components: screenComponentDefinitions,
-    actions: actionDefinitions,
+    actions: screenActionDefinitions,
     checkTypes: checkTypeDescriptions,
   }),
 );

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { bindableProps, componentDefinitions as formComponents } from "./catalog";
 import { chartComponentDefinitions } from "./charts";
+import { navigationBindableProps, navigationComponentDefinitions } from "./screen-navigation";
 import {
   alignmentToken,
   colorToken,
@@ -302,10 +303,12 @@ const formsComponents = {
 };
 
 /**
- * Component definitions of the `swiftui-screen` catalog: layout, collection, display,
- * action, forms and chart components, each with the style modifier props.
+ * Component definitions of the `swiftui-screen` catalog: app structure (navigation, tabs, sidebar,
+ * sheets, toolbars), layout, collection, display, action, forms and chart components, each with
+ * the style modifier props.
  */
 export const screenComponentDefinitions = withStyleModifiers({
+  ...navigationComponentDefinitions,
   ...layoutComponents,
   ...collectionComponents,
   ...displayComponents,
@@ -321,6 +324,7 @@ export type ScreenComponentName = keyof typeof screenComponentDefinitions;
  * Shared by the prompt and the Swift contract.
  */
 export const screenBindableProps: Partial<Record<ScreenComponentName, string[]>> = {
+  ...navigationBindableProps,
   DisclosureGroup: ["isExpanded"],
   List: ["selection"],
   ...bindableProps,

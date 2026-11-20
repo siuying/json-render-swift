@@ -26,7 +26,11 @@ import { swiftUISchemaDefinition } from "./schema";
  * prompt template before any `customRules`.
  */
 export const swiftUIScreenRules = [
-  'Pick the root by purpose. Most screens (dashboards, details, summaries, settings, onboarding, empty states): a ScrollView whose only child is a VStack with padding "lg" and spacing "lg". Screens that are mainly data entry: a Form with Sections as the root. A Form scrolls by itself, so never put one inside a ScrollView or stack.',
+  'Pick the app structure first. One screen needs no navigation. An app with 2-5 top-level sections: a TabView root with one Tab per section, each holding a NavigationStack with its own path. Browsing a collection on iPad or Mac: a NavigationSplitView (a sidebar List with selection, then the detail). Drilling down (list, then detail, then more): a NavigationStack. Never nest a NavigationStack inside another stack, a List or a pushed screen.',
+  'Navigation is state: seed every stack path with [] under /nav ("path": { "$bindState": "/nav/ordersPath" }), the TabView selection with its first tab\'s value, and every Sheet\'s isPresented with false. Declare one NavigationDestination child of the stack per route, and push routes with NavigationLink (List rows) or the push action, passing what the pushed screen shows as params; it reads them with { "$item": "params/name" } or ${params/name}. Go back with pop or dismiss.',
+  'Use a Sheet for a self-contained task (add or edit an item, filters, compose): a child of the screen that presents it, opened with { "action": "present", "params": { "sheet": "<key>" } }, holding a Form, with a ToolbarItem "cancellation" (Cancel: dismiss) and a ToolbarItem "confirmation" (Save: submit, then { "action": "dismiss" } in onSuccess). submit validates only the fields of the screen or sheet it is on.',
+  'Give every screen a title (NavigationStack title for its root screen, NavigationDestination title, Sheet title) and put its actions in ToolbarItems: "trailing" for Add or Edit, a Menu for several.',
+  'Pick each screen\'s root by purpose. Most screens (dashboards, details, summaries, settings, onboarding, empty states): a ScrollView whose only child is a VStack with padding "lg" and spacing "lg". Screens that are mainly data entry: a Form with Sections as the root. A Form scrolls by itself, so never put one inside a ScrollView or stack.',
   "Compose layouts from VStack (vertical), HStack (horizontal), ZStack (layers), Grid with GridRows (aligned columns, e.g. a 2x2 of stat Cards) and Spacer (pushes siblings apart). Keep nesting shallow: very deep or very large specs are cut off when rendered.",
   'Show data that comes as a list from state with "repeat" (see REPEAT), never one hand-written element per item: a List as the root for rows (inbox, contacts, search results, settings-like rows, master lists with selection), a ScrollView with a LazyVStack for feeds of Cards, a ScrollView with a LazyVGrid for galleries and tiles, a horizontal ScrollView with a LazyHStack for carousels. A short fixed list inside a screen can repeat a VStack. Never put a List inside a ScrollView or stack.',
   'Group related content in Cards. Give the screen one clear title (Text style "largeTitle" or "title" with weight "bold"); secondary text uses style "subheadline" or "footnote" with foreground "secondary".',
@@ -42,10 +46,12 @@ export const swiftUIScreenRules = [
 ];
 
 // =============================================================================
-// Prompt example (a small order-status screen with a repeated item list, emitted as JSONL)
+// Prompt example: a small app with two tabs. The Orders tab is a NavigationStack whose root is
+// an order-status screen with a repeated item list; each item pushes a detail screen, and a
+// toolbar button presents a sheet with a form. Emitted as JSONL.
 // =============================================================================
 
-const exampleSpec = {
+const orderScreen = {
   root: "screen",
   state: {
     order: {
@@ -160,6 +166,14 @@ const exampleSpec = {
       children: ["line"],
     },
     line: {
+      type: "NavigationLink",
+      props: {
+        route: "line",
+        params: { name: { $item: "name" }, quantity: { $item: "quantity" }, price: { $item: "price" } },
+      },
+      children: ["line-summary"],
+    },
+    "line-summary": {
       type: "LabeledContent",
       props: {
         label: { $item: "name" },
@@ -198,6 +212,106 @@ const exampleSpec = {
           params: { url: { $state: "/order/trackingURL" } },
         },
       },
+      children: [],
+    },
+  },
+};
+
+const exampleSpec = {
+  root: "app",
+  state: {
+    nav: { tab: "orders", ordersPath: [] },
+    ...orderScreen.state,
+    ui: { ...orderScreen.state.ui, showNote: false },
+    form: { note: "" },
+    settings: { notifications: true },
+  },
+  elements: {
+    app: {
+      type: "TabView",
+      props: { selection: { $bindState: "/nav/tab" } },
+      children: ["orders-tab", "account-tab"],
+    },
+    "orders-tab": {
+      type: "Tab",
+      props: { title: "Orders", systemImage: "shippingbox", value: "orders" },
+      children: ["orders"],
+    },
+    orders: {
+      type: "NavigationStack",
+      props: { path: { $bindState: "/nav/ordersPath" }, title: "Order" },
+      children: ["screen", "edit-button", "note-sheet", "line-screen"],
+    },
+    ...orderScreen.elements,
+    "edit-button": {
+      type: "ToolbarItem",
+      props: { placement: "trailing" },
+      children: ["edit"],
+    },
+    edit: {
+      type: "Button",
+      props: { label: "Note", systemImage: "square.and.pencil" },
+      on: { press: { action: "present", params: { sheet: "note-sheet" } } },
+      children: [],
+    },
+    "note-sheet": {
+      type: "Sheet",
+      props: { isPresented: { $bindState: "/ui/showNote" }, title: "Delivery note", detents: ["medium", "large"] },
+      children: ["note-form", "cancel-item", "save-item"],
+    },
+    "note-form": { type: "Form", props: {}, children: ["note-section"] },
+    "note-section": { type: "Section", props: { footer: "Shown to the courier." }, children: ["note"] },
+    note: {
+      type: "TextField",
+      props: {
+        label: "Note",
+        value: { $bindState: "/form/note" },
+        multiline: true,
+        checks: [{ type: "required", message: "Write a note" }],
+        validateOn: "blur",
+      },
+      children: [],
+    },
+    "cancel-item": { type: "ToolbarItem", props: { placement: "cancellation" }, children: ["cancel"] },
+    cancel: {
+      type: "Button",
+      props: { label: "Cancel" },
+      on: { press: { action: "dismiss" } },
+      children: [],
+    },
+    "save-item": { type: "ToolbarItem", props: { placement: "confirmation" }, children: ["save"] },
+    save: {
+      type: "Button",
+      props: { label: "Save" },
+      on: {
+        press: {
+          action: "submit",
+          params: { data: { $state: "/form" } },
+          onSuccess: { action: "dismiss" },
+        },
+      },
+      children: [],
+    },
+    "line-screen": {
+      type: "NavigationDestination",
+      props: { route: "line", title: { $item: "params/name" } },
+      children: ["line-info"],
+    },
+    "line-info": {
+      type: "Text",
+      props: { content: { $template: "${params/quantity} × ${params/price}" }, padding: "lg" },
+      children: [],
+    },
+    "account-tab": {
+      type: "Tab",
+      props: { title: "Account", systemImage: "person.crop.circle", value: "account" },
+      children: ["account"],
+    },
+    account: { type: "Form", props: { title: "Account" }, children: ["prefs"] },
+    prefs: { type: "Section", props: { header: "Notifications" }, children: ["notify"] },
+    notify: {
+      type: "Toggle",
+      props: { label: "Delivery updates", isOn: { $bindState: "/settings/notifications" } },
       children: [],
     },
   },
@@ -251,7 +365,7 @@ function repeatLines(): string[] {
 function swiftUIScreenPrompt(context: PromptContext): string {
   return [
     context.options.system ??
-      "You are a screen generator for a native iOS app. You design SwiftUI screens (dashboards, details, summaries, settings, onboarding, empty states and forms) and describe them as a json-render spec.",
+      "You are a screen generator for a native iOS app. You design SwiftUI screens (dashboards, details, summaries, settings, onboarding, empty states and forms) and whole apps of them (tabs, stack navigation, a sidebar, sheets), and describe them as a json-render spec.",
     "",
     ...outputFormatLines(
       context,

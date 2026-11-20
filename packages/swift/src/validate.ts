@@ -5,6 +5,7 @@ import {
 } from "@json-render/core";
 import type { Catalog, Spec, UIElement } from "@json-render/core";
 import type { z } from "zod";
+import { hasNavigation, navigationIssues } from "./navigation-validate";
 import { hasPdfFormFields } from "./pdf-forms";
 import { pdfFormFieldIssues } from "./pdf-forms-validate";
 
@@ -16,7 +17,7 @@ export interface SwiftUISpecIssue {
   /**
    * core SpecIssue code, or "schema" | "props" | "expression" | "unsupported_expression" |
    * "unknown_prop" | "unknown_event" | "unknown_action" | "unknown_check" | "action_params" |
-   * "invalid_repeat" | form fields: "duplicate_field_name" | "invalid_field_name" |
+   * "invalid_repeat" | "navigation" | form fields: "duplicate_field_name" | "invalid_field_name" |
    * "repeated_field_name" | "duplicate_option" | "invalid_option_value"
    */
   code?: string;
@@ -447,6 +448,9 @@ function structuralView(spec: Record<string, unknown>, profile: Profile): Spec {
  * 3. per-component props and per-binding (`on` and `watch`, each when declared) action params
  *    against the catalog's Zod schemas, accepting well-formed dynamic expressions in member values
  * 4. for `pdfCatalog` only (`hasPdfFormFields`), the PDF form-field name and option checks
+ * 5. for catalogs with `NavigationStack` (`swiftui-screen`), navigation warnings (code
+ *    `navigation`): destinations and tabs outside their containers, unbound stack paths and
+ *    sheets, and routes, tabs and sheets that actions name but the spec doesn't declare
  */
 export function validateSpecForCatalog(
   catalog: Catalog,
@@ -682,6 +686,10 @@ export function validateSpecForCatalog(
 
   if (hasPdfFormFields(catalog)) {
     issues.push(...pdfFormFieldIssues(spec));
+  }
+
+  if (hasNavigation(catalog.componentNames)) {
+    issues.push(...navigationIssues({ elements: spec.elements }));
   }
 
   return {

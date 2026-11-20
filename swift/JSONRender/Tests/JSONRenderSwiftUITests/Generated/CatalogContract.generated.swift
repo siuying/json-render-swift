@@ -288,6 +288,95 @@ enum GeneratedContract {
 
     /// The `swiftui-screen` catalog, without the style modifiers every component also accepts.
     static let screen: [String: ComponentContract] = [
+        "NavigationStack": ComponentContract(
+            props: [
+                "path": [],
+                "title": [],
+                "titleDisplayMode": ["automatic", "inline", "large"],
+            ],
+            events: [],
+            acceptsChildren: true,
+            bindable: ["path"]
+        ),
+        "NavigationDestination": ComponentContract(
+            props: [
+                "route": [],
+                "title": [],
+                "titleDisplayMode": ["automatic", "inline", "large"],
+            ],
+            events: [],
+            acceptsChildren: true,
+            bindable: []
+        ),
+        "NavigationLink": ComponentContract(
+            props: [
+                "route": [],
+                "params": [],
+                "stack": [],
+                "label": [],
+                "systemImage": [],
+            ],
+            events: ["press"],
+            acceptsChildren: true,
+            bindable: []
+        ),
+        "NavigationSplitView": ComponentContract(
+            props: [
+                "style": ["automatic", "balanced", "prominentDetail"],
+            ],
+            events: [],
+            acceptsChildren: true,
+            bindable: []
+        ),
+        "TabView": ComponentContract(
+            props: [
+                "selection": [],
+            ],
+            events: [],
+            acceptsChildren: true,
+            bindable: ["selection"]
+        ),
+        "Tab": ComponentContract(
+            props: [
+                "title": [],
+                "systemImage": [],
+                "badge": [],
+                "value": [],
+            ],
+            events: [],
+            acceptsChildren: true,
+            bindable: []
+        ),
+        "Sheet": ComponentContract(
+            props: [
+                "isPresented": [],
+                "item": [],
+                "title": [],
+                "titleDisplayMode": ["automatic", "inline", "large"],
+                "detents": [],
+                "style": ["sheet", "fullScreenCover", "popover"],
+            ],
+            events: [],
+            acceptsChildren: true,
+            bindable: ["isPresented", "item"]
+        ),
+        "ToolbarItem": ComponentContract(
+            props: [
+                "placement": ["automatic", "leading", "trailing", "principal", "bottom", "cancellation", "confirmation"],
+            ],
+            events: [],
+            acceptsChildren: true,
+            bindable: []
+        ),
+        "Menu": ComponentContract(
+            props: [
+                "label": [],
+                "systemImage": [],
+            ],
+            events: [],
+            acceptsChildren: true,
+            bindable: []
+        ),
         "ScrollView": ComponentContract(
             props: [
                 "axis": ["vertical", "horizontal"],
@@ -791,6 +880,15 @@ enum GeneratedContract {
 
     /// Per screen component, its catalog example over a sample value for every prop, as JSON.
     static let screenSampleProps: [String: String] = [
+        "NavigationStack": "{\"path\":{\"$bindState\":\"/nav/homePath\"},\"title\":\"Inbox\",\"titleDisplayMode\":\"automatic\"}",
+        "NavigationDestination": "{\"route\":\"message\",\"title\":{\"$item\":\"params/subject\"},\"titleDisplayMode\":\"automatic\"}",
+        "NavigationLink": "{\"route\":\"message\",\"params\":{\"id\":{\"$item\":\"id\"}},\"stack\":\"Sample\",\"label\":\"Open\",\"systemImage\":\"Sample\"}",
+        "NavigationSplitView": "{\"style\":\"balanced\"}",
+        "TabView": "{\"selection\":{\"$bindState\":\"/nav/tab\"}}",
+        "Tab": "{\"title\":\"Inbox\",\"systemImage\":\"tray\",\"badge\":3,\"value\":\"inbox\"}",
+        "Sheet": "{\"isPresented\":{\"$bindState\":\"/ui/showEdit\"},\"item\":{},\"title\":\"Edit\",\"titleDisplayMode\":\"automatic\",\"detents\":[\"medium\",\"large\"],\"style\":\"sheet\"}",
+        "ToolbarItem": "{\"placement\":\"trailing\"}",
+        "Menu": "{\"label\":\"More\",\"systemImage\":\"ellipsis.circle\"}",
         "ScrollView": "{\"axis\":\"vertical\",\"spacing\":\"none\",\"showsIndicators\":true}",
         "VStack": "{\"spacing\":\"md\",\"alignment\":\"leading\",\"padding\":\"lg\"}",
         "HStack": "{\"spacing\":\"sm\",\"alignment\":\"top\"}",

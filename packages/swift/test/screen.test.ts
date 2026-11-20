@@ -31,6 +31,15 @@ const screenFixtures = readdirSync(screensDir)
 const hostActions = ["signOut", "loadMore", "refreshInbox", "openAlbum"];
 
 const NEW_COMPONENTS = [
+  "NavigationStack",
+  "NavigationDestination",
+  "NavigationLink",
+  "NavigationSplitView",
+  "TabView",
+  "Tab",
+  "Sheet",
+  "ToolbarItem",
+  "Menu",
   "ScrollView",
   "ZStack",
   "Grid",
@@ -63,7 +72,9 @@ describe("screen catalog", () => {
     expect([...screenCatalog.componentNames].sort()).toEqual(
       [...catalog.componentNames, ...NEW_COMPONENTS].sort(),
     );
-    expect(screenCatalog.actionNames).toEqual(catalog.actionNames);
+    expect([...screenCatalog.actionNames].sort()).toEqual(
+      [...catalog.actionNames, "push", "pop", "popToRoot", "selectTab", "present", "dismiss"].sort(),
+    );
   });
 
   it("composes the forms definitions: same props apart from the documented screen additions", () => {
@@ -126,7 +137,9 @@ describe("screen catalog", () => {
       const result = validate(
         screen({ root: { type: name, props: def.example, children: [] } }, state),
       );
-      expect(result.issues, name).toEqual([]);
+      // Placement warnings (a lone NavigationDestination, Tab or NavigationLink) are not about
+      // the example's props.
+      expect(result.issues.filter((issue) => issue.code !== "navigation"), name).toEqual([]);
     }
   });
 
