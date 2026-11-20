@@ -1,0 +1,145 @@
+---
+title: Navigation API
+description: The Swift side of navigation in swiftui-screen specs - FormSession.navigate(_:params:), intercepting navigation actions with $target, the path entry shape, NavigationError and every condition that throws it.
+---
+
+import { Aside } from "@astrojs/starlight/components";
+
+Navigation in a `swiftui-screen` spec is state: a `NavigationStack`'s `path`, a `TabView`'s `selection` and a `Sheet`'s `isPresented` or `item` live at the pointers the spec binds. The navigation actions `push`, `pop`, `popToRoot`, `selectTab`, `present` and `dismiss` are validated writes to that state. This page covers the Swift API around them. [Navigation and Presentation](/json-render-swift/screens/navigation/) describes the behaviour from the spec author's side.
+
+## Navigation state
+
+| Element | Bound prop | Value | Written by |
+|---|---|---|---|
+| `NavigationStack` | `path` | An array of path entries (see below), `[]` at the root screen. | `push`, `pop`, `popToRoot`, `dismiss` on a pushed screen, the system back button and swipe. |
+| `TabView` | `selection` | The selected `Tab`'s `value` (a string or number), or its element key when it has no `value`. | `selectTab`, tapping a tab. |
+| `Sheet` | `isPresented` | `true` while presented. | `present`, `dismiss`, swiping the sheet down or pressing Escape. |
+| `Sheet` | `item` | Any value except `null` and `false` while presented; `null` when dismissed. | `present` (with its `item` param), `dismiss`, the system. |
+
+Your app reads and writes these pointers through [`session.store`](/json-render-swift/api/swift/state-store/) like any other state. Writing a path deep-links; observing it tells you which screen is shown:
+
+```swift
+session.store.set([["id": "t1", "route": "task", "params": ["title": "Book flights"]]], at: "/nav/path")
+let tab = session.store.value(at: "/nav/tab")?.stringValue
+```
+
+A `TabView` whose `selection` binds no state keeps the selection for its own instance, and `selectTab` writes it there.
+
+### Path entries
+
+```json
+{ "id": "t1", "route": "task", "params": { "title": "Book flights" } }
+```
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `string` | Identifies the entry, and with it the screen and everything the screen holds (typed text, errors, running actions). A string, number or boolean `id` is used; an entry without one is identified by its position. `push` writes a new UUID string unless its `id` param names one. |
+| `route` | `string` | Which `NavigationDestination` child of the stack the entry shows: the first one whose `route` prop equals it. An entry whose route no destination declares shows an empty screen. Changing an entry's `route` (same `id`) replaces its screen. |
+| `params` | object, optional | What the pushed screen reads with `{ "$item": "params/<name>" }` and `${params/<name>}`. `push` copies its `params` param here, and leaves the field out when that param is absent or `null`. |
+
+Inside a pushed screen, `$item` is the whole entry, so `{ "$item": "id" }` and `{ "$item": "route" }` work too. The stack's root screen is every child of the stack that isn't a `NavigationDestination`. A stack whose `path` binds no state, or binds a pointer with a non-canonical index token such as `/nav/01`, shows only its root screen. The TypeScript package exports the entry schema as [`navigationPathEntry`](/json-render-swift/api/typescript/swift/#navigation-definitions).
+
+## navigate(_:params:)
+
+```swift
+extension FormSession {
+    public func navigate(_ action: String, params: [String: JSONValue]) throws
+}
+```
+
+Performs a navigation action the way the built-in does, as one state write (dismissing a sheet that binds both `isPresented` and `item` clears both in one change). `params` are the action's params, already resolved: no expressions are evaluated. Throws [`NavigationError`](#navigationerror) when the action can't be performed, and then writes nothing.
+
+| Action | Params | Target | Write |
+|---|---|---|---|
+| `push` | `route`, `params`?, `id`?, `stack`? | The stack named by `stack`, else the stack nearest to the element that ran the action. | Appends `{ "id", "route", "params"? }` to the stack's path. |
+| `pop` | `count`?, `stack`? | As `push`. | Removes the last `count` entries (default 1; more than the path holds empties it). |
+| `popToRoot` | `stack`? | As `push`. | Writes `[]`. |
+| `selectTab` | `tab`, `tabView`? | The tab view named by `tabView`, else the nearest. | Writes the value of the `Tab` whose `value` (or key) equals `tab`, compared as strings. |
+| `present` | `sheet`, `item`? | The `Sheet` whose key is `sheet`. `sheet` is required: there is no nearest-sheet fallback. Of several instances of that element, the nearest. | A sheet that binds `item`: writes the `item` param there. Otherwise writes `true` to its bound `isPresented`. |
+| `dismiss` | `sheet`? | The `Sheet` named by `sheet`; else the sheet the element that ran the action is in; else the pushed screen it is on. | A sheet: writes `false` to a bound `isPresented` and `null` to a bound `item`. A pushed screen: removes its entry and every entry above it. |
+
+"Nearest" means the planned instance that shares the deepest ancestor with the element that ran the action. Called from your code without a `$target`, there is no element behind the action: a target that isn't named resolves to the first one in render order, and `dismiss` needs `sheet`. A named element must have the right type: `{ "stack": "settings" }` naming a `Tab` throws.
+
+### Intercepting navigation
+
+A host handler registered under a navigation action's name, with [`onJSONRenderAction(_:perform:)`](/json-render-swift/api/swift/json-render-view/#onjsonrenderaction) or [`session.actions.register(_:handler:)`](/json-render-swift/api/swift/action-dispatcher/), takes precedence over the built-in. It receives the resolved params plus the target the built-in resolved for the element that ran the action:
+
+| Param | Value |
+|---|---|
+| `$target` | An opaque string token for that exact stack, tab view, sheet or pushed screen instance. A `$target` written in the spec is removed before the handler sees the params. |
+| `stack`, `tabView` or `sheet` | The target's element key, filled in when the params don't already name it, so you can read which element is affected. Not added when the target is a pushed screen (`dismiss` outside a sheet). |
+
+Return without calling anything to veto the navigation. To let it happen, pass the params on unchanged:
+
+```swift
+JSONRenderView(session: session)
+    .onJSONRenderAction("push") { params, session in
+        guard params["route"]?.stringValue != "admin" || user.isAdmin else { return }
+        try session.navigate("push", params: params)
+    }
+    .onJSONRenderAction("dismiss") { params, session in
+        guard await confirmDiscard() else { return }
+        try session.navigate("dismiss", params: params)
+    }
+```
+
+With `$target`, `navigate` acts on exactly that instance, even after the handler awaited and even when one element renders several instances (two stacks built from one element in two tabs). Once that instance is gone (its screen popped, its sheet dismissed, its element removed) it throws `<action>: its target is gone` instead of acting on another one. Without `$target`, the target is resolved from the params alone, as for a call from your code.
+
+The handler runs like any host handler: its name is in [`session.runningActions`](/json-render-swift/api/swift/form-session/#properties) while it runs, and an error it throws runs the binding's `onError` or stops the chain. The navigation built-ins themselves don't appear in `runningActions`.
+
+<Aside type="caution">
+Don't build new params for `navigate` from scratch inside an interceptor unless you mean to: without `$target`, a `push` without `stack` goes to the first stack in render order, not the one the user tapped in.
+</Aside>
+
+## NavigationError
+
+```swift
+public struct NavigationError: Error, LocalizedError, Hashable, Sendable {
+    public var message: String
+    public init(_ message: String)
+    public var errorDescription: String? { get }   // message
+}
+```
+
+Why a navigation action did nothing. The built-in actions throw it, so a binding's `onError` runs (with `$error.message` set to `message`), or the chain stops and the message is logged. [`navigate(_:params:)`](#navigate_params) throws it to your code. There are no cases to switch over; `message` names the action and the reason:
+
+| Message | When |
+|---|---|
+| `<action>: no spec` | The session has no spec. |
+| `<action>: not a navigation action` | `action` isn't one of the six navigation actions (only from `navigate`). |
+| `<action>: its target is gone` | The `$target` token names an instance that no longer exists, or isn't a stack, tab view, sheet or pushed screen the action can act on. |
+| `<action>: the screen that started it is gone` | The element whose event, watcher or lifecycle ran the action is no longer rendered and the params don't name a target. A built-in only: a later step of a chain never acts on a screen it can't place. |
+| `<action>: no NavigationStack`, followed by the key when `stack` names one | `push`, `pop` or `popToRoot` with no stack rendered, or with `stack` naming an element that isn't a rendered `NavigationStack`. |
+| `<action>: the stack's path binds no state array` | The target stack's `path` isn't bound with `$bindState` (or `$bindItem`). |
+| `push: no route` | `route` is missing or empty. |
+| `push: unknown route "<route>"` | No `NavigationDestination` child of the stack declares the route. |
+| `push: the path already has <n> entries` | The path has 64 or more entries. This stops a chain or watcher that pushes in a loop. |
+| `push: an entry with id "<id>" is already on the path` | The `id` param equals the `id` of an entry already on the path. |
+| `pop: count must be a number, not <json>` | `count` is present and not a number or `null`. |
+| `pop: count must be a whole number of at least 1, not <n>` | `count` is fractional, zero, negative, infinite or too large for an integer. |
+| `selectTab: no TabView`, followed by the key when `tabView` names one | No tab view is rendered, or `tabView` names an element that isn't a rendered `TabView`. |
+| `selectTab: no tab` | `tab` is missing or `null`. |
+| `selectTab: unknown tab <tab>` | No `Tab` child of the tab view has that value. |
+| `present: no Sheet`, followed by the key when `sheet` names one | `sheet` is missing, or names an element that isn't a rendered `Sheet` (a sheet's own element is rendered whether or not it is presented). |
+| `present: Sheet "<key>" binds item; pass the item to present` | The sheet binds `item` and the `item` param is missing or `null`. |
+| `Sheet "<key>": isPresented binds no state` | `present` on a sheet that binds neither `item` nor `isPresented`. |
+| `dismiss: no Sheet "<key>"` | `sheet` names an element that isn't a rendered `Sheet`. A named sheet is never replaced by another one. |
+| `dismiss: nothing to dismiss` | No `sheet` param, and the element that ran the action is in no sheet and on no pushed screen, or there is no such element (a call from your code). |
+| `dismiss: Sheet "<key>" is presented by <prop>, which binds no state` | The sheet is shown by a value nothing can write, such as a literal `"isPresented": true` or a `$state` read. |
+
+Some refusals don't throw, because nothing is wrong with the action itself: the system's back gesture writes nothing when the stack's path changed under it (the stack shows the session's path again), and a system dismissal of a sheet that can't be dismissed is logged.
+
+## Submitting from a screen
+
+The screen catalog's `submit` validates the fields of the screen the element that ran it is on: the nearest enclosing `Sheet`, pushed `NavigationDestination`, `Tab` or `NavigationSplitView` column, else the whole spec. Inside that scope it skips fields on a nested sheet or pushed screen and fields in a `Tab` that isn't shown. Its `scope` param names an element (a `Form` or `Section` included) whose fields to validate instead; a name that isn't rendered is logged and the default scope applies. `session.perform("submit", params:)` from your code has no element behind it: it validates the whole spec except fields in sheets, on pushed screens and in tabs that aren't shown. [`FormSession.validateAll()`](/json-render-swift/api/swift/form-session/#validateall) still validates every visible field. See [Submitting one screen](/json-render-swift/screens/navigation/#submitting-one-screen).
+
+## Running actions for a screen
+
+Chains act for the instance whose event ran them. A chain from a pushed screen or a sheet stops once something else pops or dismisses it; one that dismisses its own sheet goes on (`[dismiss, save]` saves). [`FormSession.emit(_:from:datum:)`](/json-render-swift/api/swift/form-session/#emit_fromdatum) runs an element's bindings as its first rendered instance, and dispatches nothing for an element in a `Sheet` or on a pushed screen that isn't rendered.
+
+## Next
+
+- [Navigation and Presentation](/json-render-swift/screens/navigation/): stacks, tabs, sheets and toolbars in specs.
+- [FormSession](/json-render-swift/api/swift/form-session/): the session that holds navigation state.
+- [ActionDispatcher](/json-render-swift/api/swift/action-dispatcher/): handler precedence and chains.
+- [Screen components](/json-render-swift/screens/components/#app-structure): the props of the navigation components.

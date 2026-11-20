@@ -1,9 +1,9 @@
 ---
 title: ActionDispatcher
-description: Register host action handlers and dispatch action bindings, with the built-in actions, precedence rules, confirmations and chain behaviour.
+description: Register host action handlers and dispatch action bindings, with the built-in state, navigation and platform actions, precedence rules, confirmations and chain behaviour.
 ---
 
-`ActionDispatcher` resolves and runs action bindings: the built-in state and platform actions, `submit`, and handlers your app registers. Every `FormSession` has one at `session.actions`. Spec authors write the bindings described in [Actions](/json-render-swift/actions/); this page covers the Swift side.
+`ActionDispatcher` resolves and runs action bindings: the built-in state, navigation and platform actions, `submit`, and handlers your app registers. Every `FormSession` has one at `session.actions`. Spec authors write the bindings described in [Actions](/json-render-swift/actions/); this page covers the Swift side.
 
 ## ActionHandler
 
@@ -23,7 +23,7 @@ A host action handler. `params` are fully resolved: no expressions remain, and p
 public final class ActionDispatcher {
     public func register(_ action: String, handler: @escaping ActionHandler)
     public func unregister(_ action: String)
-    public func dispatch(_ bindings: [ActionBinding]) async
+    public func dispatch(_ bindings: [ActionBinding], datum: JSONValue? = nil) async
     public func dispatch(_ binding: ActionBinding) async
 }
 ```
@@ -34,7 +34,7 @@ The dispatcher has no public initializer. Use `session.actions`.
 |---|---|---|
 | `register(_:handler:)` | `(String, @escaping ActionHandler)` | Registers the handler for an action name, replacing any existing one. |
 | `unregister(_:)` | `(String)` | Removes the registered handler. Handlers installed with `.onJSONRenderAction` are not affected. |
-| `dispatch(_:)` | `([ActionBinding]) async` | Runs bindings in order and returns when the chain finishes or stops. |
+| `dispatch(_:datum:)` | `([ActionBinding], JSONValue?) async` | Runs bindings in order and returns when the chain finishes or stops. `datum` is what `{ "$datum": "<pointer>" }` params read (`null` without it). |
 | `dispatch(_:)` | `(ActionBinding) async` | Runs one binding. |
 
 ```swift
@@ -56,9 +56,9 @@ await session.actions.dispatch(ActionBinding(
 For each binding, the action name is handled by the first match in this order:
 
 1. **State built-ins**: `setState`, `pushState`, `removeState`, `resetForm`. Host handlers with these names are never called.
-2. **`submit`**: runs `session.validateAll()`. If any visible field fails, the errors show and the chain stops. Otherwise the host `submit` handler runs. Without a handler, a warning is logged and the chain continues.
+2. **`submit`**: validates the visible fields of its scope: the screen the element that ran it is on (a `Sheet`, pushed screen, `Tab` or split-view column), or the element its `scope` param names, else the whole spec (see [Submitting from a screen](/json-render-swift/api/swift/navigation/#submitting-from-a-screen)). In a spec without navigation that is every visible field. If any fails, the errors show and the chain stops. Otherwise the host `submit` handler runs. Without a handler, a warning is logged and the chain continues.
 3. **Host handlers**: from `.onJSONRenderAction` first, then from `register(_:handler:)`.
-4. **Platform built-ins**: `showAlert` and `openURL`. A host handler with the same name replaces them.
+4. **Built-ins a host may replace**: `showAlert`, `openURL`, and the navigation actions `push`, `pop`, `popToRoot`, `selectTab`, `present` and `dismiss`. A host handler with the same name replaces them. A handler for a navigation action gets the params with the resolved target added (`$target`, and the target's key as `stack`, `tabView` or `sheet`), so it can veto the navigation or perform it with [`session.navigate(_:params:)`](/json-render-swift/api/swift/navigation/#intercepting-navigation).
 5. **Anything else**: logged as a warning (`os.Logger`, subsystem `JSONRenderSwiftUI`) and ignored. The chain continues.
 
 ## Built-in actions
@@ -69,17 +69,25 @@ For each binding, the action name is handled by the first match in this order:
 | `pushState` | `statePath`, `value`, `clearStatePath`? | Appends `value` (or `null`) to the array at `statePath`; a missing or non-array value starts a new array. `"$id"` strings and `{ "$id": true }` objects anywhere in `value` become unique ids (`"<milliseconds>-<counter>"`). When `clearStatePath` is set, writes `""` there in the same change. |
 | `removeState` | `statePath`, `index` | Removes the item at `index` from the array at `statePath`. Does nothing without both params. |
 | `resetForm` | `statePath`?, `value`? | Calls [`session.resetForm(statePath:value:)`](/json-render-swift/api/swift/form-session/#resetformstatepathvalue). |
-| `submit` | `data` | Validates every visible field, then calls the host `submit` handler with the resolved params. |
+| `submit` | `data`, `scope`? | Validates the visible fields of its scope (see [Precedence](#precedence)), then calls the host `submit` handler with the resolved params. `scope` is an element key, in the screen catalog. |
 | `showAlert` | `title`, `message`? | Sets `session.alert`, which `JSONRenderView` presents. |
-| `openURL` | `url` | Opens the URL with the SwiftUI `openURL` action of the `JSONRenderView` that renders the session. Logs a warning when `url` is not a valid URL or no view has rendered. |
+| `openURL` | `url` | Opens the URL with [`session.urlOpener`](/json-render-swift/api/swift/form-session/#properties) when set, else with the SwiftUI `openURL` action of the `JSONRenderView` that last rendered the session, else with `UIApplication.shared.open` (iOS) or `NSWorkspace.shared.open` (macOS). Logs a warning and does nothing when `url` is not a string that parses as a URL. |
+| `push` | `route`, `params`?, `id`?, `stack`? | Appends a path entry to a `NavigationStack`'s bound `path`. |
+| `pop` | `count`?, `stack`? | Removes the last `count` entries (default 1). |
+| `popToRoot` | `stack`? | Empties the stack's path. |
+| `selectTab` | `tab`, `tabView`? | Writes the selected tab's value to the `TabView`'s `selection`. |
+| `present` | `sheet`, `item`? | Presents the named `Sheet` through its bound `isPresented` or `item`. |
+| `dismiss` | `sheet`? | Dismisses the named sheet, the sheet the element is in, or the pushed screen it is on. |
 
-`clearStatePath` and the `$id` tokens follow the React Native renderer. The catalog doesn't describe them to the model.
+The navigation actions are writes to the navigation state the spec binds, and act on the stack, tab view or sheet nearest to the element that ran them unless a param names one. When one can't act it throws a [`NavigationError`](/json-render-swift/api/swift/navigation/#navigationerror): the binding's `onError` runs, or the chain stops. The [Navigation API](/json-render-swift/api/swift/navigation/) page has the full rules. The forms catalog has no navigation actions; the screen catalog has all six.
+
+The forms catalog describes `clearStatePath` and the `"$id"` token of `pushState` to the model; the `{ "$id": true }` form is accepted too.
 
 ## Dispatch and chains
 
-`dispatch(_:)` runs bindings one after another. For each binding:
+`dispatch(_:datum:)` runs bindings one after another. For each binding:
 
-1. Its `params` are resolved against the live state, so a binding sees the writes of the bindings before it.
+1. Its `params` are resolved against the live state, so a binding sees the writes of the bindings before it. (A chain run by an element inside a `repeat` item, a `Sheet` or a pushed screen resolves them after the confirmation instead, against where its item is then.)
 2. When it has `confirm`, the session publishes a [`ConfirmationRequest`](/json-render-swift/api/swift/json-render-view/#confirmationrequest) and waits. The title and message have `${/path}` placeholders replaced by state values. Params were already resolved in step 1, so they reflect the state from before the dialog.
 3. The action runs, following the precedence above.
 4. On success, `onSuccess` runs if present. When a host handler throws, `onError` runs if present.
@@ -89,9 +97,10 @@ The chain stops, and later bindings don't run, when:
 - `submit` fails validation,
 - the user cancels a confirmation,
 - a handler throws and the binding has no `onError` (the error is logged), or
-- an `onSuccess` or `onError` follow-up action stops for one of these reasons.
+- an `onSuccess` or `onError` follow-up action stops for one of these reasons, or
+- the chain was run by an element inside a `repeat` item, a `Sheet` or a pushed screen, and something other than the chain removed that item, dismissed the sheet or popped the screen.
 
-`dispatch(_:)` itself never throws.
+`dispatch(_:datum:)` itself never throws. Chains you start with `dispatch` or [`session.perform(_:params:)`](/json-render-swift/api/swift/form-session/#perform_params) have no element behind them: navigation actions resolve their target from the params alone, and `submit` validates the whole spec except fields in sheets, on pushed screens and in tabs that aren't shown.
 
 ### onSuccess and onError
 
@@ -115,7 +124,7 @@ Both take one of two shapes:
 
 ## Running actions
 
-While a host handler runs (including `submit`, and `showAlert` or `openURL` when a host handler replaces them), its name is in [`session.runningActions`](/json-render-swift/api/swift/form-session/#properties). The standard `Button` uses this to disable itself and show a spinner while one of its `press` actions runs. Built-in actions finish synchronously and never appear there.
+While a host handler runs (including `submit`, and a built-in such as `showAlert` or `push` when a host handler replaces it), its name is in [`session.runningActions`](/json-render-swift/api/swift/form-session/#properties). The standard `Button` uses this to disable itself and show a spinner while one of its `press` actions runs. Built-in actions finish synchronously and never appear there.
 
 ## ActionBinding and ActionConfirm
 
@@ -146,5 +155,6 @@ public struct ActionConfirm: Sendable, Hashable {
 
 - [Actions](/json-render-swift/actions/): writing bindings in a spec.
 - [Custom actions and validators](/json-render-swift/guides/custom-actions-and-validators/): registering host actions and adding them to the prompt.
-- [FormSession](/json-render-swift/api/swift/form-session/): `perform(_:params:)`, `emit(_:from:)` and `resolveConfirmation(_:)`.
+- [FormSession](/json-render-swift/api/swift/form-session/): `perform(_:params:)`, `emit(_:from:datum:)` and `resolveConfirmation(_:)`.
+- [Navigation API](/json-render-swift/api/swift/navigation/): the navigation actions, interception and `NavigationError`.
 - [Watchers](/json-render-swift/watchers/): bindings that run when state changes.

@@ -36,7 +36,11 @@ What it renders and presents:
 | `session.alert` is set | An alert with the request's title, optional message and an OK button. Dismissing it sets `session.alert` to `nil`. |
 | `session.confirmation` is set | An alert with the title, message, a confirm button (destructive role when `isDestructive`) and a cancel button. The buttons call `session.resolveConfirmation(_:)`; dismissing the alert resolves it as cancelled. |
 
-The view puts the session into the environment, so any descendant view can read it with `@Environment(FormSession.self)`. The `Form` component sets its `title` as the navigation title, so place the view inside a `NavigationStack`.
+Alerts and confirmations are presented from the topmost place showing the session: the view itself, or the content of a `Sheet` the spec presents over it, so a confirmation asked for by a button in a sheet appears over the sheet.
+
+The view puts the session into the environment, so any descendant view can read it with `@Environment(FormSession.self)`. The `Form` component sets its `title` as the navigation title, so place a forms spec inside a `NavigationStack`. A `swiftui-screen` spec whose root is a `NavigationStack`, `TabView` or `NavigationSplitView` brings its own navigation; don't wrap it in another stack.
+
+While it is shown, the view tells its session which component types its registry renders the children of, so the session validates and watches exactly what can render (see [Which children take part](/json-render-swift/api/swift/form-session/#which-children-take-part)).
 
 Each time its body is evaluated, the view hands two things from its environment to the session: the handlers installed with [`onJSONRenderAction(_:perform:)`](#onjsonrenderaction) and SwiftUI's `openURL` action, which the built-in `openURL` action uses.
 
@@ -81,12 +85,13 @@ JSONRenderView(session: session)
 extension View {
     public func jsonRenderComponent<Content: View>(
         _ type: String,
+        acceptsChildren: Bool = true,
         @ViewBuilder content: @escaping @MainActor @Sendable (ComponentContext) -> Content
     ) -> some View
 }
 ```
 
-Adds or replaces the renderer for one component type in the environment's registry. The closure receives a [`ComponentContext`](/json-render-swift/api/swift/component-registry/#componentcontext).
+Adds or replaces the renderer for one component type in the environment's registry, with [`register(_:acceptsChildren:content:)`](/json-render-swift/api/swift/component-registry/#acceptschildren). Pass `acceptsChildren: false` for a component that never renders its element's `children`. The closure receives a [`ComponentContext`](/json-render-swift/api/swift/component-registry/#componentcontext).
 
 ```swift
 JSONRenderView(session: session)
@@ -123,7 +128,7 @@ extension EnvironmentValues {
 }
 ```
 
-The registry `JSONRenderView` renders with. It defaults to [`ComponentRegistry.standard`](/json-render-swift/api/swift/component-registry/#componentregistry). Read it from your own views with `@Environment(\.jsonRenderRegistry)`, or set it with `.environment(\.jsonRenderRegistry, registry)`, which is what `jsonRenderRegistry(_:)` does.
+The registry `JSONRenderView` renders with. It defaults to [`ComponentRegistry.standard`](/json-render-swift/api/swift/component-registry/#componentregistry); use `.jsonRenderRegistry(.screen)` for `swiftui-screen` specs. Read it from your own views with `@Environment(\.jsonRenderRegistry)`, or set it with `.environment(\.jsonRenderRegistry, registry)`, which is what `jsonRenderRegistry(_:)` does.
 
 ## Screen environment values
 
@@ -143,15 +148,19 @@ extension View {
 
 | Value | Description |
 |---|---|
-| `jsonRenderTheme` | The values behind the screen style tokens: spacing, corner radii and colours. See [Styling screens](/json-render-swift/screens/styling/#themes). |
+| `jsonRenderTheme` | The values behind the screen style tokens: spacing, corner radii and colours. See [JSONRenderTheme](/json-render-swift/api/swift/theme/). |
 | `jsonRenderURLPolicy` | Which URLs from the spec are used, e.g. tapped `Markdown` links (`http`, `https` and `mailto` by default). See [JSONRenderURLPolicy](#jsonrenderurlpolicy). |
-| `jsonRenderImageBundle` | The bundle the screen `Image` component loads named images from. |
+| `jsonRenderImageBundle` | The bundle the screen `Image` component loads its `name` from (default `Bundle.main`), for assets in a framework or package. Names that look like paths or URLs are refused; remote images are not supported. |
 
 ## JSONRenderURLPolicy
 
 ```swift
 public struct JSONRenderURLPolicy: Sendable {
-    public struct Source: RawRepresentable, Hashable, Sendable, ExpressibleByStringLiteral {
+    public struct Source: RawRepresentable, Hashable, Sendable, ExpressibleByStringLiteral, CustomStringConvertible {
+        public let rawValue: String
+        public init(rawValue: String)
+        public init(stringLiteral value: String)
+        public var description: String { get }   // rawValue
         public static let markdownLink: Self
     }
     public enum Decision: Sendable, Hashable { case allow, reject, handled }
@@ -189,7 +198,7 @@ JSONRenderView(session: session)
     })
 ```
 
-`Source` tells the policy where the URL came from; `markdownLink` is a link tapped in `Markdown` content. More sources may be added, so `switch` over them with a `default`. The explicit `openURL` action is not filtered by the policy: a host `openURL` handler or [`FormSession.urlOpener`](/json-render-swift/api/swift/form-session/) decides what it opens.
+`allowedSchemes` holds the lowercased schemes of a scheme-based policy, and is empty for a policy made with a closure. `Source` tells the policy where the URL came from; `markdownLink` is a link tapped in `Markdown` content, which runs the spec's `openURL` action when allowed. More sources may be added, so `switch` over them with a `default`. The explicit `openURL` action is not filtered by the policy: a host `openURL` handler or [`FormSession.urlOpener`](/json-render-swift/api/swift/form-session/#properties) decides what it opens. [Hosting screens](/json-render-swift/screens/hosting/) puts the policy together with the other controls a host has over a generated spec.
 
 ## RenderLimits
 
@@ -203,11 +212,18 @@ public struct RenderLimits: Sendable, Hashable {
 }
 ```
 
-`maxDepth` and `maxElements` below 1 become 1, and `maxNestedFrames` below 0 becomes 0, in the initializer and when set later. Set on the session with [`FormSession(renderLimits:)`](/json-render-swift/api/swift/form-session/#initspecvalidatorsrenderlimits) or `session.renderLimits`. See [Render limits](/json-render-swift/rendering/#render-limits).
+Bounds on how much of a spec a session renders and runs, so a hostile or runaway spec (deep nesting, huge child lists, keys shared by many parents) can't exhaust the stack or stall layout, validation or watchers.
 
-<Aside type="note">
-Earlier development builds set the limits with a `.jsonRenderLimits(_:)` view modifier. It is gone: the limits belong to the session, so validation and `watch` cover exactly what renders. Replace `.jsonRenderLimits(limits)` with `FormSession(spec: spec, renderLimits: limits)` or `session.renderLimits = limits`.
-</Aside>
+| Member | Default | Description |
+|---|---|---|
+| `maxDepth` | 16 | How many levels render, the root's included. |
+| `maxElements` | 10,000 | Element instances that render, counting an element once per place it appears (each `repeat` row, each pushed screen). The same number separately bounds child references that render nothing: a key repeated in one `children` list, a missing key, a reference cycle. |
+| `maxNestedFrames` | 8 | How many `frame` style modifiers apply along one path from the root (screen registry). A frame inside this many applied frames is ignored, and logged in DEBUG builds. Only frames that apply count: an unset expression, `null` or a value without a valid size is no frame. |
+| `standard` | | `RenderLimits()`: the defaults above. |
+
+Elements are counted in render order (depth first, children in order) from the root, hidden ones included. Past a limit the renderer stops descending and draws a placeholder in place of the cut-off children (a caption in DEBUG builds, nothing in release builds), and [`session.isRenderTruncated`](/json-render-swift/api/swift/form-session/#properties) is `true`. Cut-off elements take no part in validation, `submit` or `watch`. Children of a component that doesn't render them don't count.
+
+`maxDepth` and `maxElements` below 1 become 1, and `maxNestedFrames` below 0 becomes 0, in the initializer and when set later, so the limits can't be switched off; raise them for trusted specs that nest deeper. Set on the session with [`FormSession(renderLimits:)`](/json-render-swift/api/swift/form-session/#initspecvalidatorsrenderlimits) or `session.renderLimits`, so rendering, validation and watchers always agree. See [Render limits](/json-render-swift/rendering/#render-limits).
 
 ## AlertRequest
 

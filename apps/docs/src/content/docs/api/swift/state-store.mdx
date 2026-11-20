@@ -41,7 +41,7 @@ extension StateStore: @MainActor StateReading {}
 | `state` | `JSONValue` | The whole document. Reading it observes every change. |
 | `value(at:)` | `(String) -> JSONValue?` | The value at a pointer, or `nil` when absent. Observes that pointer only. |
 | `peek(at:)` | `(String) -> JSONValue?` | The value at a pointer without registering an observation dependency. |
-| `set(_:at:)` | `(JSONValue?, String)` | Writes one value. `nil` removes an object member. Does nothing when the value is unchanged. |
+| `set(_:at:)` | `(JSONValue?, String)` | Writes one value. `nil` removes an object member. Does nothing, and notifies nothing, when the value is unchanged or the write is refused (see [Writes](#writes)). |
 | `update(_:)` | `([(pointer: String, value: JSONValue?)])` | Applies several writes with one change notification. |
 | `replace(with:)` | `(JSONValue)` | Replaces the whole document. A value that is not an object is replaced by `{}`. Does nothing when the new document equals the current one. |
 | `addObserver(_:)` | `(@MainActor (Change) -> Void) -> UUID` | Registers a change observer and returns a token. |
@@ -70,7 +70,11 @@ let email = store.value(at: "/form/email")?.stringValue
 - In an array, `-` appends, and an index past the end pads the array with `null`.
 - `nil` removes an object member. In an array it stores `null`, because array items can't be absent.
 - A write through a value that is not a container (for example `/form/email/x` when `email` is a string) replaces that value with a new container.
-- A write is refused, leaving the document unchanged, when it lands more than 10,000 items past an array's end (a hostile index such as `/items/4294967294` would otherwise pad millions of `null`s), at a negative index, through an array at a token that isn't a plain index (`/items/01/name`), or at the root pointer (`""`).
+- A write is refused, leaving the document unchanged and notifying nothing, when:
+  - it lands more than 10,000 items past an array's end: on an empty array `/items/10000` is written (padding 10,000 `null`s), `/items/10001` is refused, so a hostile index such as `/items/4294967294` can't pad millions of `null`s;
+  - it lands in an array at a negative index, or at a last token that doesn't start with a number (`/items/abc`);
+  - it goes through an array at a token that isn't a plain index (`/items/01/name`);
+  - it is at the root pointer (`""` or `"/"`). Use `replace(with:)`.
 
 Each write in an `update(_:)` batch is compared with the document as changed by the earlier writes in the same batch. Writes that don't change anything, and refused writes, are skipped and left out of the change's `pointers`; when every write is skipped there is no notification.
 

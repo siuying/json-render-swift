@@ -1,11 +1,11 @@
 ---
 title: FormSession
-description: The runtime for one rendered spec, which owns state, validation and actions, plus the FormField, FieldValidation and ValidationStore types.
+description: The runtime for one rendered spec, form or app, which owns state, validation, actions and navigation state, plus the JSONRenderSession alias and the FormField, FieldValidation and ValidationStore types.
 ---
 
 import { Aside } from "@astrojs/starlight/components";
 
-`FormSession` is the runtime for one rendered spec. It owns the state store, per-field validation state and the action dispatcher, and it holds the alert and confirmation requests that [`JSONRenderView`](/json-render-swift/api/swift/json-render-view/) presents. This page also covers the validation types it exposes: `FormField`, `FieldValidation` and `ValidationStore`.
+`FormSession` is the runtime for one rendered spec. It owns the state store, per-field validation state and the action dispatcher, and it holds the alert and confirmation requests that [`JSONRenderView`](/json-render-swift/api/swift/json-render-view/) presents. One session renders a single form or a whole `swiftui-screen` app (tabs, stacks, a sidebar, sheets), whose navigation lives in the same state. This page also covers the validation types it exposes: `FormField`, `FieldValidation` and `ValidationStore`.
 
 ## FormSession
 
@@ -28,6 +28,7 @@ public final class FormSession {
     public var renderLimits: RenderLimits
     public private(set) var initialState: JSONValue
     public var alert: AlertRequest?
+    @ObservationIgnored public var urlOpener: (@MainActor (URL) -> Void)?
     public private(set) var confirmation: ConfirmationRequest?
     public private(set) var runningActions: Set<String>
     public var visibleFields: [FormField] { get }
@@ -37,10 +38,13 @@ public final class FormSession {
     @discardableResult public func validateAll() -> Bool
     public func fieldDidBlur(_ field: FormField)
     public func resetForm(statePath: String? = nil, value: JSONValue? = nil)
-    public func emit(_ event: String, from elementKey: String) async
+    public func emit(_ event: String, from elementKey: String, datum: JSONValue? = nil) async
     public func perform(_ action: String, params: [String: JSONValue] = [:]) async
+    public func navigate(_ action: String, params: [String: JSONValue]) throws
     public func resolveConfirmation(_ confirmed: Bool)
 }
+
+public typealias JSONRenderSession = FormSession
 ```
 
 `FormSession` is isolated to the main actor and uses the Observation framework, so SwiftUI views that read `spec`, `alert`, `confirmation` or `runningActions` update when those change. Hold it in `@State` (or in an `@Observable` model) so it survives view updates:
@@ -60,6 +64,18 @@ struct SignUpScreen: View {
 }
 ```
 
+### JSONRenderSession
+
+```swift
+public typealias JSONRenderSession = FormSession
+```
+
+Another name for `FormSession`, for code that renders screens and apps rather than forms. The two names are the same type, so they can be mixed freely:
+
+```swift
+@State private var session = JSONRenderSession(spec: appSpec)
+```
+
 ### init(spec:validators:renderLimits:)
 
 ```swift
@@ -74,7 +90,7 @@ public init(
 |---|---|---|
 | `spec` | `Spec?` | The spec to render. `nil` starts an empty session, for example before a stream begins. |
 | `validators` | `[String: ValidationFunction]` | Custom check types available to `checks`, keyed by `type`. |
-| `renderLimits` | [`RenderLimits`](/json-render-swift/api/swift/json-render-view/#renderlimits) | How much of the spec renders and takes part in validation and `watch`. See [Render limits](/json-render-swift/rendering/#render-limits). |
+| `renderLimits` | [`RenderLimits`](/json-render-swift/api/swift/json-render-view/#renderlimits) | How much of the spec renders and takes part in validation and `watch`. Defaults to 16 levels, 10,000 elements and 8 nested frames. See [Render limits](/json-render-swift/rendering/#render-limits). |
 
 The store is seeded with `spec.state`, or `{}` when there is no spec or its `state` is missing or not an object. `initialState` gets the same value. The `spec` observer does not run during initialization.
 
@@ -101,10 +117,15 @@ A spec can then use `{ "type": "zipCode", "message": "Enter a 5-digit zip code" 
 | `renderLimits` | [`RenderLimits`](/json-render-swift/api/swift/json-render-view/#renderlimits) | The depth, element and nested-frame budgets. `JSONRenderView` renders only the elements within them, and validation, `submit` and `watch` cover only those elements. Changing them reconciles like a same-root spec update. Observed. |
 | `initialState` | `JSONValue` | The `state` of the current spec (`{}` when absent). `resetForm` restores it. |
 | `alert` | [`AlertRequest?`](/json-render-swift/api/swift/json-render-view/#alertrequest) | Set by the `showAlert` action. `JSONRenderView` presents it and sets it back to `nil` when dismissed. You can set it yourself. |
+| `urlOpener` | `(@MainActor (URL) -> Void)?` | Opens the URL of the built-in `openURL` action. When `nil` (the default), the action uses the SwiftUI `openURL` action of the `JSONRenderView` that last rendered the session, or, before any view has rendered, `UIApplication.shared.open` (iOS) or `NSWorkspace.shared.open` (macOS). A host `openURL` handler replaces the built-in action, and with it this property. Not observed. |
 | `confirmation` | [`ConfirmationRequest?`](/json-render-swift/api/swift/json-render-view/#confirmationrequest) | The pending `confirm` dialog, if any. Complete it with `resolveConfirmation(_:)`. |
 | `runningActions` | `Set<String>` | Names of host handlers that are currently running, for example `"submit"` while your submit handler awaits. Built-in actions never appear here. The standard `Button` disables itself and shows a spinner while one of its `press` actions is in this set. |
-| `visibleFields` | [`[FormField]`](#formfield) | Fields reachable from the root through visible elements within `renderLimits`, under components that render their children, in render order: one per element outside a `repeat`, one per item inside one, whether or not a lazy container has created the row. Evaluated against the current state on each read, without observing state. Empty when `spec` is `nil`. |
+| `visibleFields` | [`[FormField]`](#formfield) | Fields reachable from the root through visible elements within `renderLimits`, under components that render their children (see [Which children take part](#which-children-take-part)), in render order: one per element outside a `repeat` and a `Sheet`, one per instance inside one (each row, each pushed screen, the content of a presented sheet), whether or not a lazy container has created the row. Includes fields in every `Tab`, shown or not, and on every screen of a stack's path. Evaluated against the current state on each read, without observing state. Empty when `spec` is `nil`. |
 | `isRenderTruncated` | `Bool` | `true` when the spec (including the items its `repeat`s expand) exceeds `renderLimits`, so some elements aren't rendered, validated or watched. DEBUG builds also draw a placeholder where they were cut off, and every build logs a warning. |
+
+### Which children take part
+
+Each `JSONRenderView` tells its session which component types render their children, from the registry it renders with ([`rendersChildren(of:)`](/json-render-swift/api/swift/component-registry/#componentregistry)). The session plans, and so validates and watches, an element when at least one of its live views renders every container on the way to it. Before any view has rendered the session (for example in a unit test), the built-in components that never render children don't, and every other type, unknown ones included, does. When the last view goes away, the session keeps planning with the views it last had.
 
 ### Spec updates
 
@@ -152,7 +173,7 @@ Runs the field's checks against the value at `field.path`, with the current stat
 public func validateAll() -> Bool
 ```
 
-Validates every field in `visibleFields` and returns `true` when all pass. It doesn't stop at the first failure, so every invalid field shows its error. The `submit` action calls it before running your handler.
+Validates every field in `visibleFields` and returns `true` when all pass. It doesn't stop at the first failure, so every invalid field shows its error. The `submit` action validates a narrower set before running your handler: the fields of the screen it runs on, or of its `scope` param, and never fields in a `Tab` that isn't shown (see [Submitting from a screen](/json-render-swift/api/swift/navigation/#submitting-from-a-screen)). In a spec without navigation that is every visible field, the same as `validateAll()`.
 
 ### fieldDidBlur(_:)
 
@@ -187,13 +208,13 @@ public func resetForm(statePath: String? = nil, value: JSONValue? = nil)
 
 The write doesn't trigger change-validation. `watch` bindings on the reset values still fire. The `resetForm` action calls this method with its `statePath` and `value` params.
 
-### emit(_:from:)
+### emit(_:from:datum:)
 
 ```swift
-public func emit(_ event: String, from elementKey: String) async
+public func emit(_ event: String, from elementKey: String, datum: JSONValue? = nil) async
 ```
 
-Dispatches the action bindings that element `elementKey` declares for `event` in its `on` field, and returns when the chain finishes. Does nothing when the element or the event binding doesn't exist. The chain runs as the element's first rendered instance, as a tap on it would: navigation actions and `submit` act for the screen it is on, and a chain from a `repeat` item, a pushed screen or a sheet stops once something else removes, pops or dismisses it. An element inside a `repeat` or on a screen (a `Sheet`, a `NavigationDestination`) that isn't rendered dispatches nothing; any other element dispatches whether rendered or not. Components call it through [`ComponentContext.emit(_:)`](/json-render-swift/api/swift/component-registry/#componentcontext).
+Dispatches the action bindings that element `elementKey` declares for `event` in its `on` field, and returns when the chain finishes. `datum` is what `{ "$datum": "<pointer>" }` params read, such as the pressed point of a chart; without it they resolve to `null`. Does nothing when the element or the event binding doesn't exist. The chain runs as the element's first rendered instance, as a tap on it would: navigation actions and `submit` act for the screen it is on, and a chain from a `repeat` item, a pushed screen or a sheet stops once something else removes, pops or dismisses it. An element inside a `repeat` or on a screen (a `Sheet`, a `NavigationDestination`) that isn't rendered dispatches nothing; any other element dispatches whether rendered or not. Components call it through [`ComponentContext.emit(_:datum:)`](/json-render-swift/api/swift/component-registry/#componentcontext).
 
 ### perform(_:params:)
 
@@ -215,7 +236,7 @@ Button("Submit from the toolbar") {
 public func navigate(_ action: String, params: [String: JSONValue]) throws
 ```
 
-Performs a navigation action (`push`, `pop`, `popToRoot`, `selectTab`, `present`, `dismiss`) the way the built-in does. For a handler that intercepts one of them: the params it gets carry `$target`, a token for the exact stack, tab view, sheet or pushed screen the built-in resolved for the element that ran the action, so passing them on unchanged acts on exactly that one, even after the handler awaited. Once that target is gone (its screen popped, its sheet dismissed) it throws instead. Without `$target`, the target is resolved from the params alone. Throws `NavigationError` when the action can't be performed. See [Intercepting navigation](/json-render-swift/screens/navigation/#intercepting-navigation).
+Performs a navigation action (`push`, `pop`, `popToRoot`, `selectTab`, `present`, `dismiss`) the way the built-in does, as a write to the navigation state the spec binds. For a handler that intercepts one of them: the params it gets carry `$target`, a token for the exact stack, tab view, sheet or pushed screen the built-in resolved for the element that ran the action, so passing them on unchanged acts on exactly that one, even after the handler awaited. Once that target is gone (its screen popped, its sheet dismissed) it throws instead. Without `$target`, the target is resolved from the params alone. Throws [`NavigationError`](/json-render-swift/api/swift/navigation/#navigationerror) when the action can't be performed. The [Navigation API](/json-render-swift/api/swift/navigation/#navigate_params) page lists each action's params and targets, and every error.
 
 ### resolveConfirmation(_:)
 
@@ -243,20 +264,22 @@ public struct FormField: Sendable, Hashable {
 }
 ```
 
-An input element that takes part in validation: it declares `checks` and binds its value with `$bindState`, or inside a `repeat` with `$bindItem`. Outside a repeat, validation state is keyed by `path`, so every place that binds one pointer shares it. Inside a repeat each item's instance is its own field: two rows of one element have independent errors, and an item keeps its errors when items are inserted, removed or reordered.
+An input element that takes part in validation: it declares `checks` and binds its value with `$bindState`, or inside a `repeat` with `$bindItem`. Outside a `repeat` and a `Sheet`, validation state is keyed by `path`, so every place that binds one pointer shares it. Inside a `repeat` (a pushed screen is an item of its stack's path) or a `Sheet`, each instance is its own field: two rows of one element have independent errors, an item keeps its errors when items are inserted, removed or reordered, and a field in a sheet starts afresh each time the sheet is presented.
 
-Two fields outside a repeat are equal (and hash alike) when they have the same `key`, `path` and `config`, so a field you build with `init?(key:element:)` equals the one `visibleFields` lists. A repeated field is also equal only to the field issued for the same row instance during the same lifetime of that row.
+Two fields outside a repeat and a sheet are equal (and hash alike) when they have the same `key`, `path` and `config`, so a field you build with `init?(key:element:)` equals the one `visibleFields` lists. A per-instance field is also equal only to the field issued for the same instance during the same lifetime of that instance.
+
+A field holds the lifetime of the instance it was issued for. A per-instance field kept after its instance is gone (its row removed, or moved while it had no unique key; its element removed; its sheet dismissed; its screen popped) does nothing: `validate(_:)` returns a passing result and records nothing, `fieldDidBlur(_:)` and `ComponentContext.didFinishEditing()` do nothing, and `validation.field(for:)` returns state that nothing updates, even when a new instance renders at the same place. While the instance lives, the field follows its item: `path` in a field you hold may be stale, but the session validates where the item is now. A field outside a repeat and a sheet always acts on its pointer. Read `visibleFields` or `ComponentContext.field` again for current fields.
 
 | Member | Type | Description |
 |---|---|---|
 | `key` | `String` | The element key in the spec. |
-| `path` | `String` | The bound state pointer (for a repeated field, where its item is now). The key into `ValidationStore` outside a repeat. |
+| `path` | `String` | The bound state pointer, as it was when the field was issued (for a repeated field, where its item was then). The key into `ValidationStore` outside a repeat and a sheet. |
 | `config` | [`ValidationConfig`](/json-render-swift/api/swift/runtime/#validationconfig) | The element's `checks`, `validateOn` and `enabled` props. |
 | `validateOn` | [`ValidateOn`](/json-render-swift/api/swift/runtime/#validateon) | `config.validateOn`, or `.submit` when the element doesn't set it. |
-| `isRepeated` | `Bool` | `true` for a field inside a `repeat` item, validated per item. (Fields in a `Sheet` are validated per instance too.) |
+| `isRepeated` | `Bool` | `true` for a field inside a `repeat` item, including a field on a pushed screen (an item of its stack's path). Such a field is validated per item. A field in a `Sheet` outside any item is validated per instance too, but `isRepeated` is `false` for it. |
 | `init?(key:element:)` | `(String, Element)` | Returns `nil` unless the element has at least one check and at least one prop bound with `$bindState`. |
 
-The bound path comes from the first of `value`, `isOn` and `selection` that has a `$bindState` binding. When none of those is bound, the alphabetically first bound prop is used.
+The bound path comes from the first of `value`, `isOn` and `selection` that has a `$bindState` binding (or, inside a `repeat`, a `$bindItem` binding, resolved against the item). When none of those is bound, the alphabetically first bound prop is used. `init?(key:element:)` builds a field outside any item, so it never sees `$bindItem`.
 
 ## FieldValidation
 

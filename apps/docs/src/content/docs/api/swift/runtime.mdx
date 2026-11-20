@@ -79,6 +79,8 @@ Expressions.bindings(in: ["value": ["$bindState": "/form/firstName"]])
 ```swift
 public enum Visibility {
     public static func evaluate(_ condition: JSONValue?, state: some StateReading, scope: RepeatScope? = nil) -> Bool
+    public static func usesItemScope(_ condition: JSONValue?) -> Bool
+    public static func splitRepeat(_ condition: JSONValue?) -> (container: JSONValue?, itemFilter: JSONValue?)
 }
 ```
 
@@ -109,6 +111,25 @@ let state: JSONValue = ["form": ["accountType": "business", "seats": 12]]
 
 Visibility.evaluate(["$state": "/form/accountType", "eq": "business"], state: state)   // true
 Visibility.evaluate(["$or": [["$state": "/form/seats", "gt": 50], false]], state: state) // false
+```
+
+### usesItemScope(_:) and splitRepeat(_:)
+
+`usesItemScope(_:)` is `true` when a condition reads `$item` or `$index` anywhere: in a single condition, or inside an array, `$and` or `$or`.
+
+`splitRepeat(_:)` splits the `visible` condition of a `repeat` element (one that is not itself inside an item) into a condition for the element and a filter for its items, the way `JSONRenderView` applies it:
+
+| `visible` | `container` | `itemFilter` |
+|---|---|---|
+| Doesn't read the item scope (or `nil`) | The condition | `nil` |
+| An array or `$and` whose parts partly read it | `{ "$and": [parts that don't] }`, or `nil` when none | `{ "$and": [parts that do] }` |
+| Any other condition that reads it (a single condition, an `$or`) | `nil` | The condition |
+
+The element shows when `container` passes; each item renders when `itemFilter` passes in its scope.
+
+```swift
+Visibility.splitRepeat([["$state": "/ui/showDone"], ["$item": "done"]])
+// (container: {"$and": [{"$state": "/ui/showDone"}]}, itemFilter: {"$and": [{"$item": "done"}]})
 ```
 
 ## Validation

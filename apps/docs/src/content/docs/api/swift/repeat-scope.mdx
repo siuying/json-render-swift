@@ -9,6 +9,8 @@ An element with `repeat` renders its children once per item of a state array. In
 
 ## repeat in a spec
 
+{/* spec-check: catalog=pdf */}
+
 ```json
 {
   "type": "Column",
@@ -21,7 +23,7 @@ An element with `repeat` renders its children once per item of a state array. In
 | Field | Type | Description |
 |---|---|---|
 | `statePath` | `string` or `{ "$item": string }` | The array to repeat over: an absolute JSON Pointer, or, inside another repeat, a path relative to the outer item. |
-| `key` | `string`, optional | The item field that identifies an item. Exposed through [`identity(of:)`](#identityof); the PDF renderer doesn't use it. |
+| `key` | `string`, optional | The item field that identifies an item. `JSONRenderView` keys each row's state (typed text, errors, running actions) by it, so rows keep their state when items are inserted, removed or reordered; see [Identity](/json-render-swift/screens/lists/#identity). Also exposed through [`identity(of:)`](#identityof). The PDF renderer doesn't use it. |
 
 `repeat` is a sibling of `props`, never inside it. The element itself renders once, in the scope it is in, and its `children` render once per item, in that item's scope. An empty or missing array renders no children.
 
@@ -99,6 +101,7 @@ How the `statePath` resolves:
 | `statePath` | Result |
 |---|---|
 | A string | The string, unchanged, inside or outside a scope. |
+| A path with a token that reads as an array index but isn't written as one (`/todos/01`, `/a/1st`, `/a/-1`), as a string or after `$item` | `nil`: such a token names an index in an array but a member in an object, so the repeat renders nothing. The validator reports it as `invalid_repeat`. |
 | `{ "$item": "lines" }` in a scope with `basePath` `/orders/0` | `/orders/0/lines`. A leading `/` on the field is dropped before joining. |
 | `{ "$item": "" }` or `{ "$item": "/" }` | The scope's `basePath`. |
 | `{ "$item": ... }` without a scope or `basePath` | `nil`. |
@@ -236,13 +239,15 @@ Visibility.evaluate(["$item": "done"], state: state)           // false
 | Renderer | `repeat` |
 |---|---|
 | [`PDFRenderer`](/json-render-swift/api/swift/pdf-renderer/) | Expanded. Children render once per item, with props and `visible` resolved in the item's scope. Nested repeats with `{ "$item": ... }` statePaths work at any depth. |
-| [`JSONRenderView`](/json-render-swift/api/swift/json-render-view/) (SwiftUI forms) | Not expanded. The forms catalog doesn't declare `repeat`: the renderer draws the element's children once, with no scope, so `$item`, `$index` and `$bindItem` resolve to absent. The validator warns about them with `unsupported_expression`. |
+| [`JSONRenderView`](/json-render-swift/api/swift/json-render-view/) | Expanded, with any registry. Children render once per item, in the item's scope; each row is its own instance with its own unbound input values, validation and running actions, identified by `key` when set. A `visible` condition on the repeat element that reads `$item` or `$index` filters the items (see [`Visibility.splitRepeat(_:)`](/json-render-swift/api/swift/runtime/#visibility)). Rows count against the [render limits](/json-render-swift/api/swift/json-render-view/#renderlimits). |
 
-`Spec.json` keeps `repeat` in both cases, and `Element.repeat` is parsed for every spec. A custom SwiftUI renderer can expand it with `scopes(state:in:)` and pass each scope to the runtime functions.
+The `swiftui-screen` and PDF catalogs declare `repeat` and teach it to the model. The forms catalog doesn't: its prompt never mentions `repeat`, its validator ignores the field, and it warns about `$item`, `$index` and `$bindItem` with `unsupported_expression`, although `JSONRenderView` would expand a forms spec that has one. [Lists](/json-render-swift/screens/lists/) covers lists in screens. A component of your own receives props already resolved in its item's scope, and `context.children` renders each repeated child; you only need `scopes(state:in:)` to expand a repeat outside the renderer.
 
 ## Nested repeat
 
 The statement example repeats accounts, and inside each account its transactions:
+
+{/* spec-check: catalog=pdf */}
 
 ```json
 {
