@@ -149,7 +149,7 @@ export const screenActionDefinitions = {
       scope: z.string().nullish(),
     }),
     description:
-      'Validate the visible fields of the screen the button is on (its Form, else its Sheet, Tab or pushed screen); if any fail, show the errors and stop. Otherwise send data to the app. Params: { "data": { "$state": "/form" } }; scope: an element key to validate that element\'s fields instead.',
+      'Validate the visible fields of the screen the button is on: the Sheet, pushed screen (NavigationDestination), Tab or split-view column it is in, else the whole app (a Form is not a boundary). Fields on other screens and in tabs not shown are skipped. If any fail, show the errors and stop. Otherwise send data to the app. Params: { "data": { "$state": "/form" } }; scope: an element key (a Form or Section included) to validate only that element\'s fields, e.g. when one screen has two forms with their own submit buttons.',
   },
 
   push: {
@@ -157,9 +157,10 @@ export const screenActionDefinitions = {
       route: z.string(),
       params: z.record(z.string(), z.unknown()).nullish(),
       stack: z.string().nullish(),
+      id: z.string().nullish(),
     }),
     description:
-      'Show the NavigationDestination for route on top of the nearest NavigationStack (or stack, its element key). Params: { "route": "contact", "params": { "id": { "$item": "id" } } }.',
+      'Show the NavigationDestination for route on top of the nearest NavigationStack (or stack, its element key). Params: { "route": "contact", "params": { "id": { "$item": "id" } } }. id optionally names the new path entry (generated when absent); an id already on the path is refused.',
   },
 
   pop: {

@@ -3,6 +3,8 @@
 // (`swiftui-screen`): structure the runtime would ignore, and routes, tabs and
 // sheets that actions name but the spec doesn't declare. All warnings: the
 // runtime renders such specs safely and refuses the navigation with a diagnostic.
+// A target named by a literal key (`stack`, `tabView`) is checked against that
+// element only, as the runtime resolves it; otherwise against the whole spec.
 // =============================================================================
 
 import type { SwiftUISpecIssue } from "./validate";
@@ -64,6 +66,14 @@ export function navigationIssues(spec: { elements: Record<string, unknown> }): S
   const typeOf = (key: string) => elements[key]?.type;
   const routes = new Set<string>();
   const tabValues = new Set<string>();
+  /** Routes by NavigationStack key: its NavigationDestination children's. */
+  const stackRoutes = new Map<string, Set<string>>();
+  /** Tab values by TabView key: its Tab children's. */
+  const tabViewValues = new Map<string, Set<string>>();
+  const tabValue = (key: string) => {
+    const value = props(elements[key]!).value;
+    return String(typeof value === "string" || typeof value === "number" ? value : key);
+  };
 
   for (const [key, element] of Object.entries(elements)) {
     const path = `/elements/${key}`;
@@ -79,6 +89,7 @@ export function navigationIssues(spec: { elements: Record<string, unknown> }): S
           seen.add(route);
           routes.add(route);
         }
+        stackRoutes.set(key, seen);
         break;
       }
       case "NavigationDestination":
@@ -87,16 +98,20 @@ export function navigationIssues(spec: { elements: Record<string, unknown> }): S
         }
         break;
       case "Tab":
-        tabValues.add(String(typeof p.value === "string" || typeof p.value === "number" ? p.value : key));
+        tabValues.add(tabValue(key));
         if (!(parents.get(key) ?? []).some((parent) => typeOf(parent) === "TabView")) {
           warn(path, "a Tab is shown only as a child of a TabView.");
         }
         break;
-      case "TabView":
+      case "TabView": {
+        const values = new Set<string>();
         for (const child of children(element)) {
-          if (elements[child] && typeOf(child) !== "Tab") warn(`/elements/${child}`, `children of TabView "${key}" must be Tabs; this one is not shown.`);
+          if (typeOf(child) === "Tab") values.add(tabValue(child));
+          else if (elements[child]) warn(`/elements/${child}`, `children of TabView "${key}" must be Tabs; this one is not shown.`);
         }
+        tabViewValues.set(key, values);
         break;
+      }
       case "Sheet":
         if (!isBinding(p.isPresented) && !isBinding(p.item)) {
           warn(path, 'bind isPresented ({ "$bindState": "/ui/showSheet" }, seeded false) or item, so present and dismiss can show and hide it.');
@@ -106,26 +121,55 @@ export function navigationIssues(spec: { elements: Record<string, unknown> }): S
   }
 
   const sheets = new Set(Object.keys(elements).filter((key) => typeOf(key) === "Sheet"));
+
+  /**
+   * Checks a push of `route` (a NavigationLink's or the push action's), at `path`, onto the stack
+   * named `stack` when it is a literal key, else onto any stack. `outcome` ends the messages.
+   */
+  const checkPush = (path: string, route: unknown, stack: unknown, outcome: string) => {
+    if (typeof stack === "string") {
+      const named = stackRoutes.get(stack);
+      if (!named) {
+        warn(`${path}/stack`, `"${stack}" is not a NavigationStack element; ${outcome}.`);
+      } else if (typeof route === "string" && !named.has(route)) {
+        warn(`${path}/route`, `no NavigationDestination of "${stack}" declares route "${route}"; ${outcome}.`);
+      }
+    } else if (typeof route === "string" && !routes.has(route)) {
+      warn(`${path}/route`, `no NavigationDestination declares route "${route}"; ${outcome}.`);
+    }
+  };
+
   for (const [key, element] of Object.entries(elements)) {
     if (element.type === "NavigationLink") {
-      const route = props(element).route;
-      if (typeof route === "string" && !routes.has(route)) {
-        warn(`/elements/${key}/props/route`, `no NavigationDestination declares route "${route}"; the link does nothing.`);
-      }
+      const p = props(element);
+      checkPush(`/elements/${key}/props`, p.route, p.stack, "the link does nothing");
     }
     for (const { binding, path } of bindings(key, element)) {
       const params = isRecord(binding.params) ? binding.params : {};
       switch (binding.action) {
         case "push":
-          if (typeof params.route === "string" && !routes.has(params.route)) {
-            warn(`${path}/params/route`, `no NavigationDestination declares route "${params.route}"; the push is refused.`);
+          checkPush(`${path}/params`, params.route, params.stack, "the push is refused");
+          break;
+        case "pop":
+        case "popToRoot":
+          if (typeof params.stack === "string" && !stackRoutes.has(params.stack)) {
+            warn(`${path}/params/stack`, `"${params.stack}" is not a NavigationStack element; ${binding.action} is refused.`);
           }
           break;
-        case "selectTab":
-          if ((typeof params.tab === "string" || typeof params.tab === "number") && !tabValues.has(String(params.tab))) {
+        case "selectTab": {
+          const tab = typeof params.tab === "string" || typeof params.tab === "number" ? String(params.tab) : undefined;
+          if (typeof params.tabView === "string") {
+            const named = tabViewValues.get(params.tabView);
+            if (!named) {
+              warn(`${path}/params/tabView`, `"${params.tabView}" is not a TabView element; selectTab is refused.`);
+            } else if (tab !== undefined && !named.has(tab)) {
+              warn(`${path}/params/tab`, `no Tab of "${params.tabView}" has value ${JSON.stringify(params.tab)}; selectTab is refused.`);
+            }
+          } else if (tab !== undefined && !tabValues.has(tab)) {
             warn(`${path}/params/tab`, `no Tab has value ${JSON.stringify(params.tab)}; selectTab is refused.`);
           }
           break;
+        }
         case "present":
         case "dismiss":
           if (typeof params.sheet === "string" && !sheets.has(params.sheet)) {

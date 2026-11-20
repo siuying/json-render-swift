@@ -59,6 +59,15 @@ const NEW_COMPONENTS = [
   "LazyVGrid",
 ];
 
+/** The navigation warnings of a component's example mounted alone as the root: [path, message]. */
+const exampleNavigationWarnings: Record<string, [string, string][]> = {
+  NavigationDestination: [
+    ["/elements/root", "a NavigationDestination is a screen of the NavigationStack it is a child of; outside one it is never pushed."],
+  ],
+  NavigationLink: [["/elements/root/props/route", 'no NavigationDestination declares route "message"; the link does nothing.']],
+  Tab: [["/elements/root", "a Tab is shown only as a child of a TabView."]],
+};
+
 function screen(elements: Record<string, unknown>, state: object = {}) {
   return { root: "root", elements, state };
 }
@@ -137,9 +146,16 @@ describe("screen catalog", () => {
       const result = validate(
         screen({ root: { type: name, props: def.example, children: [] } }, state),
       );
-      // Placement warnings (a lone NavigationDestination, Tab or NavigationLink) are not about
-      // the example's props.
-      expect(result.issues.filter((issue) => issue.code !== "navigation"), name).toEqual([]);
+      // Mounted alone as the root, these examples have no container or destination; those
+      // placement warnings are expected, and only those.
+      expect(result.issues, name).toEqual(
+        (exampleNavigationWarnings[name] ?? []).map(([path, message]) => ({
+          severity: "warning",
+          code: "navigation",
+          path,
+          message: `${path}: ${message}`,
+        })),
+      );
     }
   });
 
