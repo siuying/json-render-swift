@@ -82,17 +82,19 @@ function jsonBlocks(file: string): Block[] {
   const lines = readFileSync(file, "utf8").split("\n");
   const blocks: Block[] = [];
   for (let i = 0; i < lines.length; i++) {
-    const open = /^(\s*)(`{3,})json\b/.exec(lines[i]);
+    const open = /^(\s*)(`{3,})json\b/.exec(lines[i] ?? "");
     if (!open) continue;
-    const [, indent, fence] = open;
+    const indent = open[1] ?? "";
+    const fence = open[2] ?? "```";
     const body: string[] = [];
     let j = i + 1;
     for (; j < lines.length; j++) {
-      if (lines[j].trim() === fence) break;
-      body.push(lines[j].startsWith(indent) ? lines[j].slice(indent.length) : lines[j]);
+      const line = lines[j] ?? "";
+      if (line.trim() === fence) break;
+      body.push(line.startsWith(indent) ? line.slice(indent.length) : line);
     }
     let previous = i - 1;
-    while (previous >= 0 && lines[previous].trim() === "") previous--;
+    while (previous >= 0 && (lines[previous] ?? "").trim() === "") previous--;
     const directive = /\{\/\*\s*spec-check:\s*(.*?)\s*\*\/\}/.exec(lines[previous] ?? "")?.[1] ?? "";
     const override = /catalog=([\w-]+)/.exec(directive)?.[1] as CatalogName | undefined;
     if (override && !(override in catalogs)) throw new Error(`${file}:${i + 1}: unknown catalog ${override}`);
@@ -191,7 +193,7 @@ function specFromElements(elements: Record_, catalogName: CatalogName, state?: u
     }
   }
   const unlisted = Object.keys(elements).filter((key) => !referenced.has(key));
-  const root = unlisted[0] ?? Object.keys(elements)[0];
+  const root = unlisted[0] ?? Object.keys(elements)[0] ?? "";
   const orphans = unlisted.slice(1);
   const all: Record_ = { ...elements };
   missing.forEach((key, index) => {
@@ -205,7 +207,7 @@ function specFromElements(elements: Record_, catalogName: CatalogName, state?: u
 
 type Check = { kind: string; spec?: Record_; patchLines?: string[] };
 
-const isElement = (v: unknown): v is Record_ =>
+const isElement = (v: unknown): boolean =>
   isRecord(v) && typeof v.type === "string" && ("props" in v || "children" in v);
 const isBinding = (v: unknown): boolean =>
   (isRecord(v) && typeof v.action === "string") || (Array.isArray(v) && v.every(isBinding));
