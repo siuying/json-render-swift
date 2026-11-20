@@ -75,7 +75,9 @@ values the user has already entered are kept:
 - Any other value the user edited wins.
 - Lists (arrays a `repeat` expands) are never merged item by item: one whose streamed state is unchanged
   stays exactly as the user left it; one whose streamed state changed is replaced by the streamed list, and
-  the unsaved edits, drafts, errors and running chains of its rows are reset.
+  the unsaved edits, drafts, errors and running chains of its rows are reset. A list inside an array no
+  `repeat` expands (`/sections/0/rows`) is only known by position, so when it changes the whole outer array
+  takes the streamed version.
 
 Seeding and merging do not fire `watch` bindings or change-validation. After a same-root update,
 validated fields re-validate against their possibly changed checks. Fields no longer in the spec (removed
@@ -193,7 +195,8 @@ its component types with `.jsonRenderComponent` / `.jsonRenderRegistry`.
 `session.runningActions` lists an action until every concurrent run of it has finished.
 
 Params are resolved against live state, so in a binding array later actions see earlier writes. A chain
-stops when `submit` fails validation, a confirmation is cancelled, or a handler throws without `onError`.
+stops when `submit` fails validation, a confirmation is cancelled, a handler throws without `onError`, or
+(for a chain from a repeat item) the item was removed or replaced by anything but the chain's own action.
 `confirm`
 shows a confirmation alert (`variant: "danger"` makes the confirm button destructive). `onSuccess` and
 `onError` support `{ "set": {...} }` (including `"$error.message"`) and `{ "action", "params" }`.

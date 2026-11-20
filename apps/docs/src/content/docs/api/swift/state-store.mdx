@@ -69,13 +69,14 @@ let email = store.value(at: "/form/email")?.stringValue
 - Missing intermediate containers are created: an array when the next token is a number, otherwise an object.
 - In an array, `-` appends, and an index past the end pads the array with `null`.
 - `nil` removes an object member. In an array it stores `null`, because array items can't be absent.
-- A write through a value that is not a container (for example `/form/email/x` when `email` is a string) leaves the document unchanged. Observers are still notified of it.
+- A write through a value that is not a container (for example `/form/email/x` when `email` is a string) replaces that value with a new container.
+- A write is refused, leaving the document unchanged, when it lands more than 10,000 items past an array's end (a hostile index such as `/items/4294967294` would otherwise pad millions of `null`s), at a negative index, through an array at a token that isn't a plain index (`/items/01/name`), or at the root pointer (`""`).
 
-Each write in an `update(_:)` batch is compared with the document as changed by the earlier writes in the same batch. Writes that don't change anything are skipped, and when none change anything there is no notification.
+Each write in an `update(_:)` batch is compared with the document as changed by the earlier writes in the same batch. Writes that don't change anything, and refused writes, are skipped and left out of the change's `pointers`; when every write is skipped there is no notification.
 
 ## Observation
 
-Observation is per pointer. A view that calls `value(at:)` is updated only when the value at that pointer changes. After each write the store re-reads the observed pointers at, above or below the written one and invalidates only those whose value changed. Pointers are compared the way they read state, so this also catches writes whose pointer doesn't overlap textually with the observed one, such as `/items/-` changing `/items`, or `/items/01` writing `/items/1`. A write's cost follows the observed pointers it can affect, not how many are observed.
+Observation is per pointer. A view that calls `value(at:)` is updated only when the value at that pointer changes. After each write the store re-reads the observed pointers at, above or below the written one, and every observed pointer inside an array the write grew (padding with `null`s changes items the write doesn't name), and invalidates only those whose value changed. Pointers are compared the way they read state, so this also catches writes whose pointer doesn't overlap textually with the observed one, such as `/items/-` changing `/items`, or `/items/01` writing `/items/1`. A write's cost follows the observed pointers it can affect, not how many are observed.
 
 Typing in one field therefore re-renders only that field and the views that read the same pointer, such as a `$template` summary. Reading `state` observes the whole document, so do that only in views that need everything.
 

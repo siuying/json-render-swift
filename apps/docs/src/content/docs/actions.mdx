@@ -174,7 +174,8 @@ A chain is the bindings of one event (or one [watcher](/json-render-swift/watche
 
 - `submit` fails validation,
 - the user cancels a confirmation, or
-- a host handler throws and the binding has no `onError`. The error is logged.
+- a host handler throws and the binding has no `onError`. The error is logged, or
+- the chain belongs to a repeat item that something other than the chain removed or replaced meanwhile (see [Lists and repeat](/json-render-swift/guides/lists-and-repeat/)).
 
 When a binding has an `onError`, the error counts as handled: the `onError` follow-up runs and the chain continues, unless the follow-up is itself an action that halts.
 

@@ -272,9 +272,12 @@ Each item's children carry an `ItemScope` (index, base path); the item value is 
 the container part gates it, the item part filters items, evaluated like visibility (filtered items stay planned).
 
 A state change re-plans only when it changes a planned item's identity or an expanded array's length: a write
-inside item `k` (`/todos/k/...`) checks item `k`'s key only, so typing never re-plans. Source pointers are kept
-canonical (`JSONPointer.canonical`: an array token becomes the index `getByPath` reads, so `/groups/0foo/rows` is
-`/groups/0/rows`), and written pointers are canonicalised the same way before they are compared. What follows the item
+inside item `k` (`/todos/k/...`) checks item `k`'s key only, so typing never re-plans. A `statePath` (or `$item` path)
+must write every token that reads as an array index canonically (`0`, `12`): `/groups/01/rows` or `/groups/1st/rows`
+names an index in an array but a member in an object, so such a repeat is not supported: it renders and declares
+nothing, whatever the state (DEBUG builds log it, and the TS validator reports it as `invalid_repeat`). Source pointers
+are therefore canonical by construction; written pointers are canonicalised (`JSONPointer.canonical`: `/groups/0foo`
+writes `/groups/0`) before they are compared. What follows the item
 (unbound values, validation, bindings, events, action, watcher and container chains) is tied to it by its instance
 lifetime, below. `ElementView` re-resolves its scope from the current plan and renders nothing once its instance is
 gone. Validation eligibility is plan membership, never which lazy rows exist.
@@ -318,7 +321,10 @@ events and the tapped-row memory, `ActionOrigin` (event, row, container and watc
   item's own handles (a binding to `{ "$bindItem": "" }`, an attached chain writing `{ "$item": "" }`): bindings and the
   state built-ins of an attached chain write as their lifetime (`FormSession.write(as:_:)`), and a slot write by a
   lifetime holding that slot is not a replacement;
-- the stream won its list (Streamed lists, below).
+- the stream won its list (Streamed lists, below);
+- one `StateStore.update` batch holds more than one write that can move or replace items (a write at or above an
+  array a live lifetime has an item in, or of one of its slots): the session doesn't attribute such a batch write by
+  write, it ends every lifetime with an item in an array those writes touched, or inside one.
 
 A rewritten array is compared with itself where it is now: when its enclosing items are uniquely keyed, the array is
 looked up inside the item with the same key in the new state (`ItemPosition.keyField`), so moving a keyed group keeps
@@ -327,7 +333,7 @@ its keyless rows; an enclosing item that is gone or no longer unique counts as h
 ```mermaid
 flowchart TD
   H[handle used: binding, field, event, chain step] --> L{lifetime live?}
-  L -- no --> X[nothing: no write, no dispatch, no mark; chains detach]
+  L -- no --> X[nothing: no write, no dispatch, no mark; a chain halts unless its own step ended it]
   L -- yes --> P[resolve the item where the current plan has it] --> A[act on it]
   C[state change] --> M{moved an item at or before an ambiguous position?}
   M -- yes --> E[end lifetime, record last scope]
@@ -341,12 +347,17 @@ flowchart TD
 
 **Chains.** An `ActionOrigin` holds a lifetime and resolves `$item`/`$index` at each binding, after its confirmation and
 after the previous handler returned, against where the current plan has the instance. Once the lifetime ended the origin
-is detached for good: params see the item's last value and index (from just before the change, so `[removeState, save]`
-saves the removed item even when another item slid into its index) with no base path, and a state built-in whose
-destination params (`statePath`; `index` for `removeState`; `clearStatePath` for `pushState`) mention `$item`, `$index`
-or `$bindItem` halts the chain; writes to literal paths still run. An event of an ended lifetime dispatches nothing,
-inside a repeat or not; outside a repeat a live event runs a plain chain with core's order (params resolve, then
-confirm). A watcher is identified by `WatcherID` (scope, element key and the identities of its lineage's anchors) and
+is detached for good, and who ended it decides what happens next:
+- anything other than one of the chain's own state built-ins (the user, the host, another chain, the stream, a re-plan):
+  the chain halts; nothing more of it runs, literal destinations and host actions included;
+- the chain's own state built-in (its `removeState` removed its own row): params see the item's last value and index
+  (from just before the change, so `[removeState, save]` saves the removed item even when another item slid into its
+  index) with no base path; host actions and writes to literal paths run (`[removeState, setState /lastRemoved]`); a
+  state built-in whose destination params (`statePath`; `index` for `removeState`; `clearStatePath` for `pushState`)
+  mention `$item`, `$index` or `$bindItem` halts the chain.
+
+An event of an ended lifetime dispatches nothing, inside a repeat or not; outside a repeat a live event runs a plain
+chain with core's order (params resolve, then confirm). A watcher is identified by `WatcherID` (scope, element key and the identities of its lineage's anchors) and
 runs one chain at a time. Inside a repeat its `ActionOrigin` holds the lifetimes of every placement of the watcher (the
 instances with that `WatcherID`, the one it started from first) and resolves the item through the first that is still
 live, so the chain survives one placement moving onto another item (an absolute `/groups/0/rows` repeat after the groups
@@ -356,29 +367,37 @@ of them ended.
 **Streamed lists.** A same-root spec update never merges a list item by item. `RepeatDeclarations` works out, from the
 element graph of every spec since the root loaded (static walk from the root, ignoring limits and policies, each element
 once per enclosing repeat array), which array locations a `repeat` expands (`/groups/*/rows` for an item-relative
-source). `StateMerge` compares, for each outermost such array, the old seed with the new seed:
+source). `StateMerge` first merges the new seed into the live state as before lists existed (unchanged values take the
+seed, objects merge by member, arrays by index with streamed appends after the user's items, edited values keep the
+user's). Then the list rule has the last word, at each outermost declared location (nested repeated arrays go with
+their outermost repeated ancestor), comparing the old seed with the new seed there:
 
-- unchanged: live wins, the live array is kept exactly as it is (edits, action-driven inserts, removals, reorders);
-- changed in any way (any value at any depth, appearing, disappearing, another type): stream wins, the live array is
-  replaced by the streamed one, and every lifetime with an item in it (or in an array inside it) ends before the new
-  state is written, with its items' last positions. Unbound drafts, validation records, bindings and running chains of
-  those items die with them.
+- unchanged: the result there is exactly the live value (edits, action-driven inserts, removals, reorders), absent
+  included: a list the user deleted is not brought back by an update that leaves its seed alone;
+- changed in any way (any value at any depth, appearing, disappearing, another type, its container gone or of another
+  type): stream wins, the result there is exactly the streamed value, with containers created or removed as the new
+  seed has them, and every lifetime with an item in it (or in an array inside it) ends before the new state is written,
+  with its items' last positions. Unbound drafts, validation records, bindings and running chains of those items die
+  with them.
 
-Nested repeated arrays go with their outermost repeated ancestor. When the walk can't work the declarations out (more
-than 200,000 visits), every array either seed has counts as changed: stream wins. A repeat whose source the walk can't
-place (not a string or `{ "$item": string }`, or item-relative outside any repeat) renders nothing and declares nothing.
-State outside lists, and arrays no repeat declares, merge as before lists existed: unchanged values take the seed, objects
-merge by member, undeclared arrays by index with streamed appends after the user's items, edited values keep the user's.
-What users see: editing a list while the model streams a change to that list resets the unsaved edits in that list;
-everything else is kept.
+A declared location inside an array no repeat expands (`/matrix/0/cells`) is only known by position, and position never
+proves that an item is the same one. So when such a list changed, or an unchanged one can't be put back exactly where
+the live state has it (a streamed item was appended among the user's), the stream wins the whole outermost undeclared
+array around it: the result there is the new seed's, and its lifetimes end. When the walk can't work the declarations
+out (more than 200,000 visits), every outermost array either seed has counts as a changed list, even when the seeds are
+equal: stream wins. A repeat whose source the walk can't place (not a string or `{ "$item": string }`, item-relative
+outside any repeat, or a non-canonical index token) renders nothing and declares nothing. What users see: editing a
+list while the model streams a change to that list resets the unsaved edits in that list; everything else is kept.
 
 ```mermaid
 flowchart TD
-  U[same-root spec, new seed] --> R{outermost repeated array?}
-  R -- no --> M[merge as before: objects by member, arrays by index]
-  R -- yes --> C{old seed == new seed there?}
-  C -- yes --> K[keep the live array exactly]
-  C -- no --> S[replace with the streamed array, end every lifetime in it]
+  U[same-root spec, new seed] --> M[merge as before: objects by member, arrays by index]
+  M --> R{each outermost declared list}
+  R --> C{old seed == new seed there?}
+  C -- yes --> A{undeclared array around it, and live can't be put back exactly?}
+  A -- no --> K[result there = live value, absent included]
+  A -- yes --> W
+  C -- no --> W[result = new seed there, or over the whole outermost undeclared array around it; end every lifetime in it]
 ```
 
 Cost: the lineage is computed after the plan walk, memoized per array and item, so it is linear in planned items. A
@@ -386,16 +405,16 @@ re-plan revalidates each live lifetime once (its anchors compared, O(depth)). A 
 array only up to the highest index a lifetime holds. Declarations are worked out once per spec assignment of a spec with
 `repeat` elements; specs without any skip it. The stream-wins merge is linear in the state documents.
 
-A write touches only what it can affect. `PointerIndex` files values under JSON Pointers, with tokens `getByPath` reads
-as array indices filed as that index (`/a/01`, `/a/1foo` → `#1`) and `-` matching any token, and returns the values at,
-above or below a written pointer (over-approximating, never missing one). It indexes the store's observed slots, the
-arrays live lifetimes hold, the plan's repeat sources and the issued fields by bound pointer (`FieldIndex`, built once
-per plan). Validation records the pointers each field's last run read (`runValidation`: its value, check args,
-`enabled`, its item) in a `PointerIndex`; after a write the session re-validates the validated fields whose recorded
-reads the write can affect and the `validateOn: change` fields bound under it, so cross-field checks stay current. A
-validated field whose reads changed while it was hidden is validated when it shows again; assigning `validators` makes
-the next change look at every field once. A keystroke in a row therefore costs the same with 1,000 or 4,000 rows
-(`KeystrokeScalingTests` counts the whole write path).
+A write touches only what it can affect, except validation. `PointerIndex` files values under JSON Pointers, with tokens
+`getByPath` reads as array indices filed as that index (`/a/01`, `/a/1foo` → `#1`) and `-` matching any token, and
+returns the values at, above or below a written pointer (over-approximating, never missing one). It indexes the store's
+observed slots (plus the whole of every array a write grew: padding with `null`s changes slots the write doesn't name),
+the arrays live lifetimes hold and the plan's repeat sources; differential tests check it against full scans
+(`PointerIndexTests`). Validation has no index: every state change re-runs every visible field that shows a result
+(and `validateOn: change` fields whose value changed), so cross-field checks and fields that were hidden while what they
+read changed are always current. A keystroke in a row therefore costs the same with 1,000 or 4,000 rows for state,
+lifetimes and repeat sources (`KeystrokeScalingTests` counts that write path), and grows with the visible fields for
+validation.
 
 Collections: a `List` filters hidden rows itself and gives every row exactly one view (and wraps rows in the
 row modifier for tap/selection/swipe), so SwiftUI creates rows lazily; lazy stacks and `LazyVGrid` are lazy through
@@ -405,7 +424,7 @@ tapped (`ListSelectionMemory`), else the first in list order. `List` rows are id
 rows, so equal steps in two sections must not collide). `endReached` follows the container's last *visible* repeat
 item row (hidden and filtered rows never appear; a trailing loading/footer row doesn't count; in a `List`, the last
 visible item row of its last `Section` with one). `EndReachedTrigger` fires when that row appears, or becomes the end
-while on screen; its condition includes whether the collection is complete (`FormSession.collectionIsComplete`: the
+while on screen (it observes the end row's lifetime id, so another lifetime at the same place is a new end); its condition includes whether the collection is complete (`FormSession.collectionIsComplete`: the
 container's node and, in a `List`, every `Section`'s node, a trailing one included, are uncut). That condition is
 observed, so a limit change that completes the list re-arms a last row that stays on screen. The trigger hands the session
 the end row's lifetime as of the render that made it the end; the session runs nothing for an ended lifetime or for a row
@@ -428,8 +447,9 @@ selection so taps, highlighting and accessibility behave the same on iOS and mac
 - `WatcherID` already carries `scope` (always `.main` today); `RenderPlan.indexWatchers` sets it, so a route scope only has to
   flow into the walk.
 - `InstanceLifetime` is the unit of eviction and the token of "acts for this item" (Identity above). Evicting a popped
-  route means ending its lifetimes (`LocalValueStore.end(where:lastScope:)` with a scope-prefix predicate); anything
-  still running for it then detaches instead of acting on a later screen at the same path. Lifetimes are revalidated
+  route means ending its lifetimes (`LocalValueStore.end(where:lastScope:)` with a scope-prefix predicate); a chain
+  still running for it then halts (eviction is not the chain's own step, see Chains above), so it never acts on a later
+  screen at the same path, not even through a literal destination. Lifetimes are revalidated
   against the plan on every re-plan, so a route scope must be part of `RenderPlan.instance(at:)` and of the lineage
   (an `ItemAnchor` per route item, if routes are pushed per item), and a retained tab's plan must keep its instances
   while the tab is off screen, or its lifetimes end. `FormSession.lifetime(at:)` hands out ended lifetimes for unplanned
@@ -445,7 +465,7 @@ selection so taps, highlighting and accessibility behave the same on iOS and mac
   `ContainerChain`s are keyed by full `InstancePath`s. Both become per-scope automatically.
 - Streamed lists (stream wins) end lifetimes by state pointer, whatever scope they render in: a retained tab showing a
   list the stream changed loses its drafts there too. That is intended; keep it when scopes arrive.
-- `FieldIndex`, the repeat-source index and `endRow(of:)` work from the current plan; once routes have their own plans
+- The repeat-source index and `endRow(of:)` work from the current plan; once routes have their own plans
   or scopes, build them per scope (a hidden retained tab's validated fields are "hidden", so they are validated when
   shown again, as now).
 - Slot writes are told apart from in-place edits by `FormSession.write(as:)`; any new handle that writes state for an
