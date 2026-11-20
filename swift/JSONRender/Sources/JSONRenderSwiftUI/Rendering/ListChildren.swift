@@ -19,8 +19,9 @@ struct ListChildren: View {
     }
 
     var body: some View {
+        let spec = session.spec
         let visible = node.children.filter {
-            session.visibleInstance(
+            !$0.isAttachment(in: spec) && session.visibleInstance(
                 key: $0.key, item: $0.item, scope: $0.scope, itemFilter: $0.itemFilter, parent: parent, readsItem: false
             ) != nil
         }
@@ -86,6 +87,7 @@ private struct ListRow: View {
             ElementView(child: child, parent: parent)
         }
         .environment(\.jsonRenderListRows, nil)
+        .environment(\.jsonRenderInListRow, true)
         .modifier(ListRowModifier(rows: rows, key: child.key, item: child.item, parent: parent, scope: child.scope))
     }
 }

@@ -8,10 +8,14 @@ public typealias ActionHandler = @MainActor @Sendable (_ params: [String: JSONVa
 ///
 /// Order of precedence for an action name:
 /// 1. State built-ins: `setState`, `pushState`, `removeState`, `resetForm`.
-/// 2. `submit`: validates every visible field; only when all pass is the host's
-///    `submit` handler invoked.
+/// 2. `submit`: validates the visible fields in its scope (``FormSession/submitFields(trigger:scope:)``);
+///    only when all pass is the host's `submit` handler invoked.
 /// 3. Host handlers (registered here or with `.onJSONRenderAction`).
-/// 4. Platform built-ins the host may override: `showAlert`, `openURL`.
+/// 4. Built-ins the host may override: `showAlert`, `openURL`, and the navigation actions `push`,
+///    `pop`, `popToRoot`, `selectTab`, `present` and `dismiss` (``FormSession/navigate(_:params:)``).
+///    A host handler for a navigation action gets the params with the target resolved (`stack`,
+///    `tabView` or `sheet`); it can veto the navigation by returning (or throwing) and perform it
+///    with ``FormSession/navigate(_:params:)``.
 /// 5. Anything else is logged and ignored.
 @MainActor
 public final class ActionDispatcher {
@@ -48,6 +52,9 @@ public final class ActionDispatcher {
         await run(bindings, datum: datum, while: { true })
     }
 
+    /// The navigation built-ins (``FormSession/navigate(_:params:)``).
+    static let navigationActions: Set<String> = ["push", "pop", "popToRoot", "selectTab", "present", "dismiss"]
+
     public func dispatch(_ binding: ActionBinding) async {
         await run(binding, while: { true })
     }
@@ -61,20 +68,23 @@ public final class ActionDispatcher {
     ///   resolve against the item's last value, and state built-ins whose destination is an
     ///   expression halt the chain instead of acting on whatever item took its place
     ///   (``ActionOrigin``).
+    /// - Parameter trigger: the instance whose event, watcher or lifecycle started the chain: the
+    ///   navigation actions act on the stack, tab view or sheet nearest to it, and `submit`
+    ///   validates the fields of its scope. `nil` for the host's ``FormSession/perform(_:params:)``.
     @discardableResult
     func run(
-        _ bindings: [ActionBinding], datum: JSONValue? = nil, origin: ActionOrigin? = nil,
+        _ bindings: [ActionBinding], datum: JSONValue? = nil, origin: ActionOrigin? = nil, trigger: InstancePath? = nil,
         while isCurrent: () -> Bool
     ) async -> Bool {
         for binding in bindings {
-            guard isCurrent(), await run(binding, datum: datum, origin: origin, while: isCurrent) else { return false }
+            guard isCurrent(), await run(binding, datum: datum, origin: origin, trigger: trigger, while: isCurrent) else { return false }
         }
         return true
     }
 
     @discardableResult
     func run(
-        _ binding: ActionBinding, datum: JSONValue? = nil, origin: ActionOrigin? = nil,
+        _ binding: ActionBinding, datum: JSONValue? = nil, origin: ActionOrigin? = nil, trigger: InstancePath? = nil,
         while isCurrent: () -> Bool
     ) async -> Bool {
         guard isCurrent() else { return false }
@@ -102,10 +112,10 @@ public final class ActionDispatcher {
         }
 
         do {
-            let outcome = try await execute(binding.action, params: params, origin: origin)
+            let outcome = try await execute(binding.action, params: params, origin: origin, trigger: trigger)
             guard outcome == .completed, isCurrent() else { return false }
             if let onSuccess = binding.onSuccess {
-                return await runFollowUp(onSuccess, error: nil, origin: origin, while: isCurrent)
+                return await runFollowUp(onSuccess, error: nil, origin: origin, trigger: trigger, while: isCurrent)
             }
             return true
         } catch {
@@ -114,7 +124,7 @@ public final class ActionDispatcher {
                 return false
             }
             guard isCurrent() else { return false }
-            return await runFollowUp(onError, error: error, origin: origin, while: isCurrent)
+            return await runFollowUp(onError, error: error, origin: origin, trigger: trigger, while: isCurrent)
         }
     }
 
@@ -156,8 +166,10 @@ public final class ActionDispatcher {
         origin.runOwnStep { session.write(as: writer, body) }
     }
 
-    /// Runs `action` for `origin`.
-    private func execute(_ action: String, params: [String: JSONValue], origin: ActionOrigin?) async throws -> Outcome {
+    /// Runs `action` for `origin`, started by `trigger`.
+    private func execute(
+        _ action: String, params: [String: JSONValue], origin: ActionOrigin?, trigger: InstancePath?
+    ) async throws -> Outcome {
         let store = session.store
         let session = session
         switch action {
@@ -191,8 +203,16 @@ public final class ActionDispatcher {
             return .completed
 
         case "submit":
-            guard session.validateAll() else { return .halted }
+            guard session.validateForSubmit(trigger: trigger, scope: params["scope"]?.stringValue) else { return .halted }
             return try await runHost(action, params: params)
+
+        case _ where Self.navigationActions.contains(action):
+            if handler(for: action) != nil {
+                return try await runHost(action, params: session.navigationParams(action, params: params, trigger: trigger))
+            }
+            let navigation = try session.navigationWrite(action, params: params, trigger: trigger)
+            write(as: origin) { session.apply(navigation) }
+            return .completed
 
         default:
             if handler(for: action) != nil { return try await runHost(action, params: params) }
@@ -228,7 +248,7 @@ public final class ActionDispatcher {
 
     /// `onSuccess` / `onError`: `{ "set": { ptr: value } }` or `{ "action", "params"? }`.
     private func runFollowUp(
-        _ followUp: JSONValue, error: Error?, origin: ActionOrigin?, while isCurrent: () -> Bool
+        _ followUp: JSONValue, error: Error?, origin: ActionOrigin?, trigger: InstancePath?, while isCurrent: () -> Bool
     ) async -> Bool {
         if let assignments = followUp["set"]?.objectValue {
             // Literal pointers: they run unless the chain's item was retired by something else.
@@ -241,7 +261,7 @@ public final class ActionDispatcher {
             }
             write(as: origin) { session.store.update(writes) }
         } else if let binding = ActionBinding(json: followUp) {
-            return await run(binding, origin: origin, while: isCurrent)
+            return await run(binding, origin: origin, trigger: trigger, while: isCurrent)
         } else if followUp["navigate"] != nil {
             Logger.jsonRender.info("onSuccess.navigate is not supported by the SwiftUI runtime")
         }

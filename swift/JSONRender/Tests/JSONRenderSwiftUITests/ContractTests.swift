@@ -77,6 +77,17 @@ struct ContractTests {
         "BarChart": ["color"],
     ]
 
+    /// Declared props of app-structure components that something other than their own renderer
+    /// reads: the plan (a destination's `route`), the parent (a `TabView` reads its tabs' label
+    /// props, a screen's toolbar its items' `placement`), or the `push` a link runs (its `params`
+    /// and `stack`, resolved as action params when it runs).
+    private static let structuralReads: [String: Set<String>] = [
+        "NavigationDestination": ["route"],
+        "Tab": ["title", "systemImage", "badge", "value"],
+        "ToolbarItem": ["placement"],
+        "NavigationLink": ["params", "stack"],
+    ]
+
     /// Compatibility: the chart model every chart shares has always read these BarChart-only
     /// props for line, area and pie charts too (a LineChart spec with `maxCategories` gets an
     /// Other bucket, `horizontal` sizes its height). Kept so forms specs render as before, and
@@ -146,6 +157,7 @@ struct ContractTests {
             .subtracting(Self.runtimeProps.intersection(declared.props.keys))
             .subtracting(contract.bindable)
             .subtracting(Self.unrecordedReads[type] ?? [])
+            .subtracting(catalog.name == "swiftui-screen" ? Self.structuralReads[type] ?? [] : [])
         #expect(unread.isEmpty, "\(name) never reads declared props: \(unread.sorted())")
     }
     #endif

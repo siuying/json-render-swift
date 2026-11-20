@@ -11,6 +11,10 @@
 /// ``RepeatConfig/hasSupportedPath``) renders nothing, so it declares nothing and its children are
 /// not followed.
 ///
+/// A `NavigationStack`'s `path` (bound with `$bindState`, or `$bindItem` inside a repeat item) is
+/// declared like a `repeat` over it: its `NavigationDestination` children render per entry, its other
+/// children (the root content) outside it.
+///
 /// The walk follows every child reference from the root (the plan's limits don't apply), visiting
 /// each element once per enclosing repeat array, and never nests a `repeat` element inside itself
 /// (a cycle renders nothing). A graph that would take more than ``maxVisits`` visits, or a
@@ -26,6 +30,13 @@ struct RepeatDeclarations: Sendable {
         var anyItem: Int?
         /// Set when a `repeat` expands the array at this location.
         var isRepeated = false
+    }
+
+    /// Where an element renders: the array node of its nearest enclosing `repeat` (`nil` outside
+    /// any), and the item-relative `repeat` elements enclosing it.
+    private struct Context: Hashable {
+        let array: Int?
+        let relativeRepeats: [String]
     }
 
     static let maxVisits = 200_000
@@ -66,12 +77,6 @@ struct RepeatDeclarations: Sendable {
     /// Adds the declarations of `spec`'s `repeat` elements reachable from its root.
     mutating func declare(_ spec: Spec) {
         guard isComplete, spec.hasRepeats, let root = spec.root, spec.elements[root] != nil else { return }
-        /// Where an element renders: the array node of its nearest enclosing `repeat` (`nil`
-        /// outside any), and the item-relative `repeat` elements enclosing it.
-        struct Context: Hashable {
-            let array: Int?
-            let relativeRepeats: [String]
-        }
         struct Visit: Hashable {
             let key: String
             let context: Int
@@ -84,7 +89,26 @@ struct RepeatDeclarations: Sendable {
         while let visit = pending.popLast() {
             guard let element = spec.elements[visit.key] else { continue }
             var context = visit.context
-            if let config = element.repeat {
+            var itemContext: Int?
+            if element.type == NavigationElements.stack {
+                // The path's entries: only the destinations render per entry.
+                guard let node = stackNode(of: element, in: contexts[visit.context]) else {
+                    if !isComplete { return }
+                    for child in element.children where spec.elements[child]?.type != NavigationElements.destination {
+                        guard enqueue(child, context: visit.context) else { return }
+                    }
+                    continue
+                }
+                nodes[node].isRepeated = true
+                let next = Context(array: node, relativeRepeats: contexts[visit.context].relativeRepeats)
+                if let id = contextIDs[next] {
+                    itemContext = id
+                } else {
+                    itemContext = contexts.count
+                    contextIDs[next] = contexts.count
+                    contexts.append(next)
+                }
+            } else if let config = element.repeat {
                 guard config.hasSupportedPath else { continue }
                 let enclosing = contexts[visit.context]
                 let node: Int?
@@ -122,15 +146,45 @@ struct RepeatDeclarations: Sendable {
                 }
             }
             for child in element.children {
-                visits += 1
-                guard visits <= Self.maxVisits, nodes.count <= Self.maxVisits else {
-                    isComplete = false
-                    return
-                }
-                let next = Visit(key: child, context: context)
-                if visited.insert(next).inserted { pending.append(next) }
+                let childContext = itemContext.flatMap { spec.elements[child]?.type == NavigationElements.destination ? $0 : nil } ?? context
+                guard enqueue(child, context: childContext) else { return }
             }
         }
+
+        /// Queues `child` in `context`; `false` once the walk is over budget.
+        func enqueue(_ child: String, context: Int) -> Bool {
+            visits += 1
+            guard visits <= Self.maxVisits, nodes.count <= Self.maxVisits else {
+                isComplete = false
+                return false
+            }
+            let next = Visit(key: child, context: context)
+            if visited.insert(next).inserted { pending.append(next) }
+            return true
+        }
+    }
+
+    /// The trie node of a stack's `path` array in `context`: its `$bindState` pointer, or its
+    /// `$bindItem` field of the enclosing item; `nil` when it binds neither (or the pointer is not
+    /// supported). Marks the declarations incomplete for an over-long pointer.
+    private mutating func stackNode(of element: Element, in context: Context) -> Int? {
+        guard let path = element.props["path"] else { return nil }
+        if let pointer = path["$bindState"]?.stringValue {
+            let tokens = Self.tokens(pointer)
+            guard RepeatConfig.hasCanonicalIndices(pointer) else { return nil }
+            guard tokens.count <= Self.maxPointerTokens else {
+                isComplete = false
+                return nil
+            }
+            return insert(tokens: tokens, from: 0)
+        }
+        guard let field = path["$bindItem"]?.stringValue, let array = context.array, RepeatConfig.hasCanonicalIndices(field) else { return nil }
+        let tokens = Self.tokens(field)
+        guard tokens.count <= Self.maxPointerTokens else {
+            isComplete = false
+            return nil
+        }
+        return insert(tokens: tokens, from: anyItem(of: array))
     }
 
     /// The outermost locations a `repeat` expands, as tokens from the state root: each is a

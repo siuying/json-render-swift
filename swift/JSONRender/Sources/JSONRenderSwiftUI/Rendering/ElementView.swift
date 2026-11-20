@@ -65,12 +65,22 @@ struct ElementView: View, Equatable {
             // Whether modifiers apply depends only on the registry and the type, never on
             // the props, so adding or removing a modifier keeps the subtree's identity.
             if registry.appliesStyleModifiers && !registry.selfStyledTypes.contains(type) {
-                render(context).modifier(context.styleModifier())
+                attached(render(context).modifier(context.styleModifier()), context)
             } else {
-                render(context)
+                attached(render(context), context)
             }
         } else {
             UnknownComponentView(type: type)
+        }
+    }
+
+    /// `view` with the element's sheets and toolbar items attached (``AttachedChildren``).
+    @ViewBuilder
+    private func attached(_ view: some View, _ context: ComponentContext) -> some View {
+        if let attachments = AttachedChildren.modifier(for: context) {
+            view.modifier(attachments)
+        } else {
+            view
         }
     }
 }
@@ -89,6 +99,9 @@ public struct ElementChildren: View {
     @Environment(\.jsonRenderListRows) private var listRows
     /// The path of the element whose children these are.
     let parent: InstancePath
+    /// Which planned children render here: by default every child but the ones attached to the
+    /// element instead of laid out (``PlannedChild/isAttachment(in:)``).
+    var selection: ChildSelection = .inPlace
     /// Called when the last visible row appears, with that row's lifetime as of the render that
     /// made it the end (see ``endReached(_:)``).
     var lastChildAppeared: (@MainActor (_ row: InstanceLifetime) -> Void)?
@@ -102,6 +115,7 @@ public struct ElementChildren: View {
     public var body: some View {
         if !keys.isEmpty {
             if let node = session.planNode(at: parent) {
+                let children = selection.children(of: node, spec: session.spec)
                 if let listRows {
                     ListChildren(node: node, parent: parent, rows: listRows)
                 } else if let lastChildAppeared {
@@ -109,7 +123,7 @@ public struct ElementChildren: View {
                     // row that does.
                     let last = session.lastVisibleRow(of: node, parent: parent)?.id
                     let complete = session.collectionIsComplete(parent)
-                    ForEach(node.children) { child in
+                    ForEach(children) { child in
                         let isLast = complete && child.id == last
                         // The end row's lifetime as of this render: a callback from a row that has
                         // since been retired or stopped being the end runs nothing.
@@ -120,7 +134,7 @@ public struct ElementChildren: View {
                             })
                     }
                 } else {
-                    ForEach(node.children) { child in
+                    ForEach(children) { child in
                         ElementView(child: child, parent: parent)
                     }
                 }
@@ -176,8 +190,9 @@ extension FormSession {
     /// Checks children from the end, so usually only the last one.
     func lastVisibleRow(of node: PlanNode, parent: InstancePath) -> PlannedChild? {
         let hasItems = node.children.contains { $0.item != nil }
+        let spec = spec
         return node.children.last { child in
-            (!hasItems || child.item != nil) && visibleInstance(
+            (!hasItems || child.item != nil) && !child.isAttachment(in: spec) && visibleInstance(
                 key: child.key, item: child.item, scope: child.scope, itemFilter: child.itemFilter, parent: parent,
                 readsItem: false
             ) != nil

@@ -27,6 +27,22 @@ struct InteractionContractTests {
         "TextField": (["value": ""], [:]),
         "SecureField": (["value": ""], [:]),
         "List": (["selection": .null], [:]),
+        "NavigationStack": (["path": [["id": "a", "route": "next"]]], [:]),
+        "TabView": (["selection": "one"], [:]),
+        "Sheet": (["isPresented": true, "item": ["id": "x"]], [:]),
+    ]
+
+    /// Children some components need to be driven: a stack's destination, a tab view's tabs.
+    private static let children: [String: [String: JSONValue]] = [
+        "NavigationStack": [
+            "next": ["type": "NavigationDestination", "props": ["route": "next"], "children": ["label"]],
+            "label": ["type": "Text", "props": ["content": "Next"]],
+        ],
+        "TabView": [
+            "one": ["type": "Tab", "props": ["title": "One", "value": "one"], "children": ["label"]],
+            "two": ["type": "Tab", "props": ["title": "Two", "value": "two"], "children": ["label"]],
+            "label": ["type": "Text", "props": ["content": "Tab"]],
+        ],
     ]
 
     /// Collections are driven through their rows: one row per item of `/rows`.
@@ -66,6 +82,10 @@ struct InteractionContractTests {
             root["children"] = ["row"]
             elements["row"] = ["type": "Text", "props": ["content": ["$item": "title"]]]
             state["rows"] = [["id": "a", "title": "Alpha"], ["id": "b", "title": "Beta"]]
+        }
+        if let extra = Self.children[type] {
+            root["children"] = .array(extra.keys.filter { extra[$0]?["type"] != "Text" }.sorted().map(JSONValue.string))
+            elements.merge(extra) { $1 }
         }
         elements["root"] = .object(root)
         let session = FormSession(spec: screenSpec(elements, state: .object(state)))
@@ -120,6 +140,22 @@ struct InteractionContractTests {
             try await host.node(role: "AXButton").press()
             try await host.customAction(named: "Delete").perform()
             try await host.customAction(named: "Refresh").perform()
+        },
+        // The link's press runs before its push (which has no stack here).
+        "NavigationLink": pressButton,
+        // The system back button (a toolbar item on macOS) pops the path.
+        "NavigationStack": { host in try await host.toolbarNode(role: "AXButton", item: "com.apple.SwiftUI.navigationStack.back").press() },
+        // A click on the tab bar (an accessibility press there ends the process once a sheet is
+        // presented later).
+        "TabView": { host in
+            let tab = try await host.toolbarNode(role: "AXRadioButton", label: "Two")
+            let frame = try #require(tab.object.value(forKey: "accessibilityFrame") as? NSRect)
+            host.window.click(atScreenPoint: NSPoint(x: frame.midX, y: frame.midY))
+        },
+        // Escape dismisses the sheet, as the system does.
+        "Sheet": { host in
+            host.window.makeKeyAndOrderFront(nil)
+            try await host.wait { host.window.attachedSheet }.cancelOperation(nil)
         },
         // endReached: the last row appears when the stack is shown.
         "LazyVStack": { _ in },
@@ -208,6 +244,18 @@ final class InteractionHost {
         }
     }
 
+    /// The first accessibility node with `role` (and `label`) inside the window's toolbar items
+    /// (with identifier `item`, when given): where macOS puts a stack's back button and a tab bar.
+    func toolbarNode(role: String, label: String? = nil, item: String? = nil) async throws -> AccessibilityObject {
+        window.makeKeyAndOrderFront(nil)
+        return try await wait {
+            let views = (window.toolbar?.items ?? []).filter { item == nil || $0.itemIdentifier.rawValue == item }.compactMap(\.view)
+            return accessibilityObjects(from: views).lazy.map(AccessibilityObject.init).first {
+                $0.role == role && (label == nil || $0.label == label)
+            }
+        }
+    }
+
     /// Every accessibility node, SwiftUI's and AppKit's.
     func nodes() -> [AccessibilityObject] {
         accessibilityObjects().map(AccessibilityObject.init)
@@ -227,10 +275,10 @@ final class InteractionHost {
         }
     }
 
-    private func accessibilityObjects() -> [NSObject] {
+    private func accessibilityObjects(from roots: [NSObject]? = nil) -> [NSObject] {
         var visited = Set<ObjectIdentifier>()
         var result: [NSObject] = []
-        var pending: [NSObject] = [root]
+        var pending: [NSObject] = roots ?? [root]
         while let object = pending.popLast() {
             guard visited.insert(ObjectIdentifier(object)).inserted else { continue }
             result.append(object)

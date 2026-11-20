@@ -129,6 +129,8 @@ public final class FormSession {
     @ObservationIgnored var renderPlanCache: RenderPlan?
     /// ``RenderPlan/repeatSources`` by pointer, for the plan of ``planRevision``.
     @ObservationIgnored var repeatSourceIndexCache: (revision: Int, index: PointerIndex<Int>)?
+    /// ``RenderPlan/presentations`` by pointer, for the plan of ``planRevision``.
+    @ObservationIgnored var presentationIndexCache: (revision: Int, index: PointerIndex<Int>)?
     /// Planned children of each container instance (see ``PlanNode``).
     @ObservationIgnored var planNodes: [InstancePath: PlanNode] = [:]
     /// Incremented on every re-plan (observed by containers not planned yet).
@@ -281,9 +283,9 @@ public final class FormSession {
     /// the lifetime of its instance (outside a repeat, of the field's first instance).
     private func issuedFields(mounts: inout MountResolver, includeHidden: Bool = false) -> [FormField] {
         let plan = mounts.plan
-        return FormField.fields(mounts: &mounts, includeHidden: includeHidden) { instance in
+        return FormField.fields(mounts: &mounts, includeHidden: includeHidden, lifetime: { instance in
             self.lifetime(at: plan.path(to: instance)).id
-        }
+        })
     }
 
     /// Runs validation for one field and records the result. A field outside a repeat validates
@@ -400,10 +402,13 @@ public final class FormSession {
 
     // MARK: Events & actions
 
-    /// Dispatches the bindings an element declares for `event` (e.g. `"press"`).
+    /// Dispatches the bindings an element declares for `event` (e.g. `"press"`), as from the
+    /// element's first planned instance (navigation actions and `submit` act for the screen it is on).
     public func emit(_ event: String, from elementKey: String, datum: JSONValue? = nil) async {
         guard let bindings = spec?.elements[elementKey]?.on[event] else { return }
-        await actions.dispatch(bindings, datum: datum)
+        let plan = renderPlan
+        let trigger = plan.instancesByKey[elementKey]?.first.map(plan.path(to:))
+        await actions.run(bindings, datum: datum, trigger: trigger, while: { true })
     }
 
     /// Dispatches `elementKey`'s bindings for `event` for the instance whose lifetime is `origin`
@@ -420,8 +425,20 @@ public final class FormSession {
             Logger.jsonRender.info("\(event, privacy: .public) from \(lifetime.path.description, privacy: .public) after its lifetime ended: ignored")
             return
         }
-        guard !lifetime.path.items.isEmpty else { return await actions.dispatch(bindings, datum: datum) }
-        await actions.run(bindings, datum: datum, origin: origin(for: lifetime), while: { true })
+        await run(bindings, as: lifetime, datum: datum)
+    }
+
+    /// Runs `bindings` as a chain of the instance whose lifetime is `lifetime` (see
+    /// ``emit(_:from:origin:datum:)``); `false` when it halted. Nothing runs once the lifetime ended.
+    /// A chain from a repeat item or a route entry, or from inside a `Sheet`, acts for its instance
+    /// (``ActionOrigin``): it halts once something else ends that lifetime (a pop, a dismissal).
+    @discardableResult
+    func run(_ bindings: [ActionBinding], as lifetime: InstanceLifetime, datum: JSONValue? = nil) async -> Bool {
+        guard lifetime.isLive else { return false }
+        guard !lifetime.path.items.isEmpty || isInsidePresentation(lifetime.path) else {
+            return await actions.run(bindings, datum: datum, trigger: lifetime.path, while: { true })
+        }
+        return await actions.run(bindings, datum: datum, origin: origin(for: lifetime), trigger: lifetime.path, while: { true })
     }
 
     /// Runs an action by name; `params` may contain expressions.

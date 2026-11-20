@@ -120,12 +120,20 @@ extension FormSession {
     // MARK: Repeat sources
 
     /// Whether `change` inserted, removed or moved an item the plan expanded (or changed the
-    /// length of an expanded array), so the plan must be rebuilt. A write inside one item
-    /// checks that item's key only; typing in a row never re-plans.
+    /// length of an expanded array, a stack's path included), or presented or dismissed a `Sheet`,
+    /// so the plan must be rebuilt. A write inside one item checks that item's key only; typing in
+    /// a row never re-plans.
     func changeAffectsRepeats(_ change: StateStore.Change) -> Bool {
-        guard let plan = renderPlanCache, !plan.repeatSources.isEmpty else { return false }
+        guard let plan = renderPlanCache else { return false }
         // Canonical like the sources: `/groups/0foo` writes the item `/groups/0`.
         let canonical = change.pointers.map { JSONPointer.canonical($0, in: change.newState) }
+        if !plan.presentations.isEmpty {
+            for instance in Set(presentationIndex(of: plan).related(to: canonical)) {
+                guard let presentation = plan.presentations[instance] else { continue }
+                if presentation.isPresented(in: change.newState) != presentation.presented { return true }
+            }
+        }
+        guard !plan.repeatSources.isEmpty else { return false }
         let written = canonical.map(PointerPath.init)
         // Only the sources at, above or below a written location.
         for index in repeatSourceIndex(of: plan).related(to: canonical) {
@@ -149,6 +157,17 @@ extension FormSession {
             }
         }
         return false
+    }
+
+    /// The plan's `Sheet` instances by the pointer that presents them (built once per plan).
+    private func presentationIndex(of plan: RenderPlan) -> PointerIndex<Int> {
+        if let cached = presentationIndexCache, cached.revision == planRevision { return cached.index }
+        var index = PointerIndex<Int>()
+        for (instance, presentation) in plan.presentations {
+            for pointer in presentation.pointers { index.insert(instance, at: pointer) }
+        }
+        presentationIndexCache = (planRevision, index)
+        return index
     }
 
     /// The plan's repeat sources by pointer (built once per plan).

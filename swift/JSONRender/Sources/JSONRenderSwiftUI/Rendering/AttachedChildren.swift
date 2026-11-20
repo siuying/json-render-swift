@@ -1,0 +1,88 @@
+import SwiftUI
+
+/// Which of a container's planned children render in its layout.
+enum ChildSelection: Sendable {
+    /// Every child but attachments (``PlannedChild/isAttachment(in:)``).
+    case inPlace
+    /// A `NavigationStack`'s root content: in-place children that are not path entries.
+    case rootContent
+
+    @MainActor func children(of node: PlanNode, spec: Spec?) -> [PlannedChild] {
+        node.children.filter { child in
+            guard !child.isAttachment(in: spec) else { return false }
+            return self == .inPlace || child.item == nil
+        }
+    }
+}
+
+extension PlannedChild {
+    /// Whether the child is attached to its parent rather than laid out in it: a `Sheet` (a
+    /// presentation of the parent) or a `ToolbarItem` (part of the toolbar of the parent's screen).
+    func isAttachment(in spec: Spec?) -> Bool {
+        guard let type = spec?.elements[key]?.type else { return false }
+        return NavigationElements.attachmentTypes.contains(type)
+    }
+}
+
+/// Attaches an element's `Sheet` children (presentations, anchored in its background) and
+/// `ToolbarItem` children (its screen's toolbar) to the element's view. Applied only to elements
+/// whose `children` name such an element, so it doesn't change the identity of any other element;
+/// an element gaining its first attachment while streaming rebuilds its subtree once (values live in
+/// state and in the session, so only focus and scroll position reset). A `NavigationStack` and a
+/// `Sheet` put their toolbar items inside the navigation they create themselves.
+struct AttachedChildren: ViewModifier {
+    let parent: InstancePath
+    let toolbar: Bool
+    @Environment(FormSession.self) private var session
+
+    @MainActor
+    static func modifier(for context: ComponentContext) -> AttachedChildren? {
+        guard let spec = context.session.storedSpecValue, context.rendersChildren,
+              context.element.children.contains(where: { spec.elements[$0].map { NavigationElements.attachmentTypes.contains($0.type) } ?? false })
+        else { return nil }
+        let ownToolbar: Set<String> = [NavigationElements.stack, NavigationElements.sheet]
+        return AttachedChildren(parent: context.path, toolbar: !ownToolbar.contains(context.element.type))
+    }
+
+    func body(content: Content) -> some View {
+        let node = session.planNode(at: parent)
+        let spec = session.spec
+        let sheets = node?.children.filter { spec?.elements[$0.key]?.type == NavigationElements.sheet } ?? []
+        let items = toolbar ? (node?.children.filter { spec?.elements[$0.key]?.type == NavigationElements.toolbarItem } ?? []) : []
+        content
+            .background {
+                ForEach(sheets) { sheet in
+                    ElementView(child: sheet, parent: parent)
+                }
+            }
+            .toolbar {
+                ToolbarItems(items: items, parent: parent, spec: spec)
+            }
+    }
+}
+
+/// `ToolbarItem` children as toolbar content, each at its `placement`.
+struct ToolbarItems: ToolbarContent {
+    let items: [PlannedChild]
+    let parent: InstancePath
+    let spec: Spec?
+
+    var body: some ToolbarContent {
+        ForEach(items) { item in
+            ToolbarItem(placement: ToolbarItemComponent.placement(spec?.elements[item.key]?.props["placement"]?.stringValue)) {
+                ElementView(child: item, parent: parent)
+            }
+        }
+    }
+}
+
+/// Resets what a container passes to its descendants for the content of a new screen (a pushed
+/// destination, a sheet, a tab): it is not inside the presenting `Form` or `List`.
+struct ScreenEnvironment: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .environment(\.jsonRenderInsideForm, false)
+            .environment(\.jsonRenderListRows, nil)
+            .environment(\.jsonRenderInListRow, false)
+    }
+}

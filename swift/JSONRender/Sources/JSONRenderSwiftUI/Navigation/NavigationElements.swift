@@ -1,0 +1,93 @@
+import Foundation
+
+/// The component types that structure an app in the `swiftui-screen` catalog, and how the runtime
+/// reads them. Navigation is state: where the user is (a stack's path, the selected tab, whether a
+/// sheet is presented) lives at spec-declared pointers, so it streams, binds, resets and is read and
+/// written by the host and by actions like any other state.
+///
+/// - A `NavigationStack`'s `path` is an array of entries `{ "id", "route", "params"? }` at the
+///   pointer its `path` prop binds. The plan expands it like a keyed `repeat` (``RenderPlan``): one
+///   item per entry, identified by its `id`, rendering the `NavigationDestination` child whose
+///   `route` matches; inside it `$item` is the entry (`{ "$item": "params/id" }`). Popping removes
+///   the entry, and with it the lifetimes of everything on that screen.
+/// - A `Sheet`'s children are planned only while its `isPresented` (or `item`) is set, so dismissing
+///   it ends the lifetimes of what it showed.
+/// - Every `Tab` of a `TabView` and every column of a `NavigationSplitView` stays planned whether or
+///   not it is on screen: switching tabs keeps drafts, errors and chains.
+enum NavigationElements {
+    static let stack = "NavigationStack"
+    static let destination = "NavigationDestination"
+    static let link = "NavigationLink"
+    static let tabView = "TabView"
+    static let tab = "Tab"
+    static let splitView = "NavigationSplitView"
+    static let sheet = "Sheet"
+    static let toolbarItem = "ToolbarItem"
+
+    /// How a stack identifies its entries: by their `id` field.
+    static let entryKey = "id"
+
+    /// The most entries a `push` leaves on a stack's path; a push past it is refused, so a chain
+    /// pushing in a loop stops.
+    static let maxPathLength = 64
+
+    /// Children a container never lays out in place: sheets are attached to their parent as a
+    /// presentation, toolbar items to the toolbar of the screen they are on.
+    static let attachmentTypes: Set<String> = [sheet, toolbarItem]
+
+    /// Elements that bound what an action validates by default (``FormSession/submitFields(trigger:scope:)``).
+    static let validationBoundaries: Set<String> = ["Form", tab, sheet, destination]
+
+    /// The pointer a prop binds with `$bindState` (or, in `scope`, `$bindItem`).
+    static func boundPointer(_ prop: String, of element: Element, scope: RepeatScope?) -> String? {
+        guard let value = element.props[prop] else { return nil }
+        return Expressions.bindings(in: [prop: value], scope: scope)[prop]
+    }
+
+    /// The `NavigationDestination` child of a stack element for `route` (the first one declaring
+    /// it), among the elements of `spec`.
+    static func destination(for route: String, in stack: Element, spec: Spec) -> String? {
+        stack.children.first { key in
+            guard let child = spec.elements[key], child.type == destination else { return false }
+            return child.props["route"]?.stringValue == route
+        }
+    }
+
+    /// The routes a stack declares, in order.
+    static func routes(of stack: Element, spec: Spec) -> [String] {
+        stack.children.compactMap { key in
+            guard let child = spec.elements[key], child.type == destination else { return nil }
+            return child.props["route"]?.stringValue
+        }
+    }
+
+    /// The value a `Tab` is selected by: its `value` prop, else its element key.
+    static func tabValue(key: String, element: Element) -> JSONValue {
+        switch element.props["value"] {
+        case .string(let value)?: .string(value)
+        case .number(let value)?: .number(value)
+        default: .string(key)
+        }
+    }
+
+    /// Whether a presentation's bound value presents it: `true`, or any value but `null` and
+    /// `false` for an `item` binding.
+    static func isPresented(_ value: JSONValue?) -> Bool {
+        switch value {
+        case nil, .null?, .bool(false)?: false
+        default: true
+        }
+    }
+}
+
+/// Why a navigation action did nothing. Thrown by the navigation built-ins, so a chain with
+/// `onError` runs it, and one without stops.
+public struct NavigationError: Error, LocalizedError, Hashable, Sendable {
+    public var message: String
+
+    public init(_ message: String) {
+        self.message = message
+    }
+
+    public var errorDescription: String? { message }
+}

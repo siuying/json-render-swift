@@ -32,8 +32,9 @@ final class ActionOrigin {
     /// The placements' lifetimes, in render order.
     private let lifetimes: [InstanceLifetime]
     private let store: StateStore
-    /// Where a lifetime's instance is planned now.
-    private let locate: (InstanceLifetime) -> RenderPlan.ItemScope?
+    /// Where a lifetime's instance is planned now: `.some(nil)` outside any repeat (e.g. in a
+    /// sheet), `nil` when it is not planned.
+    private let locate: (InstanceLifetime) -> RenderPlan.ItemScope??
     private var snapshot: RepeatScope?
     /// The lifetime the chain last acted through.
     private var current: InstanceLifetime?
@@ -43,7 +44,7 @@ final class ActionOrigin {
     /// One of the chain's own state built-ins is running.
     private(set) var isRunningOwnStep = false
 
-    init(lifetimes: [InstanceLifetime], store: StateStore, locate: @escaping (InstanceLifetime) -> RenderPlan.ItemScope?) {
+    init(lifetimes: [InstanceLifetime], store: StateStore, locate: @escaping (InstanceLifetime) -> RenderPlan.ItemScope??) {
         self.lifetimes = lifetimes
         self.store = store
         self.locate = locate
@@ -84,9 +85,9 @@ final class ActionOrigin {
     func target() -> ActionTarget {
         if !detached {
             for lifetime in lifetimes where lifetime.isLive {
-                guard let scope = locate(lifetime) else { continue }
+                guard case .some(let planned) = locate(lifetime) else { continue }
                 current = lifetime
-                snapshot = RepeatScope(item: store.peek(at: scope.basePath), index: scope.index, basePath: scope.basePath)
+                snapshot = planned.map { RepeatScope(item: store.peek(at: $0.basePath), index: $0.index, basePath: $0.basePath) }
                 return ActionTarget(scope: snapshot)
             }
             detached = true
@@ -105,6 +106,12 @@ extension ActionBinding {
         "pushState": ["statePath", "clearStatePath"],
         "removeState": ["statePath", "index"],
         "resetForm": ["statePath"],
+        "push": ["stack"],
+        "pop": ["stack"],
+        "popToRoot": ["stack"],
+        "selectTab": ["tabView"],
+        "present": ["sheet"],
+        "dismiss": ["sheet"],
     ]
 
     /// Whether the binding is a state built-in whose destination is computed: a destination param

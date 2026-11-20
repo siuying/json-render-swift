@@ -5,7 +5,8 @@ extension FormSession {
 
     /// The lifetime of the instance at `path` (``InstanceLifetime``): its live lifetime, started
     /// with the instance's current lineage the first time it is asked for. A path inside a repeat
-    /// item that is not planned gets an ended lifetime, so a view rendering a removed row once more
+    /// item (a stack's route entries included) or a `Sheet` that is not planned gets an ended
+    /// lifetime, so a view rendering a removed row, a popped screen or a dismissed sheet once more
     /// can't start one. Reading it observes whether it is live, so a view rendering the instance
     /// re-renders (and picks up a new lifetime) when it ends.
     func lifetime(at path: InstancePath) -> InstanceLifetime {
@@ -15,11 +16,17 @@ extension FormSession {
         } else {
             let plan = renderPlan
             let instance = plan.instance(at: path)
-            if !path.items.isEmpty, instance == nil { return .ended(at: path) }
+            if instance == nil, !path.items.isEmpty || isInsidePresentation(path) { return .ended(at: path) }
             lifetime = localValues.lifetime(at: path, lineage: instance.map { plan.lineage(of: $0) } ?? [])
         }
         _ = lifetime.isLive
         return lifetime
+    }
+
+    /// Whether `path` is below a `Sheet` (whose children are planned only while it is presented).
+    func isInsidePresentation(_ path: InstancePath) -> Bool {
+        guard let spec = storedSpecValue else { return false }
+        return path.steps.dropLast().contains { spec.elements[$0.key]?.type == NavigationElements.sheet }
     }
 
     /// The origin of an action chain for the instance whose lifetime is `lifetime`: its item, where
@@ -33,7 +40,7 @@ extension FormSession {
     func origin(for lifetimes: [InstanceLifetime]) -> ActionOrigin {
         ActionOrigin(lifetimes: lifetimes, store: store) { [weak self] lifetime in
             guard let self, let instance = renderPlan.instance(at: lifetime.path) else { return nil }
-            return renderPlan.instances[instance].scope
+            return .some(renderPlan.instances[instance].scope)
         }
     }
 

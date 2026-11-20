@@ -53,14 +53,14 @@ extension FormSession {
                 let others = (plan.watcherInstances[watcher] ?? []).filter { $0 != instance }
                 origin = self.origin(for: ([instance] + others).map { lifetime(at: plan.path(to: $0)) })
             }
-            startWatcher(watcher, origin: origin, bindings: triggered[watcher.key] ?? [])
+            startWatcher(watcher, origin: origin, trigger: plan.path(to: instance), bindings: triggered[watcher.key] ?? [])
         }
         #if DEBUG
         watcherMountChecks += mounts.evaluated
         #endif
     }
 
-    private func startWatcher(_ watcher: RenderPlan.WatcherID, origin: ActionOrigin?, bindings: [ActionBinding]) {
+    private func startWatcher(_ watcher: RenderPlan.WatcherID, origin: ActionOrigin?, trigger: InstancePath, bindings: [ActionBinding]) {
         watchTasks[watcher]?.task.cancel()
         let id = UUID()
         let generation = generation
@@ -69,6 +69,7 @@ extension FormSession {
             await actions.run(
                 bindings,
                 origin: origin,
+                trigger: trigger,
                 while: {
                     // Its own step removed its item: like an event's chain, it goes on with the
                     // item's last data until a newer run supersedes it or a new root loads.
@@ -122,6 +123,7 @@ extension FormSession {
             await actions.run(
                 bindings,
                 origin: origin,
+                trigger: path,
                 while: {
                     // A chain whose own step removed the container's item goes on (``ActionOrigin``).
                     !Task.isCancelled && generation == self.generation && self.containerTasks[chain]?.id == id
@@ -182,8 +184,9 @@ extension FormSession {
 
     private func listEnd(of node: PlanNode, parent: InstancePath) -> (path: InstancePath, count: Int)? {
         let isSection = { (child: PlannedChild) in self.spec?.elements[child.key]?.type == "Section" }
+        let spec = spec
         let visible = node.children.filter {
-            visibleInstance(key: $0.key, item: $0.item, scope: $0.scope, itemFilter: $0.itemFilter, parent: parent, readsItem: false) != nil
+            !$0.isAttachment(in: spec) && visibleInstance(key: $0.key, item: $0.item, scope: $0.scope, itemFilter: $0.itemFilter, parent: parent, readsItem: false) != nil
         }
         let itemRows = visible.filter { $0.item != nil && !isSection($0) }
         if let last = itemRows.last { return (parent.appending(last.key, item: last.item), itemRows.count) }

@@ -4,7 +4,8 @@ extension ComponentRegistry {
     /// Native SwiftUI renderers for every component in the `swiftui-screen` catalog: layout
     /// (`ScrollView`, stacks, `Grid`, `Card`, …), collections (`List`, lazy stacks and
     /// `LazyVGrid`), display (`Markdown`, `Image`, `Badge`, …),
-    /// `Button`, and every forms and chart component. It applies the screen style modifier
+    /// `Button`, app structure (`NavigationStack`, `TabView`, `NavigationSplitView`, `Sheet`,
+    /// `ToolbarItem`, `Menu`), and every forms and chart component. It applies the screen style modifier
     /// props (``appliesStyleModifiers``), with tokens resolved through ``JSONRenderTheme``.
     ///
     /// ```swift
@@ -45,6 +46,21 @@ extension ComponentRegistry {
         registry.register("Image", contract: ImageComponent.contract) { ImageComponent(context: $0) }
         registry.register("Badge", contract: BadgeComponent.contract) { BadgeComponent(context: $0) }
         registry.register("ProgressView", contract: ProgressViewComponent.contract) { ProgressViewComponent(context: $0) }
+
+        // App structure: navigation, tabs, sidebar and presentation (``NavigationElements``).
+        registry.register("NavigationStack", contract: NavigationStackComponent.contract) { NavigationStackComponent(context: $0) }
+        registry.register("NavigationDestination", contract: NavigationDestinationComponent.contract) {
+            NavigationDestinationComponent(context: $0)
+        }
+        registry.register("NavigationLink", contract: NavigationLinkComponent.contract) { NavigationLinkComponent(context: $0) }
+        registry.register("NavigationSplitView", contract: NavigationSplitViewComponent.contract) {
+            NavigationSplitViewComponent(context: $0)
+        }
+        registry.register("TabView", contract: TabViewComponent.contract) { TabViewComponent(context: $0) }
+        registry.register("Tab", contract: TabComponent.contract) { TabComponent(context: $0) }
+        registry.register("Sheet", contract: SheetComponent.contract) { SheetComponent(context: $0) }
+        registry.register("ToolbarItem", contract: ToolbarItemComponent.contract) { ToolbarItemComponent(context: $0) }
+        registry.register("Menu", contract: MenuComponent.contract) { MenuComponent(context: $0) }
         return registry
     }()
 }

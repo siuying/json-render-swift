@@ -15,7 +15,8 @@ public struct Spec: Sendable, Hashable {
     public let elements: [String: Element]
     /// Initial state (`spec.state`), if present.
     public let state: JSONValue?
-    /// Whether some element declares `repeat`.
+    /// Whether some element declares `repeat` or is a `NavigationStack` (whose path expands like
+    /// one).
     let hasRepeats: Bool
     /// A 128-bit digest of ``json`` (two independently salted hashes), computed once when the
     /// spec is made, in time linear in the document like decoding it.
@@ -51,7 +52,7 @@ public struct Spec: Sendable, Hashable {
         for (key, value) in json["elements"]?.objectValue ?? [:] {
             if let element = Element(json: value) {
                 elements[key] = element
-                hasRepeats = hasRepeats || element.repeat != nil
+                hasRepeats = hasRepeats || element.repeat != nil || element.type == NavigationElements.stack
             }
         }
         self.elements = elements

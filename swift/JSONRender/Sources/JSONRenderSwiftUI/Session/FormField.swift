@@ -101,15 +101,18 @@ public struct FormField: Sendable, Hashable {
     /// Fields among the instances of `mounts.plan`, in render order: each key once outside a
     /// repeat, each instance inside one. Looks only at the plan's field instances (and their
     /// ancestors' visibility), never at which rows a lazy container has realised.
-    /// - Parameter lifetime: the lifetime id of a plan instance, for the fields to hold (outside a
-    ///   repeat, the field's first instance's).
+    /// - Parameters:
+    ///   - isIncluded: which field instances to list (all by default).
+    ///   - lifetime: the lifetime id of a plan instance, for the fields to hold (outside a repeat,
+    ///     the field's first included instance's).
     static func fields(
-        mounts: inout MountResolver, includeHidden: Bool = false, lifetime: ((Int) -> UInt64)? = nil
+        mounts: inout MountResolver, includeHidden: Bool = false, where isIncluded: (Int) -> Bool = { _ in true },
+        lifetime: ((Int) -> UInt64)? = nil
     ) -> [FormField] {
         var listed: Set<String> = []
         var fields: [FormField] = []
         let plan = mounts.plan
-        for instance in plan.fieldInstances where includeHidden || mounts.isMounted(instance) {
+        for instance in plan.fieldInstances where (includeHidden || mounts.isMounted(instance)) && isIncluded(instance) {
             let planned = plan.instances[instance]
             guard let element = mounts.spec.elements[planned.key] else { continue }
             if let itemScope = planned.scope {

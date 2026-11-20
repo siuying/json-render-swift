@@ -117,6 +117,10 @@ extension EnvironmentValues {
     @Entry var jsonRenderListRows: ListRows?
     /// Whether the enclosing `List` row is the one highlighted for the list's selection.
     @Entry var jsonRenderListRowIsSelected = false
+    /// Set inside a `List` row (a `NavigationLink` row shows a disclosure indicator).
+    @Entry var jsonRenderInListRow = false
+    /// Set inside the sidebar column of a `NavigationSplitView`: a `List` there selects natively.
+    @Entry var jsonRenderInSidebar = false
 }
 
 /// Makes a rendered element a `List` row: tappable, highlighted when selected, deletable.
