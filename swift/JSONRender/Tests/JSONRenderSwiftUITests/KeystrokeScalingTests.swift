@@ -2,8 +2,9 @@ import Foundation
 import Testing
 @testable import JSONRenderSwiftUI
 
-/// A keystroke's cost: one write to one row's field touches the fields, observed pointers, arrays
-/// and repeat sources it can affect, not every row.
+/// A keystroke's cost: one write to one row's field touches the observed pointers, arrays and
+/// repeat sources it can affect, not every row. Validation is the exception: every visible field
+/// that shows a result is re-run on every change (cost follows the validated fields).
 @Suite("Keystroke scaling", .serialized)
 @MainActor
 struct KeystrokeScalingTests {
@@ -37,16 +38,15 @@ struct KeystrokeScalingTests {
     }
 
     #if DEBUG
-    /// Everything the write path counts, summed.
+    /// Everything the write path counts apart from validation, summed.
     private func work(_ session: FormSession) -> Int {
         session.store.slotsRefreshed + session.localValues.arraysConsidered + session.localValues.lifetimeChecks
-            + session.repeatSourcesConsidered + session.fieldsConsidered + session.fieldMountChecks
-            + session.watcherDispatchSteps + session.watcherMountChecks
+            + session.repeatSourcesConsidered + session.watcherDispatchSteps + session.watcherMountChecks
     }
 
     /// Twenty keystrokes in different rows cost the same with 4,000 rows as with 1,000, in a flat
-    /// list and in 400 groups: no re-plan, and the same number of fields, observed pointers, arrays
-    /// and repeat sources looked at.
+    /// list and in 400 groups: no re-plan, and the same number of observed pointers, arrays and
+    /// repeat sources looked at.
     @Test(arguments: [false, true])
     func keystrokesDoNotGrowWithUnrelatedRows(_ grouped: Bool) {
         func cost(_ count: Int) -> Int {

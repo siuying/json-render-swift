@@ -17,12 +17,8 @@ struct PointerIndex<Value: Hashable> {
 
     private var nodes = [Node()]
 
-    /// Whether nothing was ever filed.
-    var isEmpty: Bool { nodes.count == 1 && nodes[0].values.isEmpty }
-
-    /// The node `pointer` is filed under (created when missing).
-    @discardableResult
-    mutating func insert(_ value: Value, at pointer: String) -> Int {
+    /// Files `value` under `pointer`.
+    mutating func insert(_ value: Value, at pointer: String) {
         var node = 0
         for token in Self.tokens(pointer) {
             if let child = nodes[node].children[token] {
@@ -34,24 +30,12 @@ struct PointerIndex<Value: Hashable> {
             }
         }
         nodes[node].values.insert(value)
-        return node
-    }
-
-    /// Removes `value` from the node ``insert(_:at:)`` returned.
-    mutating func remove(_ value: Value, from node: Int) {
-        nodes[node].values.remove(value)
-    }
-
-    /// Calls `body` with every value a write at `pointer` can affect (a value may come more than
-    /// once).
-    func forEachRelated(to pointer: String, _ body: (Value) -> Void) {
-        visit(0, Self.tokens(pointer)[...], body)
     }
 
     /// The values a write at any of `pointers` can affect.
     func related(to pointers: [String]) -> Set<Value> {
         var result: Set<Value> = []
-        for pointer in pointers { forEachRelated(to: pointer) { result.insert($0) } }
+        for pointer in pointers { visit(0, Self.tokens(pointer)[...]) { result.insert($0) } }
         return result
     }
 

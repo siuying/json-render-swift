@@ -32,18 +32,7 @@ public final class FormSession {
     @ObservationIgnored public private(set) lazy var actions = ActionDispatcher(session: self)
 
     /// Custom validation functions available to `checks` (built-ins take precedence).
-    @ObservationIgnored public var validators: [String: ValidationFunction] {
-        didSet { validatorsChanged = true }
-    }
-    /// Set when ``validators`` changed: the next state change looks at every validated field.
-    @ObservationIgnored var validatorsChanged = false
-    /// The current plan's fields by bound pointer (``FieldIndex``).
-    @ObservationIgnored var fieldIndexCache: FieldIndex?
-    /// What each validation record's last result read (``runValidation(_:)``), by pointer.
-    @ObservationIgnored var validationDependencies = PointerIndex<FieldValidation.Key>()
-    @ObservationIgnored var validationDependencyNodes: [FieldValidation.Key: [Int]] = [:]
-    /// Validated fields whose dependencies changed while they were hidden: validated once they show.
-    @ObservationIgnored var hiddenStaleFields: Set<FieldValidation.Key> = []
+    @ObservationIgnored public var validators: [String: ValidationFunction]
 
     /// The spec being rendered. May be partial while streaming.
     ///
@@ -155,12 +144,6 @@ public final class FormSession {
     /// Repeat sources a state change compared with its writes (instrumentation for the scaling
     /// tests, DEBUG builds only).
     @ObservationIgnored var repeatSourcesConsidered = 0
-    /// Fields a state change looked at for validation (instrumentation for the scaling tests,
-    /// DEBUG builds only).
-    @ObservationIgnored var fieldsConsidered = 0
-    /// Plan instances whose visibility change validation evaluated (instrumentation for the
-    /// scaling tests, DEBUG builds only).
-    @ObservationIgnored var fieldMountChecks = 0
     #endif
 
     public init(
@@ -204,7 +187,6 @@ public final class FormSession {
                 return true
             }
             localValues.end(where: { _ in true }, lastScope: { Self.lastScope(at: $0, in: previousPlan, state: previousState) })
-            pruneValidationDependencies(keeping: [])
             seeding { store.replace(with: newSeed) }
             rebuildPlan()
             return
@@ -256,7 +238,6 @@ public final class FormSession {
             if case .pointer = key { return false }
             return !declared.contains(key)
         }
-        pruneValidationDependencies(keeping: declared)
         for field in issuedFields(mounts: &mounts) where validation.field(for: field).validated {
             validate(field)
         }
@@ -306,7 +287,21 @@ public final class FormSession {
     @discardableResult
     public func validate(_ field: FormField) -> ValidationResult {
         guard let field = current(field) else { return .passed }
-        let result = runValidation(field)
+        return record(field)
+    }
+
+    /// Runs validation for a field as the current plan has it, and records the result.
+    @discardableResult
+    private func record(_ field: FormField) -> ValidationResult {
+        let state = store.peek(at: "") ?? .object([:])
+        let result = Validation.run(
+            field.config,
+            value: state.value(at: field.path),
+            state: state,
+            customFunctions: validators,
+            valuePointer: field.path,
+            scope: field.itemScope?.repeatScope(in: state)
+        )
         validation.field(for: field).record(result)
         return result
     }
@@ -368,7 +363,16 @@ public final class FormSession {
         if !replacingSpecState, changeAffectsRepeats(change) {
             planDidChange(previous: renderPlanCache, previousState: change.oldState)
         }
-        if !suppressFieldValidation { validateAfterChange(change) }
+        if !suppressFieldValidation {
+            // Every visible field that shows a result is re-run, so checks that read other
+            // pointers (and fields that were hidden while what they read changed) stay current.
+            for field in visibleFields {
+                let valueChanged = change.oldState.value(at: field.path) != change.newState.value(at: field.path)
+                if validation.field(for: field).validated || (field.validateOn == .change && valueChanged) {
+                    record(field)
+                }
+            }
+        }
         if !suppressWatchers { fireWatchers(change) }
     }
 
