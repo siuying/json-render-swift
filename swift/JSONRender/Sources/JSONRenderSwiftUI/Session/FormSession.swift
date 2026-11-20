@@ -266,8 +266,9 @@ public final class FormSession {
     /// not its view has been created.
     ///
     /// Each field holds the lifetime of the instance it was issued for (``InstanceLifetime``): a
-    /// field kept after that lifetime ended (its item removed, moved while ambiguous, its element
-    /// removed) validates and marks nothing, even when a new instance renders at the same place.
+    /// repeated field kept after that lifetime ended (its item removed, moved while ambiguous, its
+    /// element removed) validates and marks nothing, even when a new instance renders at the same
+    /// place. A field outside a repeat validates and marks its pointer whenever it is used.
     public var visibleFields: [FormField] {
         guard var mounts = mountResolver() else { return [] }
         return issuedFields(mounts: &mounts)
@@ -282,9 +283,10 @@ public final class FormSession {
         }
     }
 
-    /// Runs validation for one field and records the result. A repeated field is validated
-    /// where its item is now; a field whose instance's lifetime ended passes without recording
-    /// anything.
+    /// Runs validation for one field and records the result. A field outside a repeat validates
+    /// its pointer, even when it was issued before a new root loaded. A repeated field is
+    /// validated where its item is now; once its instance's lifetime ended it passes without
+    /// recording anything.
     @discardableResult
     public func validate(_ field: FormField) -> ValidationResult {
         guard let field = current(field) else { return .passed }
@@ -308,12 +310,12 @@ public final class FormSession {
     }
 
     /// The field as its instance is planned now (a repeated field's item may have moved); `nil`
-    /// once the lifetime it was issued for ended. A field the host built (no lifetime) outside a
-    /// repeat is returned as it is.
+    /// once the lifetime a repeated field was issued for ended. A field outside a repeat is its
+    /// element's binding to a pointer, whoever holds it and whatever lifetime it was issued with,
+    /// so it is returned as it is (views guard their own callbacks with their lifetime).
     private func current(_ field: FormField) -> FormField? {
-        guard let token = field.lifetime else { return field.instance == nil ? field : nil }
-        guard let lifetime = localValues.live(token) else { return nil }
         guard field.instance != nil else { return field }
+        guard let token = field.lifetime, let lifetime = localValues.live(token) else { return nil }
         guard let spec, let element = spec.elements[field.key], case .some(let itemScope?) = itemScope(at: lifetime.path),
               var current = FormField(key: field.key, element: element, instance: lifetime.path, itemScope: itemScope)
         else { return nil }

@@ -49,3 +49,47 @@ struct RoundFiveTests {
         #expect(a != c)
     }
 }
+
+extension RoundFiveTests {
+    // MARK: A2
+
+    /// A plain field kept from ``FormSession/visibleFields`` across a new root still validates and
+    /// marks its pointer (its view's own callbacks are guarded by the view's lifetime instead).
+    @Test func aRetainedPlainFieldWorksAfterANewRoot() throws {
+        func spec(root: String) -> Spec {
+            let name: JSONValue = ["type": "TextField", "props": [
+                "label": "Name", "value": ["$bindState": "/name"], "validateOn": "blur",
+                "checks": [["type": "required", "message": "Required"]],
+            ]]
+            return Spec(json: [
+                "root": .string(root),
+                "elements": .object([root: ["type": "Form", "children": ["name"]], "name": name]),
+                "state": ["name": ""],
+            ])
+        }
+        let session = FormSession(spec: spec(root: "first"))
+        let field = try #require(session.visibleFields.first)
+        session.spec = spec(root: "second")
+        #expect(!session.validate(field).valid)
+        #expect(session.validation.field("/name").errors == ["Required"])
+        session.resetForm()
+        session.fieldDidBlur(field)
+        #expect(session.validation.field("/name").touched)
+        #expect(session.validation.field("/name").errors == ["Required"])
+    }
+
+    /// A repeated field stays fail-closed: once its row is gone it validates nothing.
+    @Test func aRetainedRepeatedFieldStaysDeadAfterItsRowGoes() throws {
+        let session = FormSession(spec: screenSpec([
+            "root": ["type": "VStack", "repeat": ["statePath": "/rows", "key": "id"], "children": ["v"]],
+            "v": ["type": "TextField", "props": [
+                "label": "V", "value": ["$bindItem": "v"], "checks": [["type": "required", "message": "Required"]],
+            ]],
+        ], state: ["rows": [["id": "a", "v": ""]]]))
+        let field = try #require(session.visibleFields.first)
+        session.store.set([], at: "/rows")
+        #expect(session.validate(field).valid)
+        session.fieldDidBlur(field)
+        #expect(session.validation.keysWithState.isEmpty)
+    }
+}
