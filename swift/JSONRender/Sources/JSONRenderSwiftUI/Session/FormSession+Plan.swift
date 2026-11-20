@@ -180,7 +180,7 @@ extension FormSession {
     /// policies changes, the session re-plans and reconciles validation, unbound values, watchers
     /// and container chains with the new membership before returning. Called by
     /// ``JSONRenderView`` outside view updates, whenever its registry changes.
-    func commit(_ policy: ChildPolicy, for view: ObjectIdentifier) {
+    func commit(_ policy: ChildPolicy, for view: PolicyRegistrationID) {
         committedPolicies[view] = policy
         reconcileCommittedPolicies()
     }
@@ -189,7 +189,7 @@ extension FormSession {
     /// returning: what only the withdrawn view could render leaves the plan (and stops being
     /// validated, watched and kept) at once. When no view remains, the membership is kept, so
     /// values survive the last view going away and coming back.
-    func withdrawPolicy(for view: ObjectIdentifier) {
+    func withdrawPolicy(for view: PolicyRegistrationID) {
         guard committedPolicies.removeValue(forKey: view) != nil, !committedPolicies.isEmpty else { return }
         reconcileCommittedPolicies()
     }

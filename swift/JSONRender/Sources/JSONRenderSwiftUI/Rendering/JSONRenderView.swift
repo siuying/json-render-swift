@@ -84,6 +84,20 @@ public struct JSONRenderView: View {
     }
 }
 
+/// Identifies one ``ChildPolicyRegistration`` for its whole life. Never reused (unlike an object's
+/// address), so a withdrawal that runs late can't withdraw a newer registration's policy.
+struct PolicyRegistrationID: Hashable, Sendable {
+    let rawValue: UInt64
+
+    @MainActor private static var last: UInt64 = 0
+
+    /// A new, never used id.
+    @MainActor static func next() -> PolicyRegistrationID {
+        last &+= 1
+        return PolicyRegistrationID(rawValue: last)
+    }
+}
+
 /// A view's registration of its registry's ``ChildPolicy`` with the session it renders, while
 /// the view is shown: the session plans with the policies of its shown views, so it plans
 /// exactly what they can render.
@@ -94,18 +108,19 @@ final class ChildPolicyRegistration {
         let policy: ChildPolicy
     }
 
+    let id = PolicyRegistrationID.next()
     private weak var session: FormSession?
 
     func commit(_ policy: ChildPolicy, to session: FormSession) {
         if let previous = self.session, previous !== session {
-            previous.withdrawPolicy(for: ObjectIdentifier(self))
+            previous.withdrawPolicy(for: id)
         }
         self.session = session
-        session.commit(policy, for: ObjectIdentifier(self))
+        session.commit(policy, for: id)
     }
 
     func withdraw() {
-        session?.withdrawPolicy(for: ObjectIdentifier(self))
+        session?.withdrawPolicy(for: id)
         session = nil
     }
 
@@ -113,7 +128,8 @@ final class ChildPolicyRegistration {
     /// middle of a view update, so the withdrawal (which re-plans) runs on the next main-actor turn.
     isolated deinit {
         guard let session else { return }
-        let view = ObjectIdentifier(self)
-        Task { @MainActor in session.withdrawPolicy(for: view) }
+        let id = id
+        Task { @MainActor in session.withdrawPolicy(for: id) }
     }
 }
+

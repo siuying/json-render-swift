@@ -151,9 +151,6 @@ struct ChildEligibilityTests {
 
     // MARK: Membership
 
-    /// Stands in for a view's registration (its identity is the view's).
-    private final class View {}
-
     /// `root → X → Y → field`. Registry `a` renders Y's children but not X's; `b` renders X's but
     /// not Y's. Neither view can show the field, so neither does the session.
     @Test func aFieldIsPlannedOnlyWhereOneViewsRegistryReachesItsWholePath() async {
@@ -170,9 +167,9 @@ struct ChildEligibilityTests {
         let session = FormSession(spec: spec)
         var pings: [String] = []
         session.actions.register("ping") { params, _ in pings.append(params["from"]?.stringValue ?? "") }
-        let viewA = View(), viewB = View()
-        session.commit(a.childPolicy, for: ObjectIdentifier(viewA))
-        session.commit(b.childPolicy, for: ObjectIdentifier(viewB))
+        let viewA = PolicyRegistrationID.next(), viewB = PolicyRegistrationID.next()
+        session.commit(a.childPolicy, for: viewA)
+        session.commit(b.childPolicy, for: viewB)
         #expect(session.renderPlan.instancesByKey["y"]?.count == 1, "b reaches y")
         #expect(session.renderPlan.instancesByKey["field"] == nil, "no single registry reaches the field")
         #expect(session.visibleFields.isEmpty)
@@ -195,25 +192,42 @@ struct ChildEligibilityTests {
     /// leaving keeps the membership.
     @Test func membershipChangesWhenAViewCommitsOrWithdraws() {
         let session = FormSession(spec: panelWithField)
-        let containerView = View(), leafView = View()
-        session.commit(leaf.childPolicy, for: ObjectIdentifier(leafView))
+        let containerView = PolicyRegistrationID.next(), leafView = PolicyRegistrationID.next()
+        session.commit(leaf.childPolicy, for: leafView)
         #expect(session.visibleFields.isEmpty)
-        session.commit(container.childPolicy, for: ObjectIdentifier(containerView))
+        session.commit(container.childPolicy, for: containerView)
         #expect(session.visibleFields.map(\.key) == ["field"], "a commit adds what the view reaches at once")
         session.localValues.set("typed", for: "value", at: ["root", "field"])
         #expect(!session.validateAll())
 
-        session.withdrawPolicy(for: ObjectIdentifier(containerView))
+        session.withdrawPolicy(for: containerView)
         #expect(session.visibleFields.isEmpty, "a withdrawal removes what only that view reached at once")
         #expect(session.validateAll())
         #expect(session.validation.field("/name").errors.isEmpty)
         #expect(session.localValues.value("value", at: ["root", "field"]) == nil, "and evicts its values")
 
-        session.commit(container.childPolicy, for: ObjectIdentifier(containerView))
+        session.commit(container.childPolicy, for: containerView)
         session.localValues.set("kept", for: "value", at: ["root", "field"])
-        session.withdrawPolicy(for: ObjectIdentifier(leafView))
-        session.withdrawPolicy(for: ObjectIdentifier(containerView))
+        session.withdrawPolicy(for: leafView)
+        session.withdrawPolicy(for: containerView)
         #expect(session.visibleFields.map(\.key) == ["field"], "the last view leaving keeps the membership")
         #expect(session.localValues.value("value", at: ["root", "field"]) == "kept")
+    }
+
+    /// A registration released before a newer one commits: its queued withdrawal never withdraws
+    /// the newer one's policy, whatever address it got.
+    @Test func aLateWithdrawalNeverWithdrawsANewerRegistration() async {
+        let session = FormSession(spec: screenSpec(["root": ["type": "VStack"]]))
+        let policy = ComponentRegistry.screen.childPolicy
+        for _ in 0..<50 {
+            var released: ChildPolicyRegistration? = ChildPolicyRegistration()
+            released?.commit(policy, to: session)
+            released = nil
+            let newer = ChildPolicyRegistration()
+            newer.commit(policy, to: session)
+            for _ in 0..<30 { await Task.yield() }
+            #expect(session.committedPolicies.count == 1, "the newer registration's policy is still committed")
+            newer.withdraw()
+        }
     }
 }

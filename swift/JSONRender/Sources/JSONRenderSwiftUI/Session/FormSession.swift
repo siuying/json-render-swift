@@ -80,8 +80,8 @@ public final class FormSession {
     /// reaches it along its whole path (``RenderPlan``); observed by containers, so they re-render
     /// when the set changes.
     var childPolicies: [ChildPolicy] = [.builtIn]
-    /// The policy each live view committed, by view.
-    @ObservationIgnored var committedPolicies: [ObjectIdentifier: ChildPolicy] = [:]
+    /// The policy each live view committed, by its registration.
+    @ObservationIgnored var committedPolicies: [PolicyRegistrationID: ChildPolicy] = [:]
 
     /// The lifetimes of planned instances, with their unbound input values (see
     /// ``InstanceLifetime``).
