@@ -98,8 +98,9 @@ struct IdentityRegressionTests {
 
     // MARK: 3. Merges don't depend on what renders
 
-    /// Rows nested in groups, cut off by `maxDepth`: a streamed reorder still merges them by key.
-    @Test func aCutOffRepeatStillMergesStreamedStateByKey() {
+    /// Rows nested in groups, cut off by `maxDepth`: the rows are still a list a repeat expands, so
+    /// a streamed reorder replaces them (the stream wins) instead of merging the edit by index.
+    @Test func aCutOffRepeatStillTakesStreamedListsWhole() {
         let elements: [String: JSONValue] = [
             "root": ["type": "VStack", "repeat": ["statePath": "/groups", "key": "id"], "children": ["rows"]],
             "rows": ["type": "VStack", "repeat": ["statePath": ["$item": "rows"], "key": "id"], "children": ["row"]],
@@ -111,7 +112,7 @@ struct IdentityRegressionTests {
         session.renderLimits = RenderLimits(maxDepth: 1)
         #expect(session.renderPlan.repeatSources.map(\.pointer) == ["/groups"], "the rows are not planned")
         session.spec = screenSpec(elements, state: ["groups": [["id": "g", "rows": rows(["b", "a"])]]])
-        #expect(session.store.peek(at: "/groups/0/rows") == [["id": "b", "v": "edited"], ["id": "a", "v": "A"]])
+        #expect(session.store.peek(at: "/groups/0/rows") == [["id": "b", "v": "B"], ["id": "a", "v": "A"]])
     }
 
     /// A keyless repeated array: a streamed change to its items replaces them rather than merging

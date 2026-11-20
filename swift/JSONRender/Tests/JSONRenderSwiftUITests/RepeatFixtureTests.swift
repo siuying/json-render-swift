@@ -3,8 +3,9 @@ import SwiftUI
 import Testing
 @testable import JSONRenderSwiftUI
 
-/// The repeat fixtures streamed line by line: items inserted and moved mid-stream keep their
-/// values and validation, because they are identified by their key.
+/// The repeat fixtures streamed line by line. A list the stream changes after the user touched it
+/// is the stream's: its rows' values and validation reset, and the rows render in the streamed
+/// order, identified by their key.
 @Suite("Repeat fixtures", .serialized)
 @MainActor
 struct RepeatFixtureTests {
@@ -31,29 +32,33 @@ struct RepeatFixtureTests {
         return session
     }
 
-    @Test func streamedFeedItemsKeepTheirValuesWhenInsertedAndMoved() async throws {
+    @Test func streamedFeedItemsResetTheirValuesWhenTheStreamChangesTheList() async throws {
         let p2 = path([("screen", nil), ("content", nil), ("posts", nil), ("post", "p2")])
         let session = try await stream("screens/feed.jsonl") { session in
             #expect(session.renderPlan.instance(at: p2) != nil)
             session.lifetime(at: p2).set("draft reply", for: "value")
         }
-        #expect(session.localValues.value("value", at: p2) == "draft reply")
+        #expect(session.localValues.value("value", at: p2) == nil, "the stream inserted and moved posts: the list is the stream's")
         let plan = session.renderPlan
         let order = (plan.instancesByKey["post"] ?? []).compactMap { plan.instances[$0].item?.description }
         #expect(order == ["p1", "p2", "p3"])
         #expect(plan.instance(at: p2).flatMap { plan.instances[$0].scope?.index } == 1)
+        session.lifetime(at: p2).set("draft reply", for: "value")
+        session.spec = Spec(json: try #require(session.spec).json.setting(session.initialState.setting(true, at: "/feed/loading"), at: "/state"))
+        #expect(session.localValues.value("value", at: p2) == "draft reply", "a streamed change outside the list keeps it")
     }
 
-    @Test func streamedTodosKeepTheirErrors() async throws {
+    @Test func streamedTodosResetTheirErrorsWhenTheStreamChangesTheList() async throws {
         let t2 = path([("list", nil), ("open-section", nil), ("open-row", "t2"), ("open-title", nil)])
         let session = try await stream("screens/todos.jsonl") { session in
             session.store.set("", at: "/todos/0/title")
             #expect(!session.validateAll())
         }
         let field = try #require(session.visibleFields.first { $0.instance == t2 })
-        #expect(field.path == "/todos/1/title", "t2 moved behind the streamed t1")
-        #expect(session.validation.field(for: field).errors == ["Give the task a name"])
-        #expect(session.visibleFields.filter { !session.validation.field(for: $0).errors.isEmpty }.count == 1)
+        #expect(field.path == "/todos/1/title", "t2 renders behind the streamed t1")
+        #expect(session.store.peek(at: "/todos/1/title") == "Renew passport", "the user's clearing is reset by the stream")
+        #expect(session.validation.field(for: field).errors.isEmpty, "and so is t2's error")
+        #expect(session.visibleFields.allSatisfy { session.validation.field(for: $0).errors.isEmpty })
     }
 
     @Test func todosAddEditCompleteAndDelete() async throws {

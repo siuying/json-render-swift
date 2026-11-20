@@ -200,11 +200,14 @@ final class LocalValueStore {
         }, lastScope: lastScope)
     }
 
-    /// A merge replaced the live items of `replaced` (array → keys, `nil` for keyless items) with
-    /// the seed's: ends the lifetimes with an item there. Returns the ended ids.
-    func itemsReplaced(_ replaced: [String: Set<String?>], lastScope: (InstancePath) -> RepeatScope?) -> [UInt64] {
-        end(where: { lifetime in
-            lifetime.positions.contains { replaced[$0.array]?.contains($0.key) ?? false }
+    /// The arrays at `pointers` were replaced wholesale: ends the lifetimes with an item in one of
+    /// them (or in an array inside one). Returns the ended ids.
+    func itemsUnder(_ pointers: [String], lastScope: (InstancePath) -> RepeatScope?) -> [UInt64] {
+        let pointers = Set(pointers)
+        return end(where: { lifetime in
+            lifetime.positions.contains { position in
+                pointers.contains(position.array) || pointers.contains { position.array.hasPrefix($0 + "/") }
+            }
         }, lastScope: lastScope)
     }
 
@@ -219,4 +222,7 @@ final class LocalValueStore {
 
     /// Live lifetimes (for tests and diagnostics).
     var count: Int { instances.count }
+
+    /// The live lifetimes (for tests and diagnostics).
+    var all: [InstanceLifetime] { Array(instances.values) }
 }

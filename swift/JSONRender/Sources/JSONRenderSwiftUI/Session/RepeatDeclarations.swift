@@ -1,28 +1,21 @@
-/// The state arrays the `repeat` elements of one or more specs can expand, and how each identifies
-/// its items, worked out from the element graphs alone: never from what renders, so a render limit,
-/// a child policy or a hidden element doesn't change how streamed state merges. A session keeps
-/// the declarations of every spec since its root loaded, so an array a spec update stops
-/// repeating (the repeat re-pointed elsewhere) still merges by the key its items were edited under.
+/// The state arrays the `repeat` elements of one or more specs can expand, worked out from the
+/// element graphs alone: never from what renders, so a render limit, a child policy or a hidden
+/// element doesn't change how streamed state merges (``StateMerge``). A session keeps the
+/// declarations of every spec since its root loaded, so an array a spec update stops repeating
+/// (the repeat re-pointed elsewhere) still counts as repeated.
 ///
 /// Locations are patterns from the state root: an absolute `statePath` is its own tokens; an
 /// item-relative one (`{ "$item": "rows" }`) is the enclosing repeat's array, any item (`*`), then
-/// its path, so `/groups/*/rows`. An array two repeats expand with different keys (or one without
-/// a key) is positional: none of its items has a usable identity.
+/// its path, so `/groups/*/rows`. A repeat whose `statePath` resolves to nothing (not a string or
+/// `{ "$item": string }`, or item-relative outside any repeat) renders nothing, so it declares
+/// nothing and its children are not followed.
 ///
 /// The walk follows every child reference from the root (the plan's limits don't apply), visiting
 /// each element once per enclosing repeat array, and never nests a `repeat` element inside itself
 /// (a cycle renders nothing). A graph that would take more than ``maxVisits`` visits is not worked
-/// out: every array is then treated as positional (``isComplete`` is `false`), so a merge never
-/// pairs items it can't identify.
+/// out: ``isComplete`` is then `false` and every array counts as repeated and streamed over
+/// (``StateMerge``), so a merge never pairs items positionally in an array a repeat may expand.
 struct RepeatDeclarations: Sendable {
-    /// How the items of a repeated array are identified.
-    enum Keying: Hashable, Sendable {
-        /// By the value of this field (``RepeatConfig/identityKey(of:)``).
-        case key(String)
-        /// By position: no `repeat.key`, or repeats disagreeing on it.
-        case positional
-    }
-
     /// One node of the location trie.
     struct Node: Sendable {
         /// Children by literal token (object members, or array indices written in a pointer).
@@ -30,7 +23,7 @@ struct RepeatDeclarations: Sendable {
         /// The child for any item of the array here (from an item-relative source).
         var anyItem: Int?
         /// Set when a `repeat` expands the array at this location.
-        var keying: Keying?
+        var isRepeated = false
     }
 
     static let maxVisits = 200_000
@@ -43,12 +36,20 @@ struct RepeatDeclarations: Sendable {
 
     init() {}
 
-    /// The arrays `keyedArrays` lists (pointers from the state root, as literal tokens) with their
-    /// configs' keys; for tests and callers that know the locations.
-    init(keyedArrays: [String: RepeatConfig]) {
-        for (pointer, config) in keyedArrays {
-            declare(config.key, at: insert(tokens: Self.tokens(pointer), from: 0))
+    /// The arrays at `pointers` (from the state root, as literal tokens); for tests and callers
+    /// that know the locations.
+    init(arrays pointers: [String]) {
+        for pointer in pointers {
+            let node = insert(tokens: Self.tokens(pointer), from: 0)
+            nodes[node].isRepeated = true
         }
+    }
+
+    /// Declarations that are not worked out (as after a walk over ``maxVisits``).
+    static var incomplete: RepeatDeclarations {
+        var declarations = RepeatDeclarations()
+        declarations.isComplete = false
+        return declarations
     }
 
     /// The declarations of `spec`'s `repeat` elements reachable from its root.
@@ -93,7 +94,7 @@ struct RepeatDeclarations: Sendable {
                     node = nil
                 }
                 guard let node else { continue }
-                declare(config.key, at: node)
+                nodes[node].isRepeated = true
                 let next = Context(array: node, relativeRepeats: relative)
                 if let id = contextIDs[next] {
                     context = id
@@ -115,16 +116,9 @@ struct RepeatDeclarations: Sendable {
         }
     }
 
-    /// How the array at the locations `nodes` identifies its items; `nil` when no `repeat`
-    /// expands it. Every array is positional once the walk gave up.
-    func keying(at nodes: [Int]) -> Keying? {
-        guard isComplete else { return .positional }
-        var result: Keying?
-        for node in nodes {
-            guard let keying = self.nodes[node].keying else { continue }
-            if result == nil { result = keying } else if result != keying { return .positional }
-        }
-        return result
+    /// Whether a `repeat` expands the array at the locations `nodes`.
+    func isRepeated(_ nodes: [Int]) -> Bool {
+        nodes.contains { self.nodes[$0].isRepeated }
     }
 
     /// The locations of member `key` of the object at `nodes`.
@@ -168,14 +162,5 @@ struct RepeatDeclarations: Sendable {
             }
         }
         return node
-    }
-
-    private mutating func declare(_ key: String?, at node: Int) {
-        let keying: Keying = key.map(Keying.key) ?? .positional
-        if let existing = nodes[node].keying, existing != keying {
-            nodes[node].keying = .positional
-        } else {
-            nodes[node].keying = keying
-        }
     }
 }

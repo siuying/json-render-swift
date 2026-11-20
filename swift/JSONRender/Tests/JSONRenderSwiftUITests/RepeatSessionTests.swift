@@ -86,11 +86,15 @@ struct RepeatSessionTests {
     @Test func streamedPatchesInsertAndReorderItems() throws {
         let session = FormSession(spec: Item.todos([Item.item("a"), Item.item("b")]))
         session.lifetime(at: path("b")).set("kept", for: "value")
-        // A same-root spec whose seeded array gained an item in front: the merge appends seed
-        // items after the live ones.
-        session.spec = Item.todos([Item.item("a"), Item.item("b"), Item.item("c")])
-        #expect(session.renderPlan.instancesByKey["title"]?.count == 3)
+        // A same-root spec whose list seed is unchanged keeps the list's values.
+        session.spec = Item.todos([Item.item("a"), Item.item("b")], extraState: ["heading": "Todos"])
         #expect(session.localValues.value("value", at: path("b")) == "kept")
+        // One whose list seed gained an item: the stream wins the list, whose values reset.
+        session.spec = Item.todos([Item.item("c"), Item.item("a"), Item.item("b")], extraState: ["heading": "Todos"])
+        #expect(session.renderPlan.instancesByKey["title"]?.count == 3)
+        #expect(titles(session).count == 3)
+        #expect(session.localValues.value("value", at: path("b")) == nil)
+        session.lifetime(at: path("b")).set("kept", for: "value")
         // A spec that drops the list: its rows leave the plan.
         session.spec = screenSpec(["root": ["type": "VStack", "children": []]], state: ["todos": []])
         #expect(session.localValues.value("value", at: path("b")) == nil)

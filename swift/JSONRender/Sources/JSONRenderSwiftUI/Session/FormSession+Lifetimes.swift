@@ -84,13 +84,15 @@ extension FormSession {
         return first
     }
 
-    /// Before a merge's state replaces the live state: ends the lifetimes of the items the merge
-    /// replaced (``StateMerge/merge(current:oldSeed:newSeed:declarations:work:replaced:)``).
-    func endLifetimesOfReplacedItems(_ replaced: [String: Set<String?>]) {
+    /// Before a merge's state replaces the live state: ends the lifetimes of every item in the
+    /// repeated arrays the stream won (``StateMerge``: `replaced`, live pointers), so nothing that
+    /// acted for them (unbound values, validation records, bindings, chains) acts on what the
+    /// stream put there.
+    func endLifetimesOfStreamedArrays(_ replaced: [String]) {
         guard !replaced.isEmpty else { return }
         let plan = renderPlanCache
         let state = store.peek(at: "") ?? .object([:])
-        lifetimesEnded(localValues.itemsReplaced(replaced) { Self.lastScope(at: $0, in: plan, state: state) })
+        lifetimesEnded(localValues.itemsUnder(replaced) { Self.lastScope(at: $0, in: plan, state: state) })
     }
 
     private func lifetimesEnded(_ ids: [UInt64]) {

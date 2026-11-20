@@ -86,8 +86,8 @@ public final class FormSession {
     /// The lifetimes of planned instances, with their unbound input values (see
     /// ``InstanceLifetime``).
     @ObservationIgnored let localValues = LocalValueStore()
-    /// The repeat declarations of every spec since the root loaded (``RepeatDeclarations``): what
-    /// streamed state merges by.
+    /// The repeat declarations of every spec since the root loaded (``RepeatDeclarations``): the
+    /// arrays streamed state never merges item by item (``StateMerge``).
     @ObservationIgnored private(set) var repeatDeclarations = RepeatDeclarations()
     /// Set while a spec update replaces the state: the update re-plans once afterwards.
     @ObservationIgnored private var replacingSpecState = false
@@ -181,13 +181,12 @@ public final class FormSession {
         }
         if let spec { repeatDeclarations.declare(spec) }
         if newSeed != initialState {
-            var work = 0
-            var replaced: [String: Set<String?>] = [:]
+            var replaced: [String] = []
             let merged = StateMerge.merge(
                 current: store.peek(at: "") ?? .object([:]), oldSeed: initialState, newSeed: newSeed,
-                declarations: repeatDeclarations, work: &work, replaced: &replaced
+                declarations: repeatDeclarations, replaced: &replaced
             )
-            endLifetimesOfReplacedItems(replaced)
+            endLifetimesOfStreamedArrays(replaced)
             initialState = newSeed
             // The previous plan stays current until the re-plan below, so lifetimes whose items the
             // merge moved end with their items' last positions.
