@@ -36,10 +36,11 @@ public final class FormSession {
 
     /// The spec being rendered. May be partial while streaming.
     ///
-    /// Assigning the spec the session already has (the same value, e.g. a stream compiler's
-    /// result re-assigned without new patches) does nothing. Any other assignment re-plans and
-    /// reconciles within ``renderLimits``; element maps are never compared element by element,
-    /// so the element-graph work does not grow with content past the limits.
+    /// Assigning a spec with the same document as the current one (the same value, e.g. a stream
+    /// compiler's result re-assigned without new patches, or the same JSON decoded again) does
+    /// nothing: documents are told apart by a 128-bit digest each spec computes once when it is
+    /// made, never compared element by element. Any other assignment re-plans and reconciles
+    /// within ``renderLimits``, so the element-graph work does not grow with content past them.
     ///
     /// The `state` of a same-root spec is not bounded that way: it is compared with
     /// ``initialState`` and, when it differs, merged into the live state, in time proportional
@@ -53,7 +54,7 @@ public final class FormSession {
         }
         set {
             let oldSpec = storedSpec
-            if let newValue, let oldSpec, newValue.isIdentical(to: oldSpec) { return }
+            if let newValue, let oldSpec, newValue.hasSameContent(as: oldSpec) { return }
             if newValue == nil, oldSpec == nil { return }
             // Not the generated setter: it would compare the specs structurally to decide
             // whether to notify, walking the whole element map.

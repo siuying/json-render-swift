@@ -195,8 +195,10 @@ struct PlainFormValidationTests {
                 let pointer = random.pick(Self.pointers)!, value = random.pick(Self.values)!
                 log.append("stream \(pointer) = \(value)")
                 let seed = session.initialState.setting(value, at: pointer)
+                let unchanged = seed == session.initialState
                 session.spec = Spec(json: spec.json.setting(seed, at: "/state"))
-                expectCurrent(step)
+                // A spec with the same document is the same spec: nothing re-runs.
+                if unchanged { #expect(errors() == before, "seed \(seed) step \(step)") } else { expectCurrent(step) }
             }
             for pointer in Self.pointers {
                 #expect(session.validation.isValidated(.pointer(pointer)) == validated.contains(pointer),

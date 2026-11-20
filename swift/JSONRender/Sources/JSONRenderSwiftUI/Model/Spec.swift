@@ -17,6 +17,26 @@ public struct Spec: Sendable, Hashable {
     public let state: JSONValue?
     /// Whether some element declares `repeat`.
     let hasRepeats: Bool
+    /// A 128-bit digest of ``json`` (two independently salted hashes), computed once when the
+    /// spec is made, in time linear in the document like decoding it.
+    let digest: Digest
+
+    /// Two salted `Hasher` values: specs with equal digests have equal documents except with
+    /// negligible probability (the hasher is seeded per process, so collisions can't be chosen).
+    struct Digest: Hashable, Sendable {
+        let first: Int
+        let second: Int
+
+        init(_ json: JSONValue) {
+            var first = Hasher(), second = Hasher()
+            first.combine(0x6A73_6F6E)
+            second.combine(0x7370_6563)
+            first.combine(json)
+            second.combine(json)
+            self.first = first.finalize()
+            self.second = second.finalize()
+        }
+    }
 
     /// Shared by copies of this value and by nothing else, so "is this the same spec" is one
     /// pointer comparison (see ``isIdentical(to:)``).
@@ -41,6 +61,7 @@ public struct Spec: Sendable, Hashable {
         } else {
             self.state = nil
         }
+        digest = Digest(json)
     }
 
     public init(jsonString: String) throws {
@@ -65,9 +86,15 @@ public struct Spec: Sendable, Hashable {
         identity === other.identity
     }
 
+    /// Whether `other` has the same document, by ``digest``: constant time, never comparing the
+    /// documents themselves.
+    func hasSameContent(as other: Spec) -> Bool {
+        isIdentical(to: other) || digest == other.digest
+    }
+
     /// Specs are equal when their documents are; everything else is derived from ``json``.
     public static func == (lhs: Spec, rhs: Spec) -> Bool {
-        lhs.isIdentical(to: rhs) || lhs.json == rhs.json
+        lhs.isIdentical(to: rhs) || (lhs.digest == rhs.digest && lhs.json == rhs.json)
     }
 
     public func hash(into hasher: inout Hasher) {
