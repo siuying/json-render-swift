@@ -23,13 +23,13 @@ struct StreamWinsTests {
     }
 
     @Test func aChangedListSeedReplacesTheLiveList() {
-        var replaced: [String] = []
-        let merged = StateMerge.merge(
+        let result = StateMerge.merge(
             current: ["todos": [["id": "b", "title": "edited"], ["id": "mine"]], "name": "typed"],
             oldSeed: ["todos": [["id": "a"], ["id": "b"]], "name": ""],
             newSeed: ["todos": [["id": "z"], ["id": "a"], ["id": "b"]], "name": ""],
-            declarations: RepeatDeclarations(arrays: ["/todos"]), replaced: &replaced
+            declarations: RepeatDeclarations(arrays: ["/todos"])
         )
+        let merged = result.state, replaced = result.streamed
         #expect(merged == ["todos": [["id": "z"], ["id": "a"], ["id": "b"]], "name": "typed"])
         #expect(replaced == ["/todos"])
     }
@@ -37,14 +37,14 @@ struct StreamWinsTests {
     /// Only the outermost repeated array on a path decides: a change to one group's rows replaces
     /// every group.
     @Test func nestedListsGoWithTheirOutermostList() {
-        var replaced: [String] = []
         let old: JSONValue = ["groups": [["id": "g1", "rows": [["id": "a"]]], ["id": "g2", "rows": [["id": "b"]]]]]
         let new = old.setting(.array([["id": "a"], ["id": "c"]]), at: "/groups/0/rows")
         let live = old.setting("edited", at: "/groups/1/rows/0/title")
-        let merged = StateMerge.merge(
+        let result = StateMerge.merge(
             current: live, oldSeed: old, newSeed: new,
-            declarations: RepeatDeclarations(arrays: ["/groups", "/groups/0/rows"]), replaced: &replaced
+            declarations: RepeatDeclarations(arrays: ["/groups", "/groups/0/rows"])
         )
+        let merged = result.state, replaced = result.streamed
         #expect(merged == new, "g2's edit goes too")
         #expect(replaced == ["/groups"])
     }
@@ -52,8 +52,8 @@ struct StreamWinsTests {
     @Test func aListAppearingDisappearingOrChangingTypeIsAChange() {
         let declarations = RepeatDeclarations(arrays: ["/form/todos"])
         func merge(_ live: JSONValue, _ old: JSONValue, _ new: JSONValue) -> (JSONValue, [String]) {
-            var replaced: [String] = []
-            return (StateMerge.merge(current: live, oldSeed: old, newSeed: new, declarations: declarations, replaced: &replaced), replaced)
+            let result = StateMerge.merge(current: live, oldSeed: old, newSeed: new, declarations: declarations)
+            return (result.state, result.streamed)
         }
         let edited: JSONValue = ["form": ["todos": [["id": "a", "title": "mine"]], "name": "typed"]]
         #expect(merge(edited, ["form": ["todos": [["id": "a"]], "name": ""]], ["form": ["name": ""]])
@@ -81,32 +81,44 @@ struct StreamWinsTests {
         ])
     }
 
-    /// A repeated array inside an array no repeat expands (`/matrix/0/cells`): the outer one merges
-    /// by index, the cells by the rule.
-    @Test func aListInsideAnUndeclaredArrayFollowsTheRule() {
+    /// A repeated array inside an array no repeat expands (`/matrix/0/cells`): items of the outer
+    /// array are paired by position only, which never proves they are the same, so once a list in
+    /// it changed the stream wins the whole outer array.
+    @Test func aChangedListInsideAnUndeclaredArrayStreamsTheWholeArray() {
         let declarations = RepeatDeclarations(arrays: ["/matrix/0/cells"])
-        var replaced: [String] = []
-        let merged = StateMerge.merge(
+        let newSeed: JSONValue = ["matrix": [["cells": [["id": "a"], ["id": "b"]], "label": ""], ["cells": [["id": "x"], ["id": "y"]]]]]
+        let result = StateMerge.merge(
             current: ["matrix": [["cells": [["id": "a", "v": "mine"]], "label": "typed"], ["cells": [["id": "x", "v": "mine"]]]]],
             oldSeed: ["matrix": [["cells": [["id": "a"]], "label": ""], ["cells": [["id": "x"]]]]],
-            newSeed: ["matrix": [["cells": [["id": "a"], ["id": "b"]], "label": ""], ["cells": [["id": "x"], ["id": "y"]]]]],
-            declarations: declarations, replaced: &replaced
+            newSeed: newSeed,
+            declarations: declarations
         )
-        #expect(merged == ["matrix": [
-            ["cells": [["id": "a"], ["id": "b"]], "label": "typed"], ["cells": [["id": "x", "v": "mine"], ["id": "y"]]],
-        ]], "the declared cells take the stream; the undeclared ones merge by index")
-        #expect(replaced == ["/matrix/0/cells"])
+        #expect(result.state == newSeed)
+        #expect(result.streamed == ["/matrix"])
+    }
+
+    /// An unchanged list inside an undeclared array keeps the live list where the live array has
+    /// it, while the rest of the outer array merges by index.
+    @Test func anUnchangedListInsideAnUndeclaredArrayStaysLive() {
+        let result = StateMerge.merge(
+            current: ["matrix": [["cells": [["id": "b"]], "label": "typed"]]],
+            oldSeed: ["matrix": [["cells": [["id": "a"], ["id": "b"]], "label": ""]]],
+            newSeed: ["matrix": [["cells": [["id": "a"], ["id": "b"]], "label": "", "note": "n"]]],
+            declarations: RepeatDeclarations(arrays: ["/matrix/0/cells"])
+        )
+        #expect(result.state == ["matrix": [["cells": [["id": "b"]], "label": "typed", "note": "n"]]])
+        #expect(result.streamed.isEmpty)
     }
 
     /// Declarations that could not be worked out: every array a seed has counts as changed.
     @Test func undeterminedDeclarationsLetTheStreamWinEveryArray() {
-        var replaced: [String] = []
-        let merged = StateMerge.merge(
+        let result = StateMerge.merge(
             current: ["todos": [["id": "a", "t": "mine"]], "tags": ["mine"], "own": ["x"], "name": "typed"],
             oldSeed: ["todos": [["id": "a"]], "tags": ["seeded"], "name": ""],
             newSeed: ["todos": [["id": "a"]], "tags": ["seeded"], "name": "", "plan": "free"],
-            declarations: .incomplete, replaced: &replaced
+            declarations: .incomplete
         )
+        let merged = result.state, replaced = result.streamed
         #expect(merged == ["todos": [["id": "a"]], "tags": ["seeded"], "own": ["x"], "name": "typed", "plan": "free"])
         #expect(Set(replaced) == ["/todos", "/tags"])
     }

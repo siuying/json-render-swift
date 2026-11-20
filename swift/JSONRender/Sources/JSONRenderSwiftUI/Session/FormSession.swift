@@ -192,18 +192,18 @@ public final class FormSession {
             return
         }
         if let spec { repeatDeclarations.declare(spec) }
-        if newSeed != initialState {
-            var replaced: [String] = []
+        // Undetermined declarations stream over every array, equal seeds included.
+        if newSeed != initialState || !repeatDeclarations.isComplete {
             let merged = StateMerge.merge(
                 current: store.peek(at: "") ?? .object([:]), oldSeed: initialState, newSeed: newSeed,
-                declarations: repeatDeclarations, replaced: &replaced
+                declarations: repeatDeclarations
             )
-            endLifetimesOfStreamedArrays(replaced)
+            endLifetimesOfStreamedArrays(merged.streamed)
             initialState = newSeed
             // The previous plan stays current until the re-plan below, so lifetimes whose items the
             // merge moved end with their items' last positions.
             replacingSpecState = true
-            seeding { store.replace(with: merged) }
+            seeding { store.replace(with: merged.state) }
             replacingSpecState = false
         }
         planDidChange(previous: previousPlan, previousState: previousState)

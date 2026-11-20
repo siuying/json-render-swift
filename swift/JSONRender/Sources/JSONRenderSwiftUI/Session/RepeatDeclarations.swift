@@ -31,9 +31,6 @@ struct RepeatDeclarations: Sendable {
     private(set) var nodes: [Node] = [Node()]
     private(set) var isComplete = true
 
-    /// Nodes for the state root.
-    static let root: [Int] = [0]
-
     init() {}
 
     /// The arrays at `pointers` (from the state root, as literal tokens); for tests and callers
@@ -116,25 +113,17 @@ struct RepeatDeclarations: Sendable {
         }
     }
 
-    /// Whether a `repeat` expands the array at the locations `nodes`.
-    func isRepeated(_ nodes: [Int]) -> Bool {
-        nodes.contains { self.nodes[$0].isRepeated }
-    }
-
-    /// The locations of member `key` of the object at `nodes`.
-    func member(_ key: String, of nodes: [Int]) -> [Int] {
-        nodes.compactMap { self.nodes[$0].members[key] }
-    }
-
-    /// The locations of item `index` of the array at `nodes`: literal tokens that read that index
-    /// (as `getByPath` parses them) and the any-item child.
-    func item(_ index: Int, of nodes: [Int]) -> [Int] {
-        var result: [Int] = []
-        for node in nodes {
-            if let any = self.nodes[node].anyItem { result.append(any) }
-            for (token, child) in self.nodes[node].members where JS.parseInt(token) == index {
-                result.append(child)
+    /// The outermost locations a `repeat` expands, as tokens from the state root: each is a
+    /// literal pointer (an item-relative source only ever sits inside another repeated array).
+    var outermostArrays: [[String]] {
+        var result: [[String]] = []
+        var pending: [(node: Int, tokens: [String])] = [(0, [])]
+        while let (node, tokens) = pending.popLast() {
+            if nodes[node].isRepeated {
+                result.append(tokens)
+                continue
             }
+            for (token, child) in nodes[node].members { pending.append((child, tokens + [token])) }
         }
         return result
     }
