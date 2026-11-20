@@ -12,25 +12,39 @@ extension FormSession {
     /// then; and the chain stops once no instance of it mounts (the element or its item is
     /// removed or hidden) or a new root is loaded.
     ///
-    /// Only the plan's watched pointers are compared and only the instances of watchers of a
-    /// changed one are checked, so the cost follows the watchers, not the size of the spec.
+    /// Only the plan's watched pointers are compared and only the instances of watchers of
+    /// elements watching a changed one are checked; each element's triggered bindings are worked
+    /// out once, not once per row. So the cost follows the watchers of the changed pointers, not
+    /// the size of the spec or the number of pointers the rows watch.
     func fireWatchers(_ change: StateStore.Change) {
         guard var mounts = mountResolver(state: change.newState) else { return }
         let plan = mounts.plan
-        let changed = plan.watchers.filter { change.oldState.value(at: $0.key) != change.newState.value(at: $0.key) }
+        let changed = Set(plan.watchingKeys.keys.filter { change.oldState.value(at: $0) != change.newState.value(at: $0) })
         guard !changed.isEmpty else { return }
+        var keys: [String] = []
+        var seen: Set<String> = []
+        for pointer in changed {
+            for key in plan.watchingKeys[pointer] ?? [] where seen.insert(key).inserted { keys.append(key) }
+        }
         // Each watcher starts at its first mounted instance, in render order.
         var due: [(instance: Int, watcher: RenderPlan.WatcherID)] = []
-        for watcher in Set(changed.values.joined()) {
-            guard let instance = mounts.firstMounted(watcher) else { continue }
-            due.append((instance, watcher))
+        var triggered: [String: [ActionBinding]] = [:]
+        for key in keys {
+            guard let element = mounts.spec.elements[key] else { continue }
+            triggered[key] = element.watch.keys.filter(changed.contains).sorted().flatMap { element.watch[$0] ?? [] }
+            for watcher in plan.watchersByKey[key] ?? [] {
+                #if DEBUG
+                watcherDispatchSteps += 1
+                #endif
+                guard let instance = mounts.firstMounted(watcher) else { continue }
+                due.append((instance, watcher))
+            }
+            #if DEBUG
+            watcherDispatchSteps += element.watch.count
+            #endif
         }
         for (_, watcher) in due.sorted(by: { $0.instance < $1.instance }) {
-            guard let element = mounts.spec.elements[watcher.key] else { continue }
-            let triggered = element.watch.sorted(by: { $0.key < $1.key })
-                .filter { changed[$0.key] != nil }
-                .flatMap(\.value)
-            startWatcher(watcher, bindings: triggered)
+            startWatcher(watcher, bindings: triggered[watcher.key] ?? [])
         }
         #if DEBUG
         watcherMountChecks += mounts.evaluated

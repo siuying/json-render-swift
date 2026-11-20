@@ -258,7 +258,7 @@ struct SessionScalingTests {
         )
         let plan = session.renderPlan
         #expect(plan.instancesByKey["x"]?.count == 1_024, "the leaf renders in 1,024 places")
-        let entries = plan.watchers.values.reduce(0) { $0 + $1.count }
+        let entries = plan.watchingKeys.values.reduce(0) { $0 + $1.count }
         #expect(entries == pointers, "index entries: \(entries)")
 
         var pings = 0

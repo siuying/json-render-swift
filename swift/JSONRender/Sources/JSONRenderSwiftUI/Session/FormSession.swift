@@ -123,6 +123,9 @@ public final class FormSession {
     @ObservationIgnored var watcherMountChecks = 0
     /// Plans built (instrumentation for the scaling tests, DEBUG builds only).
     @ObservationIgnored var planBuilds = 0
+    /// Watchers and watch entries watcher dispatch looked at (instrumentation for the scaling
+    /// tests, DEBUG builds only).
+    @ObservationIgnored var watcherDispatchSteps = 0
     #endif
 
     public init(

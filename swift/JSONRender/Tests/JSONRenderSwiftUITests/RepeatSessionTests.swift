@@ -152,7 +152,7 @@ struct RepeatSessionTests {
         #expect(plan.elementCount == 2_000)
         #expect(plan.itemsVisited <= 1_999, "the item at which the budget runs out is started")
         #expect(session.isRenderTruncated)
-        #expect(plan.watchers["/trigger"]?.count == 1_998, "one watcher per planned item")
+        #expect(plan.watchers(of: "/trigger").count == 1_998, "one watcher per planned item")
         #expect(session.visibleFields.count == 1_998)
         #expect(!session.validateAll())
         #expect(session.validation.count <= 1_998)
@@ -292,7 +292,7 @@ struct RepeatSessionTests {
         let session = FormSession(spec: Item.todos(
             [Item.item("a", "A"), Item.item("b", "B")], rowChildren: ["watcher": watcher, "copy": watcher]
         ))
-        #expect(session.renderPlan.watchers["/trigger"]?.count == 4, "each element once per item")
+        #expect(session.renderPlan.watchers(of: "/trigger").count == 4, "each element once per item")
         var pings: [JSONValue] = []
         session.actions.register("ping") { params, _ in pings.append(.object(params)) }
         session.actions.register("wait") { _, _ in await withCheckedContinuation { gate.continuations.append($0) } }

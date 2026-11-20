@@ -232,7 +232,10 @@ one `@Observable` `PlanNode` per container instance path; `ElementChildren` rend
 placeholder when cut), so a container re-renders only when its own planned children change. Reading the plan
 observes nothing. `ElementView` is `Equatable` on plain inputs (key, parent path, item, item scope, item filter), so
 a container whose list changed re-renders only rows whose inputs changed. The walk also indexes instances by key,
-field instances, watchers per pointer (once per watcher, not per instance) and the repeat sources.
+field instances, the elements watching each pointer (each element once, so the index grows with pointers per element,
+not pointers × rows), the watchers of each element and the repeat sources. Watcher dispatch compares the watched
+pointers, then looks only at the watchers of elements watching a changed one, working out each element's triggered
+bindings once.
 
 ```mermaid
 flowchart LR
@@ -276,7 +279,11 @@ item: unbound values; validation (a field inside a repeat is keyed by its `Insta
 `ValidationStore.field(for:)`; records leave with the item); `$bindItem` bindings resolve the item's pointer at
 read/write time (dropped once the item is gone); event and watcher chains resolve `$item`/`$index` per binding
 against the item's current scope (events fall back to the last known one, so `[removeState, save]` goes on);
-watchers are identified by `WatcherID` (key + item chain), one chain each. `ElementView` re-resolves its scope from
+watchers are identified by `WatcherID` (scope, element key and, per enclosing repeat, the item's array and identity:
+`SourcedItem`), one chain each. The array is the canonical pointer of an absolute `statePath`, or the path relative to
+the enclosing item of an `$item` one, so one template over `/todos` and `/done` is two watchers for items with equal
+keys, two `repeat` elements over one array share their items' watchers, and a nested watcher keeps its identity when
+its group moves. `ElementView` re-resolves its scope from
 the current plan and renders nothing once its instance is gone. Validation eligibility is plan membership, never
 which lazy rows exist. Streamed state merges arrays the previous plan expands with a key by key (`StateMerge`).
 

@@ -56,12 +56,23 @@ struct RenderPlan: Equatable {
         let scope: ItemScope?
     }
 
-    /// One watcher: an element, per repeat item it renders in. An element shared by several
-    /// parents (outside a repeat, or within one item) is one watcher.
+    /// One logical repeat item: the array it belongs to (``RepeatSource/source``) and its
+    /// identity in that array.
+    struct SourcedItem: Hashable, Sendable {
+        let source: String
+        let item: ItemIdentity
+    }
+
+    /// One watcher: an element, per logical repeat item it renders in, in one scope. An element
+    /// shared by several parents (outside a repeat, or within one item) is one watcher, and so is
+    /// an element placed under two `repeat` elements over the same array; the same template under
+    /// two different arrays is one watcher per array, even for items with equal keys.
     struct WatcherID: Hashable, Sendable {
+        /// The tree the watcher renders in (``InstancePath/Scope``).
+        let scope: InstancePath.Scope
         let key: String
-        /// The item identities from the outermost repeat inwards; empty outside a repeat.
-        let items: [ItemIdentity]
+        /// The items from the outermost repeat inwards; empty outside a repeat.
+        let items: [SourcedItem]
     }
 
     /// A state array a `repeat` element expanded, so a state change can tell whether the plan
@@ -72,6 +83,11 @@ struct RenderPlan: Equatable {
         /// The resolved array pointer, canonical in the state the plan was made with
         /// (``JSONPointer/canonical(_:in:)``).
         let pointer: String
+        /// Which array this is, independent of where enclosing items are: the canonical pointer
+        /// for an absolute `statePath`; for an item-relative one (`{ "$item": "rows" }`), the
+        /// canonical path relative to the enclosing item, which the enclosing item's own identity
+        /// qualifies.
+        let source: String
         /// How the element identifies its items.
         let config: RepeatConfig
         /// The array's length; `nil` when the value is not an array.
@@ -108,11 +124,16 @@ struct RenderPlan: Equatable {
     private(set) var instancesByKey: [String: [Int]] = [:]
     /// Instances of elements that are validation fields (``FormField``), in render order.
     private(set) var fieldInstances: [Int] = []
-    /// Watched state pointer → the watchers of it, in the order of their first instance. Each
-    /// watcher is listed once, however many places it renders in.
-    private(set) var watchers: [String: [WatcherID]] = [:]
+    /// Watched state pointer → the keys of the elements that watch it, in the order of their
+    /// first instance: each element once, however many places and items it renders in, so the
+    /// index grows with pointers per element, not pointers × rows.
+    private(set) var watchingKeys: [String: [String]] = [:]
+    /// Watchers of each watching element, in the order of their first instance.
+    private(set) var watchersByKey: [String: [WatcherID]] = [:]
     /// Instances of each watcher, in render order.
     private(set) var watcherInstances: [WatcherID: [Int]] = [:]
+    /// The source of each `repeat` instance's array, by instance.
+    private var sources: [Int: String] = [:]
     /// The arrays the plan's `repeat` elements expanded.
     private(set) var repeatSources: [RepeatSource] = []
     /// Item filters of `repeat` elements (the item part of their `visible`), by instance.
@@ -274,7 +295,17 @@ struct RenderPlan: Equatable {
             }
             let items = state.value(at: pointer)?.arrayValue
             let expansion = Expansion(pointer: pointer, items: items ?? [], config: config)
-            plan.repeatSources.append(RepeatSource(container: instance, pointer: pointer, config: config, count: items?.count, items: []))
+            let source: String
+            if let base = added.scope.map({ JSONPointer.canonical($0.basePath, in: state) }), case .object = config.statePath,
+               pointer.hasPrefix(base) {
+                source = "$item" + pointer.dropFirst(base.count)
+            } else {
+                source = pointer
+            }
+            plan.sources[instance] = source
+            plan.repeatSources.append(RepeatSource(
+                container: instance, pointer: pointer, source: source, config: config, count: items?.count, items: []
+            ))
             // `next == children.count` makes the walk start the first item.
             return Frame(
                 instance: instance, children: element.children, reach: childReach, next: element.children.count,
@@ -288,8 +319,8 @@ struct RenderPlan: Equatable {
                   let index = plan.repeatSources.lastIndex(where: { $0.container == frame.instance }) else { return }
             let source = plan.repeatSources[index]
             plan.repeatSources[index] = RepeatSource(
-                container: source.container, pointer: source.pointer, config: source.config, count: source.count,
-                items: expansion.identities
+                container: source.container, pointer: source.pointer, source: source.source, config: source.config,
+                count: source.count, items: expansion.identities
             )
         }
 
@@ -321,11 +352,14 @@ struct RenderPlan: Equatable {
                 fieldInstances.append(index)
             }
             if !element.watch.isEmpty {
-                let id = WatcherID(key: key, items: items(of: index))
-                if watcherInstances[id] == nil {
+                let id = WatcherID(scope: .main, key: key, items: sourcedItems(of: index))
+                if watchersByKey[key] == nil {
                     for pointer in element.watch.keys {
-                        watchers[pointer, default: []].append(id)
+                        watchingKeys[pointer, default: []].append(key)
                     }
+                }
+                if watcherInstances[id] == nil {
+                    watchersByKey[key, default: []].append(id)
                 }
                 watcherInstances[id, default: []].append(index)
             }
@@ -333,16 +367,32 @@ struct RenderPlan: Equatable {
         return index
     }
 
-    /// The repeat item identities on the path to `instance`, outermost first.
-    func items(of instance: Int) -> [ItemIdentity] {
-        var items: [ItemIdentity] = []
+    /// The repeat items on the path to `instance` with their arrays, outermost first.
+    func sourcedItems(of instance: Int) -> [SourcedItem] {
+        var items: [SourcedItem] = []
         var current: Int? = instance
         while let index = current {
-            if let item = instances[index].item { items.append(item) }
-            current = instances[index].parent
+            let parent = instances[index].parent
+            if let item = instances[index].item, let parent, let source = sources[parent] {
+                items.append(SourcedItem(source: source, item: item))
+            }
+            current = parent
         }
         return items.reversed()
     }
+
+    /// The watchers of `pointer`, in the order of their first instance (each element's in turn).
+    func watchers(of pointer: String) -> [WatcherID] {
+        (watchingKeys[pointer] ?? []).flatMap { watchersByKey[$0] ?? [] }
+    }
+
+    #if DEBUG
+    /// Entries in the watcher indexes (test instrumentation: grows with watched pointers per
+    /// element plus watchers, never pointers × rows).
+    var watchIndexEntries: Int {
+        watchingKeys.values.reduce(0) { $0 + $1.count } + watchersByKey.values.reduce(0) { $0 + $1.count }
+    }
+    #endif
 
     /// The path from the root to `instance`.
     func path(to instance: Int) -> InstancePath {
