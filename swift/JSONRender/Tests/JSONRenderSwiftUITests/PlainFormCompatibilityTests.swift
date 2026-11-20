@@ -1,0 +1,69 @@
+import Foundation
+import Testing
+import JSONRenderSwiftUI
+
+/// Plain forms behave exactly as before repeats existed: two scripted scenarios
+/// (``PlainFormProbes``, public API only) produce traces equal to the ones recorded from the
+/// `fdc07f2` build. Change, blur and submit validation, a throwing submit with `onError`, a scoped
+/// reset, hidden fields, a same-root streamed update with local edits, a spec with the same
+/// document assigned again, watchers, confirmations with follow-ups, state observation and
+/// fields kept across a new root.
+@Suite("Plain form compatibility")
+@MainActor
+struct PlainFormCompatibilityTests {
+    @Test func validationMatchesTheBaseline() async throws {
+        let trace = try await PlainFormProbes.validationTrace()
+        #expect(trace.count == Self.validation.count)
+        for (index, (line, expected)) in zip(trace, Self.validation).enumerated() {
+            #expect(line == expected, "step \(index)")
+        }
+    }
+
+    @Test func actionsMatchTheBaseline() async throws {
+        let trace = try await PlainFormProbes.actionTrace()
+        #expect(trace.count == Self.action.count)
+        for (index, (line, expected)) in zip(trace, Self.action).enumerated() {
+            #expect(line == expected, "step \(index)")
+        }
+    }
+
+    /// Recorded from `fdc07f2`.
+    static let validation: [String] = [
+        #"initial: /form/name=[]|t=false|v=false /form/email=[]|t=false|v=false /form/age=[]|t=false|v=false /form/nick=[]|t=false|v=false /form/phone=[]|t=false|v=false state={form:{age:"",email:"",name:"",needsPhone:false,nick:"",phone:"",showNick:true}} fields=["name", "email", "age", "nick", "phone"]"#,
+        #"name a: /form/name=[]|t=true|v=true /form/email=[]|t=false|v=false /form/age=[]|t=false|v=false /form/nick=[]|t=false|v=false /form/phone=[]|t=false|v=false state={form:{age:"",email:"",name:"a",needsPhone:false,nick:"",phone:"",showNick:true}} fields=["name", "email", "age", "nick", "phone"]"#,
+        #"name cleared: /form/name=["Name required"]|t=true|v=true /form/email=[]|t=false|v=false /form/age=[]|t=false|v=false /form/nick=[]|t=false|v=false /form/phone=[]|t=false|v=false state={form:{age:"",email:"",name:"",needsPhone:false,nick:"",phone:"",showNick:true}} fields=["name", "email", "age", "nick", "phone"]"#,
+        #"email typed: /form/name=["Name required"]|t=true|v=true /form/email=[]|t=false|v=false /form/age=[]|t=false|v=false /form/nick=[]|t=false|v=false /form/phone=[]|t=false|v=false state={form:{age:"",email:"bad",name:"",needsPhone:false,nick:"",phone:"",showNick:true}} fields=["name", "email", "age", "nick", "phone"]"#,
+        #"email blurred: /form/name=["Name required"]|t=true|v=true /form/email=["Bad email"]|t=true|v=true /form/age=[]|t=false|v=false /form/nick=[]|t=false|v=false /form/phone=[]|t=false|v=false state={form:{age:"",email:"bad",name:"",needsPhone:false,nick:"",phone:"",showNick:true}} fields=["name", "email", "age", "nick", "phone"]"#,
+        #"submit invalid: /form/name=["Name required"]|t=true|v=true /form/email=["Bad email"]|t=true|v=true /form/age=["Age numeric"]|t=true|v=true /form/nick=["Nick required"]|t=true|v=true /form/phone=[]|t=true|v=true state={form:{age:"",email:"bad",name:"",needsPhone:false,nick:"",phone:"",showNick:true}} fields=["name", "email", "age", "nick", "phone"]"#,
+        #"submitted []"#,
+        #"fixed some: /form/name=[]|t=true|v=true /form/email=[]|t=true|v=true /form/age=["Age numeric"]|t=true|v=true /form/nick=[]|t=true|v=true /form/phone=[]|t=true|v=true state={form:{age:"x",email:"ann@example.com",name:"Ann",needsPhone:false,nick:"n",phone:"",showNick:true}} fields=["name", "email", "age", "nick", "phone"]"#,
+        #"age 13: /form/name=[]|t=true|v=true /form/email=[]|t=true|v=true /form/age=[]|t=true|v=true /form/nick=[]|t=true|v=true /form/phone=[]|t=true|v=true state={form:{age:"13",email:"ann@example.com",name:"Ann",needsPhone:false,nick:"n",phone:"",showNick:true}} fields=["name", "email", "age", "nick", "phone"]"#,
+        #"submit throws: /form/name=[]|t=true|v=true /form/email=[]|t=true|v=true /form/age=[]|t=true|v=true /form/nick=[]|t=true|v=true /form/phone=[]|t=true|v=true state={form:{age:"13",email:"ann@example.com",name:"Ann",needsPhone:false,nick:"n",phone:"",showNick:true},status:"too young"} fields=["name", "email", "age", "nick", "phone"]"#,
+        #"submit ok: /form/name=[]|t=true|v=true /form/email=[]|t=true|v=true /form/age=[]|t=true|v=true /form/nick=[]|t=true|v=true /form/phone=[]|t=true|v=true state={form:{age:"30",email:"ann@example.com",name:"Ann",needsPhone:false,nick:"n",phone:"",showNick:true},status:"sent"} fields=["name", "email", "age", "nick", "phone"]"#,
+        #"submitted ["{age:\"13\",email:\"ann@example.com\",name:\"Ann\",needsPhone:false,nick:\"n\",phone:\"\",showNick:true}", "{age:\"30\",email:\"ann@example.com\",name:\"Ann\",needsPhone:false,nick:\"n\",phone:\"\",showNick:true}"]"#,
+        #"needs phone: /form/name=[]|t=true|v=true /form/email=[]|t=true|v=true /form/age=[]|t=true|v=true /form/nick=[]|t=true|v=true /form/phone=["Phone required"]|t=true|v=true state={form:{age:"30",email:"ann@example.com",name:"Ann",needsPhone:true,nick:"n",phone:"",showNick:true},status:"sent"} fields=["name", "email", "age", "nick", "phone"]"#,
+        #"scoped reset: /form/name=[]|t=true|v=true /form/email=[]|t=true|v=true /form/age=[]|t=true|v=true /form/nick=[]|t=true|v=true /form/phone=["Phone required"]|t=true|v=true state={form:{age:"30",email:"ann@example.com",name:"Ann",needsPhone:false,nick:"n",phone:"",showNick:true},status:"sent"} fields=["name", "email", "age", "nick", "phone"]"#,
+        #"equal spec after scoped reset: /form/name=[]|t=true|v=true /form/email=[]|t=true|v=true /form/age=[]|t=true|v=true /form/nick=[]|t=true|v=true /form/phone=["Phone required"]|t=true|v=true state={form:{age:"30",email:"ann@example.com",name:"Ann",needsPhone:false,nick:"n",phone:"",showNick:true},status:"sent"} fields=["name", "email", "age", "nick", "phone"]"#,
+        #"nick hidden: /form/name=[]|t=true|v=true /form/email=[]|t=true|v=true /form/age=[]|t=true|v=true /form/nick=[]|t=true|v=true /form/phone=[]|t=true|v=true state={form:{age:"30",email:"ann@example.com",name:"Ann",needsPhone:false,nick:"",phone:"",showNick:false},status:"sent"} fields=["name", "email", "age", "phone"]"#,
+        #"validateAll true"#,
+        #"after validateAll: /form/name=[]|t=true|v=true /form/email=[]|t=true|v=true /form/age=[]|t=true|v=true /form/nick=[]|t=true|v=true /form/phone=[]|t=true|v=true state={form:{age:"30",email:"ann@example.com",name:"Ann",needsPhone:false,nick:"",phone:"",showNick:false},status:"sent"} fields=["name", "email", "age", "phone"]"#,
+        #"streamed: /form/name=[]|t=true|v=true /form/email=[]|t=true|v=true /form/age=[]|t=true|v=true /form/nick=[]|t=true|v=true /form/phone=[]|t=true|v=true state={extra:1,form:{age:"30",email:"ann@example.com",name:"Ann",needsPhone:false,nick:"",phone:"seeded",showNick:false},status:"sent"} fields=["name", "email", "age", "phone"]"#,
+        #"equal spec: /form/name=[]|t=true|v=true /form/email=[]|t=true|v=true /form/age=[]|t=true|v=true /form/nick=[]|t=true|v=true /form/phone=[]|t=true|v=true state={extra:1,form:{age:"30",email:"ann@example.com",name:"Ann",needsPhone:false,nick:"",phone:"seeded",showNick:false},status:"sent"} fields=["name", "email", "age", "phone"]"#,
+        #"full reset: /form/name=[]|t=false|v=false /form/email=[]|t=false|v=false /form/age=[]|t=false|v=false /form/nick=[]|t=false|v=false /form/phone=[]|t=false|v=false state={extra:1,form:{age:"",email:"",name:"Zed",needsPhone:false,nick:"",phone:"seeded",showNick:true}} fields=["name", "email", "age", "nick", "phone"]"#,
+    ]
+
+    /// Recorded from `fdc07f2`.
+    static let action: [String] = [
+        #"watched: /form/name=[]|t=true|v=true /form/email=[]|t=false|v=false /form/age=[]|t=false|v=false /form/nick=[]|t=false|v=false /form/phone=[]|t=false|v=false state={form:{age:"",email:"",name:"Bo",needsPhone:false,nick:"",phone:"",showNick:true},log:{name:"Bo"}} notes=1 observed=["/form/name", "/log/name"]"#,
+        #"same value: /form/name=[]|t=true|v=true /form/email=[]|t=false|v=false /form/age=[]|t=false|v=false /form/nick=[]|t=false|v=false /form/phone=[]|t=false|v=false state={form:{age:"",email:"",name:"Bo",needsPhone:false,nick:"",phone:"",showNick:true},log:{name:"Bo"}} notes=1 observed=["/form/name", "/log/name"]"#,
+        #"confirmation Sure? / Really Bo"#,
+        #"confirmed: /form/name=[]|t=true|v=true /form/email=[]|t=false|v=false /form/age=[]|t=false|v=false /form/nick=[]|t=false|v=false /form/phone=[]|t=false|v=false state={confirmed:"Bo",form:{age:"",email:"",name:"Bo",needsPhone:false,nick:"",phone:"",showNick:true},log:{name:"Bo"}} notes=2 observed=["/form/name", "/log/name", "/confirmed"]"#,
+        #"cancelled: /form/name=[]|t=true|v=true /form/email=[]|t=false|v=false /form/age=[]|t=false|v=false /form/nick=[]|t=false|v=false /form/phone=[]|t=false|v=false state={confirmed:"Bo",form:{age:"",email:"",name:"Cy",needsPhone:false,nick:"",phone:"",showNick:true},log:{name:"Cy"}} notes=3 observed=["/form/name", "/log/name", "/confirmed", "/form/name", "/log/name"]"#,
+        #"perform: /form/name=[]|t=true|v=true /form/email=[]|t=false|v=false /form/age=[]|t=false|v=false /form/nick=[]|t=false|v=false /form/phone=[]|t=false|v=false state={confirmed:"Bo",form:{age:"42",email:"",name:"Cy",needsPhone:false,nick:"",phone:"",showNick:true},log:{name:"Cy"}} notes=3 observed=["/form/name", "/log/name", "/confirmed", "/form/name", "/log/name", "/form/age"]"#,
+        #"new root: /form/name=[]|t=false|v=false /form/email=[]|t=false|v=false /form/age=[]|t=false|v=false /form/nick=[]|t=false|v=false /form/phone=[]|t=false|v=false state={form:{age:"",email:"",name:"",needsPhone:false,nick:"",phone:"",showNick:true}} notes=3 observed=["/form/name", "/log/name", "/confirmed", "/form/name", "/log/name", "/form/age", ""]"#,
+        #"retained name valid=false"#,
+        #"retained age valid=false"#,
+        #"retained used: /form/name=["Name required"]|t=true|v=true /form/email=[]|t=false|v=false /form/age=["Age numeric"]|t=true|v=true /form/nick=[]|t=false|v=false /form/phone=[]|t=false|v=false state={form:{age:"",email:"",name:"",needsPhone:false,nick:"",phone:"",showNick:true}} notes=3 observed=["/form/name", "/log/name", "/confirmed", "/form/name", "/log/name", "/form/age", ""]"#,
+        #"after retained: /form/name=["Name required"]|t=true|v=true /form/email=[]|t=false|v=false /form/age=["Age numeric"]|t=true|v=true /form/nick=[]|t=false|v=false /form/phone=[]|t=false|v=false state={form:{age:"x",email:"",name:"",needsPhone:false,nick:"",phone:"",showNick:true}} notes=3 observed=["/form/name", "/log/name", "/confirmed", "/form/name", "/log/name", "/form/age", "", "/form/age"]"#,
+    ]
+}

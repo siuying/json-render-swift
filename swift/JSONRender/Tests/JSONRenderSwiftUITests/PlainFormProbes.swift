@@ -1,0 +1,177 @@
+import Foundation
+import JSONRenderSwiftUI
+
+/// Scripted plain-form scenarios using only public API, so the same code runs against any build.
+/// Each returns a trace of observable values; the compatibility tests compare it with a trace
+/// recorded from the build before repeats existed (`fdc07f2`).
+@MainActor
+enum PlainFormProbes {
+    static func canon(_ value: JSONValue?) -> String {
+        guard let value else { return "undefined" }
+        switch value {
+        case .null: return "null"
+        case .bool(let b): return b ? "true" : "false"
+        case .number(let n): return n == n.rounded() && abs(n) < 1e15 ? String(Int(n)) : String(n)
+        case .string(let s): return "\"\(s)\""
+        case .array(let items): return "[" + items.map { canon($0) }.joined(separator: ",") + "]"
+        case .object(let members): return "{" + members.keys.sorted().map { "\($0):\(canon(members[$0]))" }.joined(separator: ",") + "}"
+        }
+    }
+
+    static func settle(_ condition: () -> Bool = { false }) async {
+        for _ in 0..<200 {
+            if condition() { return }
+            await Task.yield()
+        }
+    }
+
+    static let pointers = ["/form/name", "/form/email", "/form/age", "/form/nick", "/form/phone"]
+
+    static func field(_ pointer: String, checks: [JSONValue], validateOn: String? = nil, visible: JSONValue? = nil) -> JSONValue {
+        var props: [String: JSONValue] = ["label": .string(pointer), "value": ["$bindState": .string(pointer)], "checks": .array(checks)]
+        if let validateOn { props["validateOn"] = .string(validateOn) }
+        var element: [String: JSONValue] = ["type": "TextField", "props": .object(props)]
+        if let visible { element["visible"] = visible }
+        return .object(element)
+    }
+
+    static func document(root: String = "form", state: JSONValue) -> JSONValue {
+        let elements: [String: JSONValue] = [
+            root: ["type": "Form", "props": ["title": "Probe"], "children": ["name", "email", "age", "nick", "needs", "phone", "echo", "submit", "confirm"]],
+            "name": field("/form/name", checks: [["type": "required", "message": "Name required"]], validateOn: "change"),
+            "email": field("/form/email", checks: [["type": "email", "message": "Bad email"]], validateOn: "blur"),
+            "age": field("/form/age", checks: [["type": "numeric", "message": "Age numeric"]]),
+            "nick": field("/form/nick", checks: [["type": "required", "message": "Nick required"]], visible: ["$state": "/form/showNick"]),
+            "needs": ["type": "Toggle", "props": ["label": "Phone?", "isOn": ["$bindState": "/form/needsPhone"]]],
+            "phone": field("/form/phone", checks: [["type": "requiredIf", "args": ["field": ["$state": "/form/needsPhone"]], "message": "Phone required"]]),
+            "echo": ["type": "Text", "props": ["content": "echo"], "watch": [
+                "/form/name": [["action": "setState", "params": ["statePath": "/log/name", "value": ["$state": "/form/name"]]], ["action": "note"]],
+            ]],
+            "submit": ["type": "Button", "props": ["label": "Submit"], "on": ["press": [
+                "action": "submit", "params": ["data": ["$state": "/form"]],
+                "onSuccess": ["set": ["/status": "sent"]], "onError": ["set": ["/status": "$error.message"]],
+            ]]],
+            "confirm": ["type": "Button", "props": ["label": "Confirm"], "on": ["press": [
+                ["action": "setState", "params": ["statePath": "/confirmed", "value": ["$state": "/form/name"]],
+                 "confirm": ["title": "Sure?", "message": "Really ${/form/name}"]],
+                ["action": "note"],
+            ]]],
+        ]
+        return ["root": .string(root), "elements": .object(elements), "state": state]
+    }
+
+    static let seed: JSONValue = ["form": ["name": "", "email": "", "age": "", "nick": "", "showNick": true, "needsPhone": false, "phone": ""]]
+
+    static func errors(_ session: FormSession) -> String {
+        pointers.map { "\($0)=\(session.validation.field($0).errors)|t=\(session.validation.field($0).touched)|v=\(session.validation.field($0).validated)" }
+            .joined(separator: " ")
+    }
+
+    /// Change, blur, submit, scoped reset, hidden fields, same-root streaming with local edits, an
+    /// equal spec decoded again.
+    static func validationTrace() async throws -> [String] {
+        var trace: [String] = []
+        let session = FormSession(spec: Spec(json: document(state: seed)))
+        var submitted: [String] = []
+        session.actions.register("submit") { params, _ in
+            submitted.append(canon(params["data"]))
+            if params["data"]?["age"] == "13" { throw NSError(domain: "probe", code: 1, userInfo: [NSLocalizedDescriptionKey: "too young"]) }
+        }
+        session.actions.register("note") { _, _ in }
+        func log(_ label: String) {
+            trace.append("\(label): \(errors(session)) state=\(canon(session.store.peek(at: ""))) fields=\(session.visibleFields.map(\.key))")
+        }
+        log("initial")
+        session.store.set("a", at: "/form/name")
+        log("name a")
+        session.store.set("", at: "/form/name")
+        log("name cleared")
+        session.store.set("bad", at: "/form/email")
+        log("email typed")
+        if let email = session.visibleFields.first(where: { $0.key == "email" }) { session.fieldDidBlur(email) }
+        log("email blurred")
+        await session.emit("press", from: "submit")
+        log("submit invalid")
+        trace.append("submitted \(submitted)")
+        session.store.update([("/form/name", "Ann"), ("/form/email", "ann@example.com"), ("/form/age", "x"), ("/form/nick", "n")])
+        log("fixed some")
+        session.store.set("13", at: "/form/age")
+        log("age 13")
+        await session.emit("press", from: "submit")
+        log("submit throws")
+        session.store.set("30", at: "/form/age")
+        await session.emit("press", from: "submit")
+        log("submit ok")
+        trace.append("submitted \(submitted)")
+        session.store.set(true, at: "/form/needsPhone")
+        log("needs phone")
+        session.resetForm(statePath: "/form/needsPhone")
+        log("scoped reset")
+        // The same document built again, while the reset left a result pending.
+        session.spec = Spec(json: document(state: seed))
+        log("equal spec after scoped reset")
+        session.store.set(false, at: "/form/showNick")
+        session.store.set("", at: "/form/nick")
+        log("nick hidden")
+        trace.append("validateAll \(session.validateAll())")
+        log("after validateAll")
+        // Same root, new seed, with local edits.
+        var streamed = seed
+        streamed = streamed.setting("seeded", at: "/form/phone").setting("Zed", at: "/form/name").setting(1, at: "/extra")
+        session.spec = Spec(json: document(state: streamed))
+        log("streamed")
+        // The same document decoded again.
+        let text = String(decoding: try JSONEncoder().encode(document(state: streamed)), as: UTF8.self)
+        session.spec = try Spec(jsonString: text)
+        log("equal spec")
+        session.resetForm()
+        log("full reset")
+        return trace
+    }
+
+    /// Watchers, confirmation with follow-ups, state observation, a field retained across a new root.
+    static func actionTrace() async throws -> [String] {
+        var trace: [String] = []
+        let session = FormSession(spec: Spec(json: document(state: seed)))
+        var notes = 0
+        session.actions.register("note") { _, _ in notes += 1 }
+        var observed: [String] = []
+        session.store.addObserver { change in observed.append(change.pointers.joined(separator: ",")) }
+        func log(_ label: String) {
+            trace.append("\(label): \(errors(session)) state=\(canon(session.store.peek(at: ""))) notes=\(notes) observed=\(observed)")
+        }
+        session.store.set("Bo", at: "/form/name")
+        await settle { notes >= 1 }
+        log("watched")
+        session.store.set("Bo", at: "/form/name")
+        await settle()
+        log("same value")
+        let confirm = Task { await session.emit("press", from: "confirm") }
+        await settle { session.confirmation != nil }
+        trace.append("confirmation \(session.confirmation?.title ?? "-") / \(session.confirmation?.message ?? "-")")
+        session.resolveConfirmation(true)
+        await confirm.value
+        await settle()
+        log("confirmed")
+        let cancelled = Task { await session.emit("press", from: "confirm") }
+        await settle { session.confirmation != nil }
+        session.store.set("Cy", at: "/form/name")
+        session.resolveConfirmation(false)
+        await cancelled.value
+        await settle()
+        log("cancelled")
+        await session.perform("setState", params: ["statePath": "/form/age", "value": "42"])
+        log("perform")
+        let retained = session.visibleFields
+        session.spec = Spec(json: document(root: "other", state: seed))
+        log("new root")
+        for field in retained where field.key == "name" || field.key == "age" {
+            trace.append("retained \(field.key) valid=\(session.validate(field).valid)")
+            session.fieldDidBlur(field)
+        }
+        log("retained used")
+        session.store.set("x", at: "/form/age")
+        log("after retained")
+        return trace
+    }
+}

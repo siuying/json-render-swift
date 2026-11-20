@@ -53,6 +53,20 @@ struct ListRuleTests {
         #expect(result.streamed == ["/matrix"])
     }
 
+    /// An unchanged list inside an undeclared array the user shortened while the stream appended
+    /// to it: the merged array no longer lines up with live state, so the list can't be put back
+    /// where live state has it, and the stream wins the array.
+    @Test func anUnchangedListInAMisalignedArrayTakesTheStream() {
+        let old: JSONValue = ["arr": [["id": "a"], ["id": "b", "cells": [1]], ["id": "c"]]]
+        let new: JSONValue = ["arr": [["id": "a"], ["id": "b", "cells": [1]], ["id": "c"], ["id": "d"]]]
+        let live: JSONValue = ["arr": [["id": "a"], ["id": "c"]]]
+        let result = StateMerge.merge(current: live, oldSeed: old, newSeed: new, declarations: RepeatDeclarations(arrays: ["/arr/1/cells"]))
+        #expect(result.state == new)
+        #expect(result.streamed == ["/arr"])
+        let reference = ReferenceListRule.merge(live: live, old: old, new: new, declared: [["arr", "1", "cells"]])
+        #expect(reference.state == new && reference.streamed == [["arr"]])
+    }
+
     /// The session ends the lifetimes of a list's rows the stream won through its undeclared
     /// parent array.
     @Test func rowsOfAListTheStreamWonThroughItsParentEnd() throws {
@@ -155,6 +169,7 @@ struct ListRuleTests {
 
         let result = StateMerge.merge(current: live, oldSeed: old, newSeed: new, declarations: declarations)
         let ordinary = old == new ? live : StateMerge.merge(current: live, oldSeed: old, newSeed: new)
+        let reference = ReferenceListRule.merge(live: live, old: old, new: new, declared: incomplete ? nil : declared)
         // A declared location is a list where a merge input holds an array there; a list inside
         // another list goes with it.
         let isArray = { (tokens: [String]) in [live, old, new].contains { $0.value(at: JSONPointer.pointer(tokens))?.arrayValue != nil } }
@@ -162,9 +177,12 @@ struct ListRuleTests {
         let lists: [[String]] = incomplete
             ? StateMerge.outermostArrays(in: old) + StateMerge.outermostArrays(in: new)
             : arrays.filter { list in !arrays.contains { $0.count < list.count && Self.isUnder(list, $0) } }
-        let streamed = result.streamed.map { JSONPointer.segments($0) }
+        // Where the stream must win, from the reference, never from the result under test.
+        let streamed = reference.streamed
         let context = "seed \(seed)\nold \(old)\nnew \(new)\nlive \(live)\nlists \(lists)\nresult \(result.state)\nstreamed \(streamed)"
         func value(_ doc: JSONValue, _ tokens: [String]) -> JSONValue? { doc.value(at: JSONPointer.pointer(tokens)) }
+        #expect(Set(result.streamed.map { JSONPointer.segments($0) }) == Set(streamed), "claims differ from the reference\n\(context)")
+        #expect(result.state == reference.state, "state differs from the reference \(reference.state)\n\(context)")
 
         for claim in streamed {
             #expect(value(result.state, claim) == value(new, claim), "\(context)")
@@ -186,6 +204,94 @@ struct ListRuleTests {
         for tokens in Set(Self.locations(ordinary) + Self.locations(result.state)) {
             guard !decided.contains(where: { Self.isUnder(tokens, $0) || Self.isUnder($0, tokens) }) else { continue }
             #expect(value(result.state, tokens) == value(ordinary, tokens), "\(tokens) differs from the ordinary merge\n\(context)")
+        }
+    }
+}
+
+/// The list rule as the contract states it, list by list and pointer by pointer (quadratic, for
+/// small documents): the reference the merge property test compares the trie walk with.
+private enum ReferenceListRule {
+    /// `declared`: the declared locations (`nil`: not worked out, every outermost array either
+    /// seed has is a changed list).
+    static func merge(live: JSONValue, old: JSONValue, new: JSONValue, declared: [[String]]?) -> (state: JSONValue, streamed: [[String]]) {
+        var result = old == new ? live : StateMerge.merge(current: live, oldSeed: old, newSeed: new)
+        let documents = [live, old, new]
+        func value(_ doc: JSONValue, _ tokens: [String]) -> JSONValue? { doc.value(at: JSONPointer.pointer(tokens)) }
+        func isUnder(_ tokens: [String], _ prefix: [String]) -> Bool { tokens.count > prefix.count && Array(tokens.prefix(prefix.count)) == prefix }
+        let lists: [(tokens: [String], changed: Bool)]
+        if let declared {
+            let arrays = declared.filter { tokens in !tokens.isEmpty && documents.contains { value($0, tokens)?.arrayValue != nil } }
+            lists = Set(arrays.filter { list in !arrays.contains { isUnder(list, $0) } }).map { ($0, value(old, $0) != value(new, $0)) }
+        } else {
+            lists = Set(StateMerge.outermostArrays(in: old) + StateMerge.outermostArrays(in: new)).map { ($0, true) }
+        }
+        /// The outermost location strictly above `tokens` (the root aside) where an input holds an array.
+        func anchor(_ tokens: [String]) -> [String]? {
+            (1..<max(1, tokens.count)).map { Array(tokens.prefix($0)) }.first { prefix in documents.contains { value($0, prefix)?.arrayValue != nil } }
+        }
+        /// Every array above `tokens` in the result has live's length, or live has nothing there.
+        func aligned(_ tokens: [String]) -> Bool {
+            (1..<max(1, tokens.count)).allSatisfy { depth in
+                let prefix = Array(tokens.prefix(depth))
+                guard let items = value(result, prefix)?.arrayValue else { return true }
+                switch value(live, prefix) {
+                case nil: return true
+                case .array(let liveItems)?: return liveItems.count == items.count
+                default: return false
+                }
+            }
+        }
+        var claims: [[String]] = []
+        var kept: [[String]] = []
+        for list in lists {
+            if list.changed {
+                claims.append(anchor(list.tokens) ?? list.tokens)
+            } else if value(result, list.tokens) != value(live, list.tokens) {
+                if anchor(list.tokens) != nil, !aligned(list.tokens) { claims.append(anchor(list.tokens)!) } else { kept.append(list.tokens) }
+            }
+        }
+        for tokens in kept {
+            var node: JSONValue? = result
+            if place(value(live, tokens), at: tokens[...], in: &node), let node { result = node } else { claims.append(anchor(tokens) ?? tokens) }
+        }
+        let outermost = Array(Set(claims.filter { claim in !claims.contains { isUnder(claim, $0) } }))
+        for tokens in outermost {
+            var node: JSONValue? = result
+            if place(value(new, tokens), at: tokens[...], in: &node), let node { result = node }
+        }
+        return (result, outermost)
+    }
+
+    /// Writes `value` (`nil` removes it) at `tokens` below `node`: entering objects (creating them
+    /// below a scalar or nothing) and existing array items at a canonical index; `false` when it
+    /// can't be put exactly there (removing an array item would move the others).
+    static func place(_ value: JSONValue?, at tokens: ArraySlice<String>, in node: inout JSONValue?) -> Bool {
+        guard let token = tokens.first else {
+            node = value
+            return true
+        }
+        let rest = tokens.dropFirst()
+        switch node {
+        case .array(var items)?:
+            guard let index = Int(token), String(index) == token, items.indices.contains(index) else { return value == nil }
+            guard !rest.isEmpty || value != nil else { return false }
+            var child: JSONValue? = items[index]
+            guard place(value, at: rest, in: &child), let child else { return false }
+            items[index] = child
+            node = .array(items)
+            return true
+        case .object(var members)?:
+            var child = members[token]
+            guard place(value, at: rest, in: &child) else { return false }
+            members[token] = child
+            node = .object(members)
+            return true
+        default:
+            guard value != nil else { return true }
+            var child: JSONValue?
+            guard place(value, at: rest, in: &child), let child else { return false }
+            node = .object([token: child])
+            return true
         }
     }
 }
