@@ -45,19 +45,10 @@ struct SheetComponent: View {
             ))
     }
 
-    /// The system dismissed the sheet: writes `false` to a bound `isPresented` and `null` to a
-    /// bound `item`, as the sheet's handle.
+    /// The system dismissed the sheet: dismissed as `dismiss` does, as the sheet's handle (every
+    /// binding that keeps it presented cleared in one commit).
     static func dismiss(_ context: ComponentContext) {
-        if context.element.props["isPresented"].map(isBinding) == true {
-            context.binding("isPresented", emitsChange: false).wrappedValue = .bool(false)
-        }
-        if context.element.props["item"].map(isBinding) == true {
-            context.binding("item", emitsChange: false).wrappedValue = .null
-        }
-    }
-
-    private static func isBinding(_ value: JSONValue) -> Bool {
-        value["$bindState"] != nil || value["$bindItem"] != nil
+        context.session.systemDismissed(sheet: context.path, as: context.lifetime)
     }
 }
 

@@ -27,6 +27,12 @@ struct TabsAndSheetsTests {
 
     static func path(_ keys: String...) -> InstancePath { InstancePath(keys: ["tabs"] + keys) }
 
+    /// The validation record of the sheet's name field: a field inside a sheet has its own record,
+    /// for its instance's lifetime (``FormField``).
+    static func sheetName(_ session: FormSession) -> FieldValidation? {
+        session.visibleFields.first { $0.key == "sheetName" }.map(session.validation.field(for:))
+    }
+
     // MARK: Tabs
 
     /// Switching tabs ends nothing: the other tab's draft, errors and watchers stay.
@@ -85,7 +91,7 @@ struct TabsAndSheetsTests {
         draft.set("half typed", for: "value")
         let field = try #require(session.visibleFields.first { $0.key == "sheetName" })
         session.validate(field)
-        #expect(session.validation.field("/form/name").errors == ["Required"])
+        #expect(session.validation.field(for: field).errors == ["Required"])
         let close = session.lifetime(at: Self.path("one", "sheet", "close"))
         await session.run([ActionBinding(action: "dismiss")], as: close)
         #expect(session.store.peek(at: "/ui/sheet") == false)
@@ -146,7 +152,7 @@ struct TabsAndSheetsTests {
         let save = session.lifetime(at: Self.path("one", "sheet", "save"))
         await session.run([ActionBinding(action: "submit")], as: save)
         #expect(sent == 0)
-        #expect(session.validation.field("/form/name").errors == ["Required"])
+        #expect(Self.sheetName(session)?.errors == ["Required"])
         #expect(!session.validation.field("/form/other").validated, "the other tab is not validated")
         session.store.set("Ann", at: "/form/name")
         await session.run([ActionBinding(action: "submit")], as: save)
@@ -164,14 +170,14 @@ struct TabsAndSheetsTests {
         await session.perform("submit")
         #expect(sent == 1)
         #expect(session.validation.field("/form/other").errors == ["Required"])
-        #expect(!session.validation.field("/form/name").validated, "the sheet is another screen")
+        #expect(Self.sheetName(session)?.validated == false, "the sheet is another screen")
     }
 
     /// An explicit scope names the element whose fields are validated.
     @Test func anExplicitScopeOverridesTheDefault() async {
         let session = FormSession(spec: Self.spec(selection: "one", sheet: true))
         await session.perform("submit", params: ["scope": "sheet"])
-        #expect(session.validation.field("/form/name").errors == ["Required"])
+        #expect(Self.sheetName(session)?.errors == ["Required"])
         #expect(!session.validation.field("/form/other").validated)
     }
 
@@ -182,6 +188,6 @@ struct TabsAndSheetsTests {
         session.actions.register("submit") { _, _ in sent += 1 }
         await session.perform("submit", params: ["scope": "sheet"])
         #expect(sent == 1)
-        #expect(!session.validation.field("/form/name").validated)
+        #expect(Self.sheetName(session)?.validated == false)
     }
 }

@@ -105,7 +105,7 @@ extension FormSession {
             let location = PointerPath(array)
             for pointer in written {
                 guard case .slot(let index) = pointer.relation(to: location), index <= watch.last,
-                      writer?.positions.contains(where: { $0.array == array && $0.index == index }) != true else { continue }
+                      !isOwnWrite(change, at: array, index: index) else { continue }
                 slots[array, default: []].insert(index)
             }
         }
@@ -117,11 +117,22 @@ extension FormSession {
     /// Runs `body` (state writes) as a write by a handle of the instance whose lifetime is `lifetime`:
     /// a write that replaces the slot of one of that instance's own items is an in-place edit of
     /// the item, not a replacement (``endLifetimesOfMovedItems(_:)``).
+    ///
+    /// Only the commits `body` makes itself are the handle's writes: a commit a state observer
+    /// makes while one of them is being notified is one level deeper and never inherits the writer,
+    /// so an observer replacing the item's slot replaces the item.
     func write(as lifetime: InstanceLifetime?, _ body: () -> Void) {
         let previous = writer
-        writer = lifetime?.isLive == true ? lifetime : nil
+        writer = lifetime?.isLive == true ? lifetime.map { ($0, store.commitDepth) } : nil
         defer { writer = previous }
         body()
+    }
+
+    /// Whether `change` is the writer's own write of the slot `index` of the array at `array`: made
+    /// by the writer itself (not by an observer during its notification) to one of its own items.
+    private func isOwnWrite(_ change: StateStore.Change, at array: String, index: Int) -> Bool {
+        guard let writer, change.commit.depth == writer.depth else { return false }
+        return writer.lifetime.positions.contains { $0.array == array && $0.index == index }
     }
 
     /// The first index, up to `watch.last`, at which `change` may have moved an item of the array

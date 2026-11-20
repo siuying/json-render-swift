@@ -16,6 +16,20 @@ final class ListSelectionMemory {
 
 
 extension FormSession {
+    /// The planned row of the `List` at `list` whose path is `path`: a visible child of the list
+    /// (not a `Section`) or of one of its visible `Section`s; `nil` for anything else.
+    func listRow(at path: InstancePath, of list: InstancePath) -> (key: String, item: ItemIdentity?, parent: InstancePath, scope: RenderPlan.ItemScope?)? {
+        guard path.count > list.count, let step = path.steps.last else { return nil }
+        let parent = InstancePath(scope: path.scope, steps: Array(path.steps.dropLast()))
+        guard parent == list || (parent.count == list.count + 1 && Array(parent.steps.prefix(list.count)) == list.steps
+                                    && spec?.elements[parent.steps.last?.key ?? ""]?.type == "Section"),
+              spec?.elements[step.key]?.type != "Section",
+              let child = planNode(at: parent)?.children.first(where: { $0.id == step }),
+              visibleInstance(key: child.key, item: child.item, scope: child.scope, itemFilter: child.itemFilter, parent: parent, readsItem: false) != nil
+        else { return nil }
+        return (child.key, child.item, parent, child.scope)
+    }
+
     /// The one row of the `List` at `list` that `value` selects, among its visible rows (its
     /// children and the children of its `Section`s): rows whose selection value equals `value`
     /// exactly (`1` is not `"1"`), else, when none does, rows whose value converts to the same

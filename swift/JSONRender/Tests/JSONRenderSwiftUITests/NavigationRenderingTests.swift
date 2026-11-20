@@ -45,8 +45,10 @@ struct NavigationRenderingTests {
         )
         let rows = ListRows(list: context, selection: context.binding("selection", emitsChange: false), pressable: true, deletable: false)
         let native = rows.nativeSelection(writing: context.binding("selection", emitsChange: false))
-        #expect(native.wrappedValue == #""c1""#)
-        native.wrappedValue = #""c2""#
+        // Rows are tagged with their paths.
+        let row = { (id: String) in InstancePath(scope: .main, steps: [.init(key: "split"), .init(key: "sidebar"), .init(key: "sidebar-row", item: .key(id, occurrence: 0))]) }
+        #expect(native.wrappedValue == row("c1"))
+        native.wrappedValue = row("c2")
         #expect(session.store.peek(at: "/ui/selectedId") == "c2")
         #expect(await eventually { picked == ["c2"] })
         native.wrappedValue = nil

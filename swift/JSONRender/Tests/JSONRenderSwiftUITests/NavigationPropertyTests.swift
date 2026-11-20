@@ -134,7 +134,7 @@ struct NavigationPropertyTests {
 
     // MARK: Submit scope
 
-    /// Random apps of forms, tabs, sheets and pushed screens, with a submit button in each place:
+    /// Random apps of forms, tabs, sheets, split views and pushed screens, with a submit button in each place:
     /// the fields a submit validates equal a reference worked out from instance paths, element types
     /// and state alone.
     @Test(arguments: 0..<300)
@@ -147,7 +147,7 @@ struct NavigationPropertyTests {
         func node(_ depth: Int) -> String {
             counter += 1
             let key = "n\(counter)"
-            let kind = depth >= 4 ? 0 : random.int(0..<9)
+            let kind = depth >= 4 ? 0 : random.int(0..<10)
             switch kind {
             case 0, 1:
                 elements[key] = ["type": "TextField", "props": [
@@ -176,6 +176,8 @@ struct NavigationPropertyTests {
                 state["nav"] = (state["nav"] ?? [:]).setting(.array((0..<random.int(0..<3)).map { NavigationTests.entry("e\($0)", "r") }), at: "/\(key)")
                 elements[key] = ["type": "NavigationStack", "props": ["path": ["$bindState": .string("/nav/\(key)")]],
                                  "children": [.string(node(depth + 1)), .string(destination)]]
+            case 7:
+                elements[key] = ["type": "NavigationSplitView", "children": .array((0..<random.int(2..<4)).map { _ in .string(node(depth + 1)) })]
             default:
                 elements[key] = ["type": "VStack", "children": .array((0..<random.int(1..<4)).map { _ in .string(node(depth + 1)) })]
             }
@@ -202,12 +204,16 @@ struct NavigationPropertyTests {
         func isVisible(_ path: InstancePath) -> Bool {
             path.steps.allSatisfy { step in Visibility.evaluate(spec.elements[step.key]?.visible, state: live) }
         }
-        let boundaries: Set<String> = ["Form", "Tab", "Sheet", "NavigationDestination"]
+        // A `Form` is no boundary; a screen and a split-view column are.
+        let boundaries: Set<String> = ["Tab", "Sheet", "NavigationDestination"]
+        func isBoundary(_ path: InstancePath, _ depth: Int) -> Bool {
+            boundaries.contains(type(path.steps[depth - 1]) ?? "") || (depth >= 2 && type(path.steps[depth - 2]) == "NavigationSplitView")
+        }
 
         for trigger in plan.instancesByKey.flatMap({ key, instances in spec.elements[key]?.type == "Button" ? instances : [] }) {
             let triggerPath = plan.path(to: trigger)
             // Reference: the nearest boundary on the trigger's own path, else the whole plan.
-            let scopeDepth = (1...triggerPath.count).reversed().first { boundaries.contains(type(triggerPath.steps[$0 - 1]) ?? "") }
+            let scopeDepth = (1...triggerPath.count).reversed().first { isBoundary(triggerPath, $0) }
             var expected: Set<InstancePath> = []
             for field in plan.fieldInstances {
                 let path = plan.path(to: field)

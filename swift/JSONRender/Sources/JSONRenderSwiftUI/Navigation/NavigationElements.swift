@@ -35,8 +35,10 @@ enum NavigationElements {
     /// presentation, toolbar items to the toolbar of the screen they are on.
     static let attachmentTypes: Set<String> = [sheet, toolbarItem]
 
-    /// Elements that bound what an action validates by default (``FormSession/submitFields(trigger:scope:)``).
-    static let validationBoundaries: Set<String> = ["Form", tab, sheet, destination]
+    /// Elements that are a screen of their own: what `submit` validates by default is bounded by the
+    /// nearest one (or a split-view column, ``FormSession/navigationBoundary(of:in:spec:)``). A
+    /// `Form` is not one.
+    static let screenBoundaries: Set<String> = [tab, sheet, destination]
 
     /// The pointer a prop binds with `$bindState` (or, in `scope`, `$bindItem`).
     static func boundPointer(_ prop: String, of element: Element, scope: RepeatScope?) -> String? {
@@ -51,6 +53,22 @@ enum NavigationElements {
             guard let child = spec.elements[key], child.type == destination else { return false }
             return child.props["route"]?.stringValue == route
         }
+    }
+
+    /// A stack's `NavigationDestination` children by route (the first one declaring each route).
+    static func destinationsByRoute(of stack: Element, spec: Spec) -> [String: String] {
+        var destinations: [String: String] = [:]
+        for key in stack.children {
+            guard let child = spec.elements[key], child.type == destination, let route = child.props["route"]?.stringValue,
+                  destinations[route] == nil else { continue }
+            destinations[route] = key
+        }
+        return destinations
+    }
+
+    /// The route of a path entry, when it is a string.
+    static func route(of entry: JSONValue) -> String? {
+        entry["route"]?.stringValue
     }
 
     /// The routes a stack declares, in order.

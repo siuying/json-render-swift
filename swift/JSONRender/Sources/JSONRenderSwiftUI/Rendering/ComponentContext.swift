@@ -61,10 +61,12 @@ public struct ComponentContext {
     }
 
     /// The validation field this element represents, if it has `checks` and a binding. It holds
-    /// this instance's lifetime, so it validates and marks nothing once the lifetime ended.
+    /// this instance's lifetime, so it validates and marks nothing once the lifetime ended; inside a
+    /// repeat item or a `Sheet` it is this instance's own field (``FormField``).
     public var field: FormField? {
-        var field = itemScope.map { FormField(key: key, element: element, instance: path, itemScope: $0) }
-            ?? FormField(key: key, element: element)
+        var field = itemScope != nil || session.isInsidePresentation(path)
+            ? FormField(key: key, element: element, instance: path, itemScope: itemScope)
+            : FormField(key: key, element: element)
         field?.lifetime = lifetime.id
         return field
     }

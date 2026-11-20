@@ -2,12 +2,12 @@ import Foundation
 import Testing
 import JSONRenderSwiftUI
 
-/// Plain forms behave exactly as before repeats existed: two scripted scenarios
+/// Plain forms behave exactly as before repeats existed: three scripted scenarios
 /// (``PlainFormProbes``, public API only) produce traces equal to the ones recorded from the
 /// `fdc07f2` build. Change, blur and submit validation, a throwing submit with `onError`, a scoped
 /// reset, hidden fields, a same-root streamed update with local edits, a spec with the same
-/// document assigned again, watchers, confirmations with follow-ups, state observation and
-/// fields kept across a new root.
+/// document assigned again, watchers, confirmations with follow-ups, state observation, fields
+/// kept across a new root, and a submit inside a `Form` with a required field beside it.
 @Suite("Plain form compatibility")
 @MainActor
 struct PlainFormCompatibilityTests {
@@ -26,6 +26,24 @@ struct PlainFormCompatibilityTests {
             #expect(line == expected, "step \(index)")
         }
     }
+
+    /// A submit inside a `Form` validates the required field beside the `Form` too: a `Form` is
+    /// no validation boundary.
+    @Test func aFormBesideFieldsMatchesTheBaseline() async throws {
+        let trace = try await PlainFormProbes.formBesideFieldsTrace()
+        #expect(trace.count == Self.formBesideFields.count)
+        for (index, (line, expected)) in zip(trace, Self.formBesideFields).enumerated() {
+            #expect(line == expected, "step \(index)")
+        }
+    }
+
+    /// Recorded from `fdc07f2`.
+    static let formBesideFields: [String] = [
+        #"both empty: /form/outside=["Outside required"]|t=true|v=true /form/inside=["Inside required"]|t=true|v=true state={form:{inside:"",outside:""}} submitted=[]"#,
+        #"inside filled: /form/outside=["Outside required"]|t=true|v=true /form/inside=[]|t=true|v=true state={form:{inside:"in",outside:""}} submitted=[]"#,
+        #"host submit: /form/outside=["Outside required"]|t=true|v=true /form/inside=[]|t=true|v=true state={form:{inside:"in",outside:""}} submitted=[]"#,
+        #"both filled: /form/outside=[]|t=true|v=true /form/inside=[]|t=true|v=true state={form:{inside:"in",outside:"out"},status:"sent"} submitted=["{inside:\"in\",outside:\"out\"}"]"#,
+    ]
 
     /// Recorded from `fdc07f2`.
     static let validation: [String] = [

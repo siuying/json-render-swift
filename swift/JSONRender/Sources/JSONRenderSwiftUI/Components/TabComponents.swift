@@ -13,16 +13,17 @@ struct TabViewComponent: View {
     var body: some View {
         let session = context.session
         let path = context.path
-        let tabs = visibleTabs
-        let values = tabs.map(\.value)
         let selection = context.binding("selection", emitsChange: false)
+        // Observed, so the tab view follows its selection; which tab it names is the session's call.
+        let _ = selection.wrappedValue
+        let shown = session.shownTabs(at: path)
+        let tabs = shown.visible.compactMap(entry)
+        let values = tabs.map(\.value)
+        let current = shown.shown.flatMap { step in tabs.first { $0.child.id == step } }.map { JS.toString($0.value) } ?? ""
         TabView(selection: Binding<String>(
-            get: {
-                let current = selection.wrappedValue.flatMap { $0 == .null ? nil : JS.toString($0) }
-                return current.flatMap { value in values.first { JS.toString($0) == value }.map(JS.toString) }
-                    ?? values.first.map(JS.toString) ?? ""
-            },
+            get: { current },
             set: { new in
+                // Only a tab that shows can be selected (the same tabs the session shows).
                 guard let value = values.first(where: { JS.toString($0) == new }) else { return }
                 selection.wrappedValue = value
             }
@@ -59,17 +60,16 @@ struct TabViewComponent: View {
         }
     }
 
-    private var visibleTabs: [TabEntry] {
+    /// The tab the session shows at `step`, with its props resolved (observing what they read).
+    private func entry(_ step: InstancePath.Step) -> TabEntry? {
         let session = context.session
         let path = context.path
-        guard let node = session.planNode(at: path) else { return [] }
-        return ChildSelection.inPlace.children(of: node, spec: session.spec).compactMap { child in
-            guard let visible = session.visibleInstance(
-                key: child.key, item: child.item, scope: child.scope, itemFilter: child.itemFilter, parent: path
-            ), visible.element.type == NavigationElements.tab else { return nil }
-            let props = Props(Expressions.resolveProps(visible.element.props, state: session.store, scope: visible.repeatScope))
-            return TabEntry(child: child, props: props, value: NavigationElements.tabValue(key: child.key, element: visible.element))
-        }
+        guard let child = session.planNode(at: path)?.children.first(where: { $0.id == step }),
+              let visible = session.visibleInstance(
+                  key: child.key, item: child.item, scope: child.scope, itemFilter: child.itemFilter, parent: path
+              ), visible.element.type == NavigationElements.tab else { return nil }
+        let props = Props(Expressions.resolveProps(visible.element.props, state: session.store, scope: visible.repeatScope))
+        return TabEntry(child: child, props: props, value: NavigationElements.tabValue(key: child.key, element: visible.element))
     }
 }
 

@@ -22,20 +22,65 @@ public struct Spec: Sendable, Hashable {
     /// spec is made, in time linear in the document like decoding it.
     let digest: Digest
 
-    /// Two salted `Hasher` values: specs with equal digests have equal documents except with
-    /// negligible probability (the hasher is seeded per process, so collisions can't be chosen).
+    /// Two 64-bit hashes of the document, each accumulated on its own under its own salt: Swift's
+    /// `Hasher` (SipHash, seeded randomly per process) over the document's values in order, with
+    /// each object's members combined order-independently as a wrapping sum of salted member
+    /// hashes. Nothing is shared between the halves (not even a per-object aggregate), so modelling
+    /// the salted hashes as independent random functions, two different documents get equal
+    /// digests with probability about 2^-128. The seed is per process, so a spec author can't
+    /// choose a collision; it is not a cryptographic digest.
     struct Digest: Hashable, Sendable {
         let first: Int
         let second: Int
 
         init(_ json: JSONValue) {
-            var first = Hasher(), second = Hasher()
-            first.combine(0x6A73_6F6E)
-            second.combine(0x7370_6563)
-            first.combine(json)
-            second.combine(json)
-            self.first = first.finalize()
-            self.second = second.finalize()
+            first = Self.hash(json, salt: 0x6A73_6F6E)
+            second = Self.hash(json, salt: 0x7370_6563)
+        }
+
+        private static func hash(_ json: JSONValue, salt: UInt64) -> Int {
+            var hasher = Hasher()
+            hasher.combine(salt)
+            combine(json, into: &hasher, salt: salt)
+            return hasher.finalize()
+        }
+
+        private static func combine(_ value: JSONValue, into hasher: inout Hasher, salt: UInt64) {
+            switch value {
+            case .null:
+                hasher.combine(0 as UInt8)
+            case .bool(let bool):
+                hasher.combine(1 as UInt8)
+                hasher.combine(bool)
+            case .number(let number):
+                hasher.combine(2 as UInt8)
+                hasher.combine(number)
+            case .string(let string):
+                hasher.combine(3 as UInt8)
+                combine(string, into: &hasher)
+            case .array(let items):
+                hasher.combine(4 as UInt8)
+                hasher.combine(items.count)
+                for item in items { combine(item, into: &hasher, salt: salt) }
+            case .object(let members):
+                hasher.combine(5 as UInt8)
+                hasher.combine(members.count)
+                var sum: UInt64 = 0
+                for (key, member) in members {
+                    var entry = Hasher()
+                    entry.combine(salt)
+                    combine(key, into: &entry)
+                    combine(member, into: &entry, salt: salt)
+                    sum &+= UInt64(bitPattern: Int64(entry.finalize()))
+                }
+                hasher.combine(sum)
+            }
+        }
+
+        /// A string by its UTF-16 code units, as documents compare them.
+        private static func combine(_ string: String, into hasher: inout Hasher) {
+            hasher.combine(string.utf16.count)
+            for unit in string.utf16 { hasher.combine(unit) }
         }
     }
 

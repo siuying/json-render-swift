@@ -98,8 +98,10 @@ public final class FormSession {
     /// The repeat declarations of every spec since the root loaded (``RepeatDeclarations``): the
     /// arrays streamed state never merges item by item (``StateMerge``).
     @ObservationIgnored private(set) var repeatDeclarations = RepeatDeclarations()
-    /// The live lifetime whose handle is writing state now (``write(as:_:)``).
-    @ObservationIgnored var writer: InstanceLifetime?
+    /// The live lifetime whose handle is writing state now (``write(as:_:)``), with the commit depth
+    /// its own writes are made at: only those commits are its writes, never a commit an observer
+    /// makes while one of them is being notified.
+    @ObservationIgnored var writer: (lifetime: InstanceLifetime, depth: Int)?
     /// Set while a spec update replaces the state: the update re-plans once afterwards.
     @ObservationIgnored private var replacingSpecState = false
 
@@ -274,9 +276,10 @@ public final class FormSession {
     /// not its view has been created.
     ///
     /// Each field holds the lifetime of the instance it was issued for (``InstanceLifetime``): a
-    /// repeated field kept after that lifetime ended (its item removed, moved while ambiguous, its
-    /// element removed) validates and marks nothing, even when a new instance renders at the same
-    /// place. A field outside a repeat validates and marks its pointer whenever it is used.
+    /// field inside a repeat or a `Sheet` kept after that lifetime ended (its item removed, moved
+    /// while ambiguous, its element removed, its sheet dismissed, its screen popped) validates and
+    /// marks nothing, even when a new instance renders at the same place. Any other field validates
+    /// and marks its pointer whenever it is used.
     public var visibleFields: [FormField] {
         guard var mounts = mountResolver() else { return [] }
         return issuedFields(mounts: &mounts)
@@ -291,9 +294,9 @@ public final class FormSession {
         })
     }
 
-    /// Runs validation for one field and records the result. A field outside a repeat validates
-    /// its pointer, even when it was issued before a new root loaded. A repeated field is
-    /// validated where its item is now; once its instance's lifetime ended it passes without
+    /// Runs validation for one field and records the result. A field outside a repeat and a `Sheet`
+    /// validates its pointer, even when it was issued before a new root loaded. A field inside one
+    /// is validated where its item is now; once its instance's lifetime ended it passes without
     /// recording anything.
     @discardableResult
     public func validate(_ field: FormField) -> ValidationResult {
@@ -318,13 +321,13 @@ public final class FormSession {
     }
 
     /// The field as its instance is planned now (a repeated field's item may have moved); `nil`
-    /// once the lifetime a repeated field was issued for ended. A field outside a repeat is its
-    /// element's binding to a pointer, whoever holds it and whatever lifetime it was issued with,
-    /// so it is returned as it is (views guard their own callbacks with their lifetime).
+    /// once the lifetime a field inside a repeat or a `Sheet` was issued for ended. Any other field
+    /// is its element's binding to a pointer, whoever holds it and whatever lifetime it was issued
+    /// with, so it is returned as it is (views guard their own callbacks with their lifetime).
     private func current(_ field: FormField) -> FormField? {
         guard field.instance != nil else { return field }
         guard let token = field.lifetime, let lifetime = localValues.live(token) else { return nil }
-        guard let spec, let element = spec.elements[field.key], case .some(let itemScope?) = itemScope(at: lifetime.path),
+        guard let spec, let element = spec.elements[field.key], case .some(let itemScope) = itemScope(at: lifetime.path),
               var current = FormField(key: field.key, element: element, instance: lifetime.path, itemScope: itemScope)
         else { return nil }
         current.lifetime = token
@@ -405,13 +408,44 @@ public final class FormSession {
 
     // MARK: Events & actions
 
-    /// Dispatches the bindings an element declares for `event` (e.g. `"press"`), as from the
-    /// element's first planned instance (navigation actions and `submit` act for the screen it is on).
+    /// Dispatches the bindings an element declares for `event` (e.g. `"press"`), as an event of the
+    /// element's first planned instance does (``emit(_:from:origin:datum:)``): navigation actions
+    /// and `submit` act for the screen it is on, and a chain from a repeat item, a pushed screen or a
+    /// sheet halts once something else retires that instance (a pop, a dismissal). An element inside
+    /// a repeat or on a screen (a `Sheet`, a `NavigationDestination`) with no planned instance
+    /// dispatches nothing; any other element dispatches, planned or not, as it always did.
     public func emit(_ event: String, from elementKey: String, datum: JSONValue? = nil) async {
-        guard let bindings = spec?.elements[elementKey]?.on[event] else { return }
+        guard let spec = storedSpecValue, let bindings = spec.elements[elementKey]?.on[event] else { return }
         let plan = renderPlan
-        let trigger = plan.instancesByKey[elementKey]?.first.map(plan.path(to:))
-        await actions.run(bindings, datum: datum, trigger: trigger, while: { true })
+        if let instance = plan.instancesByKey[elementKey]?.first {
+            await run(bindings, as: lifetime(at: plan.path(to: instance)), datum: datum)
+            return
+        }
+        guard !Self.rendersOnlyAsInstance(elementKey, in: spec) else {
+            Logger.jsonRender.info("\(event, privacy: .public) from \(elementKey, privacy: .public): no instance is planned; ignored")
+            return
+        }
+        await actions.run(bindings, datum: datum, trigger: nil, while: { true })
+    }
+
+    /// Whether `key` renders only as an instance of a repeat item or of a screen: it is a
+    /// `NavigationDestination`, or one of the elements whose children lead to it (in the element
+    /// graph, through any parent) repeats them or is a `Sheet` or a `NavigationDestination`.
+    static func rendersOnlyAsInstance(_ key: String, in spec: Spec) -> Bool {
+        let screens: Set<String> = [NavigationElements.sheet, NavigationElements.destination]
+        if spec.elements[key]?.type == NavigationElements.destination { return true }
+        var parents: [String: [String]] = [:]
+        for (parent, element) in spec.elements {
+            for child in element.children { parents[child, default: []].append(parent) }
+        }
+        var pending = parents[key] ?? []
+        var seen: Set<String> = [key]
+        while let parent = pending.popLast() {
+            guard seen.insert(parent).inserted, let element = spec.elements[parent] else { continue }
+            if element.repeat != nil || screens.contains(element.type) { return true }
+            pending += parents[parent] ?? []
+        }
+        return false
     }
 
     /// Dispatches `elementKey`'s bindings for `event` for the instance whose lifetime is `origin`

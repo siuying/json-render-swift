@@ -72,9 +72,9 @@ struct ListRows {
     /// Called when the last visible row appears, with that row's lifetime as of the render that
     /// made it the end (``FormSession/containerEndReached(key:container:row:)``).
     var lastRowAppeared: (@MainActor (_ row: InstanceLifetime) -> Void)?
-    /// In a sidebar: the native selection, rows tagged with their selection value's JSON text
-    /// (``nativeTag(_:)``) instead of being buttons.
-    var nativeSelection: Binding<String?>?
+    /// In a sidebar: the native selection, rows tagged with their own path (their planned identity)
+    /// instead of being buttons (``nativeSelection(writing:)``).
+    var nativeSelection: Binding<InstancePath?>?
 
     /// The value a row stores in `selection`: its item's repeat key value, its index when the
     /// item has no key, or its element key outside a repeat.
@@ -119,25 +119,33 @@ struct ListRows {
         dispatch("delete", row: row)
     }
 
-    /// A row's tag in a native selection: its selection value as JSON text (macOS lists select by
-    /// plain tags such as strings, not by `JSONValue`s).
-    static func nativeTag(_ value: JSONValue) -> String {
-        value.jsonString()
-    }
-
-    /// The native selection of a sidebar list: reads `selection` (`null` as none) and, when the
-    /// platform selects a row, writes its value and dispatches `press` for that row.
-    func nativeSelection(writing selection: Binding<JSONValue?>) -> Binding<String?> {
-        let list = self
+    /// The native selection of a sidebar list, by row path: reads the row `selection` selects
+    /// (``FormSession/selectedListRow(list:value:tapped:)``: the one the rows highlight) and, when
+    /// the platform selects a row, looks the path up among the list's planned rows
+    /// (``FormSession/listRow(at:of:)``), writes that row's value, remembers it as the tapped row
+    /// (so rows sharing a value stay apart) and dispatches `press` for it. A path that is not a row
+    /// of the list now writes nothing; deselecting writes `null`.
+    func nativeSelection(writing selection: Binding<JSONValue?>) -> Binding<InstancePath?> {
+        let rows = self
+        let session = list.session
+        let listPath = list.path
         return Binding(
-            get: { selection.wrappedValue.flatMap { $0 == .null ? nil : Self.nativeTag($0) } },
-            set: { tag in
-                let value = tag.flatMap { try? JSONValue(jsonString: $0) }
-                selection.wrappedValue = value ?? .null
+            get: {
+                guard let value = selection.wrappedValue, value != .null else { return nil }
+                return session.selectedListRow(list: listPath, value: value, tapped: rows.memory?.tappedPath)
+            },
+            set: { path in
+                guard let path else {
+                    selection.wrappedValue = .null
+                    return
+                }
+                guard let row = session.listRow(at: path, of: listPath) else { return }
+                let lifetime = session.lifetime(at: path)
+                guard lifetime.isLive else { return }
+                rows.memory?.tapped = lifetime
+                selection.wrappedValue = rows.selectionValue(key: row.key, item: row.item, parent: row.parent, scope: row.scope)
                 // The selected row's press, as a tap on it dispatches it.
-                let session = list.list.session
-                guard let value, let path = session.selectedListRow(list: list.list.path, value: value, tapped: nil) else { return }
-                list.press(row: session.lifetime(at: path))
+                rows.press(row: lifetime)
             }
         )
     }

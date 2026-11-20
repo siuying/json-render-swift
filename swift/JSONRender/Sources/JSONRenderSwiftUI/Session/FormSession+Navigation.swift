@@ -5,6 +5,8 @@ import OSLog
 /// `TabView` whose `selection` binds nothing).
 enum NavigationWrite {
     case state(pointer: String, value: JSONValue?)
+    /// Several state writes made in one commit.
+    case states([(pointer: String, value: JSONValue?)])
     case local(InstancePath, prop: String, value: JSONValue)
 }
 
@@ -16,45 +18,104 @@ extension FormSession {
     /// (a stack's `path`, a tab view's `selection`, a sheet's `isPresented` or `item`).
     ///
     /// For host handlers that intercept a navigation action (registered under its name, they take
-    /// precedence over the built-in): the params they get name the resolved target (`stack`,
-    /// `tabView` or `sheet`), so passing them on performs the navigation the spec asked for.
-    /// Without a target key, the first planned stack, tab view or sheet is used.
+    /// precedence over the built-in): the params they get carry the target the built-in resolved
+    /// for the instance that ran the action, as `$target` (an opaque token for that exact stack, tab
+    /// view, sheet or pushed screen) and, for reading, its element key (`stack`, `tabView` or
+    /// `sheet`). Passing those params on, unchanged, performs exactly that navigation, even after
+    /// the handler awaited; once that instance is gone (its screen popped, its sheet dismissed) it
+    /// throws instead of acting on another one. Without `$target` the target is resolved from the
+    /// params alone: the named element's first planned instance, else the first planned stack, tab
+    /// view or sheet.
     /// - Throws: ``NavigationError`` when the action can't be performed (an unknown route or tab,
-    ///   no stack or sheet to act on, a path at its maximum length).
+    ///   no stack or sheet to act on, a target that is gone, a path at its maximum length, an
+    ///   invalid `count`).
     public func navigate(_ action: String, params: [String: JSONValue]) throws {
-        let write = try navigationWrite(action, params: params, trigger: nil)
+        var params = params
+        var pinned: InstanceLifetime?
+        if let token = params.removeValue(forKey: Self.targetParam) {
+            guard let id = token.stringValue.flatMap(UInt64.init), let lifetime = localValues.live(id) else {
+                throw NavigationError("\(action): its target is gone")
+            }
+            pinned = lifetime
+        }
+        let write = try navigationWrite(action, params: params, trigger: nil, pinned: pinned)
         apply(write)
     }
 
+    /// The param naming the exact instance a host handler's navigation acts on (``navigate(_:params:)``).
+    static let targetParam = "$target"
+
     /// The params a host handler for a navigation action gets: `params` with the target the
-    /// built-in would act on (`stack`, `tabView` or `sheet`) filled in when it is missing.
+    /// built-in resolves for `trigger` (``navigationTarget(_:params:origin:in:)``) as `$target`, and
+    /// its element key (`stack`, `tabView` or `sheet`) filled in when it is missing. Unchanged when
+    /// no target resolves (``navigate(_:params:)`` then throws as the built-in would).
     func navigationParams(_ action: String, params: [String: JSONValue], trigger: InstancePath?) -> [String: JSONValue] {
         var params = params
+        params[Self.targetParam] = nil
         let plan = renderPlan
         let origin = trigger.flatMap(plan.instance(at:))
-        switch action {
-        case "push", "pop", "popToRoot":
-            if params["stack"] == nil, let stack = target(type: NavigationElements.stack, key: nil, near: origin, in: plan) {
-                params["stack"] = .string(plan.instances[stack].key)
-            }
-        case "selectTab":
-            if params["tabView"] == nil, let tabView = target(type: NavigationElements.tabView, key: nil, near: origin, in: plan) {
-                params["tabView"] = .string(plan.instances[tabView].key)
-            }
-        case "dismiss":
-            if params["sheet"] == nil, let origin, let sheet = enclosing(NavigationElements.sheet, of: origin, in: plan) {
-                params["sheet"] = .string(plan.instances[sheet].key)
-            }
-        default:
-            break
+        guard trigger == nil || origin != nil || Self.namesTarget(action, params),
+              let target = try? navigationTarget(action, params: params, origin: origin, in: plan) else { return params }
+        let key = plan.instances[target].key
+        switch storedSpecValue?.elements[key]?.type {
+        case NavigationElements.stack?: if params["stack"] == nil { params["stack"] = .string(key) }
+        case NavigationElements.tabView?: if params["tabView"] == nil { params["tabView"] = .string(key) }
+        case NavigationElements.sheet?: if params["sheet"] == nil { params["sheet"] = .string(key) }
+        default: break
         }
+        params[Self.targetParam] = .string(String(lifetime(at: plan.path(to: target)).id))
         return params
     }
 
+    /// The instance a navigation action acts on: for `push`, `pop` and `popToRoot` the stack named
+    /// by `stack`, else the one nearest `origin`; for `selectTab` the tab view named by `tabView`,
+    /// else the nearest; for `present` the sheet named by `sheet`; for `dismiss` the sheet named by
+    /// `sheet` (which must be there), else the sheet `origin` is in, else the pushed screen it is on.
+    func navigationTarget(_ action: String, params: [String: JSONValue], origin: Int?, in plan: RenderPlan) throws -> Int {
+        let named = { (param: String) -> String? in params[param].flatMap { $0 == .null ? nil : ($0.stringValue ?? $0.jsonString()) } }
+        let describe = { (param: String) in named(param).map { " \"\($0)\"" } ?? "" }
+        switch action {
+        case "push", "pop", "popToRoot":
+            guard let stack = target(type: NavigationElements.stack, key: named("stack"), near: origin, in: plan) else {
+                throw NavigationError("\(action): no NavigationStack\(describe("stack"))")
+            }
+            return stack
+        case "selectTab":
+            guard let tabView = target(type: NavigationElements.tabView, key: named("tabView"), near: origin, in: plan) else {
+                throw NavigationError("selectTab: no TabView\(describe("tabView"))")
+            }
+            return tabView
+        case "present":
+            guard let key = named("sheet"), let sheet = target(type: NavigationElements.sheet, key: key, near: origin, in: plan) else {
+                throw NavigationError("present: no Sheet\(describe("sheet"))")
+            }
+            return sheet
+        case "dismiss":
+            // A named sheet must be there: never fall back to another one.
+            if let key = named("sheet") {
+                guard let sheet = target(type: NavigationElements.sheet, key: key, near: origin, in: plan) else {
+                    throw NavigationError("dismiss: no Sheet\(describe("sheet"))")
+                }
+                return sheet
+            }
+            guard let origin,
+                  let target = enclosing(NavigationElements.sheet, of: origin, in: plan) ?? enclosing(NavigationElements.destination, of: origin, in: plan)
+            else { throw NavigationError("dismiss: nothing to dismiss") }
+            return target
+        default:
+            throw NavigationError("\(action): not a navigation action")
+        }
+    }
+
     /// The write a navigation action makes, validated against the plan and the spec.
-    /// - Parameter trigger: the instance that started the action; its nearest stack, tab view or
-    ///   sheet is the target unless the params name one.
-    func navigationWrite(_ action: String, params: [String: JSONValue], trigger: InstancePath?) throws -> NavigationWrite {
+    /// - Parameters:
+    ///   - trigger: the instance that started the action; the target is resolved from it
+    ///     (``navigationTarget(_:params:origin:in:)``).
+    ///   - pinned: the target's lifetime, when a host passes on the target it was given: acts on
+    ///     that instance only, while it lives.
+    func navigationWrite(
+        _ action: String, params: [String: JSONValue], trigger: InstancePath?, pinned: InstanceLifetime? = nil
+    ) throws -> NavigationWrite {
         guard let spec = storedSpecValue else { throw NavigationError("\(action): no spec") }
         let plan = renderPlan
         let origin = trigger.flatMap(plan.instance(at:))
@@ -62,21 +123,27 @@ extension FormSession {
         if trigger != nil, origin == nil, !Self.namesTarget(action, params) {
             throw NavigationError("\(action): the screen that started it is gone")
         }
+        let target: Int
+        if let pinned {
+            guard pinned.isLive, let instance = plan.instance(at: pinned.path), Self.canTarget(action, type: spec.elements[pinned.path.steps.last?.key ?? ""]?.type) else {
+                throw NavigationError("\(action): its target is gone")
+            }
+            target = instance
+        } else {
+            target = try navigationTarget(action, params: params, origin: origin, in: plan)
+        }
         let state = store.peek(at: "") ?? .object([:])
+        let element = spec.elements[plan.instances[target].key]
         switch action {
         case "push", "pop", "popToRoot":
-            guard let stack = target(type: NavigationElements.stack, key: params["stack"]?.stringValue, near: origin, in: plan) else {
-                throw NavigationError("\(action): no NavigationStack\(params["stack"]?.stringValue.map { " \"\($0)\"" } ?? "")")
-            }
-            guard let source = plan.source(of: stack), source.kind == .navigationStack else {
+            guard let source = plan.source(of: target), source.kind == .navigationStack, let element else {
                 throw NavigationError("\(action): the stack's path binds no state array")
             }
             let entries = state.value(at: source.pointer)?.arrayValue ?? []
             switch action {
             case "push":
                 guard let route = params["route"]?.stringValue, !route.isEmpty else { throw NavigationError("push: no route") }
-                guard let element = spec.elements[plan.instances[stack].key],
-                      NavigationElements.destination(for: route, in: element, spec: spec) != nil else {
+                guard NavigationElements.destination(for: route, in: element, spec: spec) != nil else {
                     throw NavigationError("push: unknown route \"\(route)\"")
                 }
                 guard entries.count < NavigationElements.maxPathLength else {
@@ -90,7 +157,7 @@ extension FormSession {
                 if let routeParams = params["params"], routeParams != .null { entry["params"] = routeParams }
                 return .state(pointer: source.pointer, value: .array(entries + [.object(entry)]))
             case "pop":
-                let count = max(1, Int(params["count"]?.doubleValue ?? 1))
+                let count = try Self.popCount(params["count"])
                 return .state(pointer: source.pointer, value: .array(Array(entries.dropLast(count))))
             default:
                 return .state(pointer: source.pointer, value: .array([]))
@@ -98,10 +165,7 @@ extension FormSession {
 
         case "selectTab":
             guard let tab = params["tab"], tab != .null else { throw NavigationError("selectTab: no tab") }
-            guard let tabView = target(type: NavigationElements.tabView, key: params["tabView"]?.stringValue, near: origin, in: plan),
-                  let element = spec.elements[plan.instances[tabView].key] else {
-                throw NavigationError("selectTab: no TabView")
-            }
+            guard let element else { throw NavigationError("selectTab: no TabView") }
             let values = element.children.compactMap { key -> JSONValue? in
                 guard let child = spec.elements[key], child.type == NavigationElements.tab else { return nil }
                 return NavigationElements.tabValue(key: key, element: child)
@@ -109,28 +173,21 @@ extension FormSession {
             guard let value = values.first(where: { JS.toString($0) == JS.toString(tab) }) else {
                 throw NavigationError("selectTab: unknown tab \(JS.toString(tab))")
             }
-            if let pointer = NavigationElements.boundPointer("selection", of: element, scope: scope(of: tabView, in: plan, state: state)) {
+            if let pointer = NavigationElements.boundPointer("selection", of: element, scope: scope(of: target, in: plan, state: state)) {
                 return .state(pointer: pointer, value: value)
             }
-            return .local(plan.path(to: tabView), prop: "selection", value: value)
+            return .local(plan.path(to: target), prop: "selection", value: value)
 
         case "present":
-            guard let key = params["sheet"]?.stringValue,
-                  let sheet = target(type: NavigationElements.sheet, key: key, near: origin, in: plan) else {
-                throw NavigationError("present: no Sheet\(params["sheet"]?.stringValue.map { " \"\($0)\"" } ?? "")")
-            }
-            return try presentationWrite(sheet, present: true, item: params["item"], in: plan, spec: spec, state: state)
+            return try presentationWrite(target, present: true, item: params["item"], in: plan, spec: spec, state: state)
 
         case "dismiss":
-            if let sheet = params["sheet"]?.stringValue.flatMap({ target(type: NavigationElements.sheet, key: $0, near: origin, in: plan) })
-                ?? origin.flatMap({ enclosing(NavigationElements.sheet, of: $0, in: plan) }) {
-                return try presentationWrite(sheet, present: false, item: nil, in: plan, spec: spec, state: state)
+            if element?.type == NavigationElements.sheet {
+                return try dismissal(of: target, in: plan, spec: spec, state: state)
             }
-            guard params["sheet"] == nil else { throw NavigationError("dismiss: no Sheet \"\(params["sheet"]?.stringValue ?? "")\"") }
-            // Not in a sheet: leave the screen the action is on.
-            guard let origin, let screen = enclosing(NavigationElements.destination, of: origin, in: plan),
-                  let stack = plan.instances[screen].parent, let source = plan.source(of: stack),
-                  let index = plan.instances[screen].scope?.index else {
+            // A pushed screen: leave it, and everything above it.
+            guard let stack = plan.instances[target].parent, let source = plan.source(of: stack),
+                  let index = plan.instances[target].scope?.index else {
                 throw NavigationError("dismiss: nothing to dismiss")
             }
             let entries = state.value(at: source.pointer)?.arrayValue ?? []
@@ -141,18 +198,63 @@ extension FormSession {
         }
     }
 
+    /// Whether `action` can act on an element of `type` (a pinned target).
+    private static func canTarget(_ action: String, type: String?) -> Bool {
+        switch action {
+        case "push", "pop", "popToRoot": type == NavigationElements.stack
+        case "selectTab": type == NavigationElements.tabView
+        case "present": type == NavigationElements.sheet
+        case "dismiss": type == NavigationElements.sheet || type == NavigationElements.destination
+        default: false
+        }
+    }
+
     /// Performs a navigation write (as the caller's handle, see ``write(as:_:)``).
     func apply(_ write: NavigationWrite) {
         switch write {
         case .state(let pointer, let value):
             store.set(value, at: pointer)
+        case .states(let writes):
+            store.update(writes)
         case .local(let path, let prop, let value):
             lifetime(at: path).set(value, for: prop)
         }
     }
 
-    /// Presents or dismisses a sheet through the prop it binds: `isPresented` to `true` or
-    /// `false`; `item` to the presented item (`item`) or `null`.
+    /// The one way a sheet is dismissed, by an action or by the system (a swipe, Escape): every
+    /// binding that keeps it presented is cleared in one commit (`isPresented` to `false`, `item` to
+    /// `null`). A sheet that a value it doesn't bind keeps presented (a literal `true`, a `$state`
+    /// read) can't be dismissed: ``NavigationError``.
+    func dismissal(of sheet: Int, in plan: RenderPlan, spec: Spec, state: JSONValue) throws -> NavigationWrite {
+        let key = plan.instances[sheet].key
+        guard let element = spec.elements[key] else { throw NavigationError("dismiss: Sheet \"\(key)\" is gone") }
+        let scope = scope(of: sheet, in: plan, state: state)
+        var writes: [(pointer: String, value: JSONValue?)] = []
+        for (prop, dismissed) in [("isPresented", JSONValue.bool(false)), ("item", .null)] {
+            guard let value = element.props[prop] else { continue }
+            if let pointer = NavigationElements.boundPointer(prop, of: element, scope: scope) {
+                writes.append((pointer, dismissed))
+            } else if NavigationElements.isPresented(Expressions.resolve(value, state: state, scope: scope)) {
+                throw NavigationError("dismiss: Sheet \"\(key)\" is presented by \(prop), which binds no state")
+            }
+        }
+        return .states(writes)
+    }
+
+    /// The system dismissed the sheet at `path` (a swipe, Escape): dismisses it as the sheet's
+    /// handle, the way `dismiss` does (``dismissal(of:in:spec:state:)``).
+    func systemDismissed(sheet path: InstancePath, as lifetime: InstanceLifetime) {
+        guard lifetime.isLive, let spec = storedSpecValue, let sheet = renderPlan.instance(at: path) else { return }
+        do {
+            let write = try dismissal(of: sheet, in: renderPlan, spec: spec, state: store.peek(at: "") ?? .object([:]))
+            self.write(as: lifetime) { apply(write) }
+        } catch {
+            Logger.jsonRender.warning("\(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// Presents a sheet through the prop it binds: `item` to the presented item when it binds
+    /// `item`, else `isPresented` to `true`.
     private func presentationWrite(
         _ sheet: Int, present: Bool, item: JSONValue?, in plan: RenderPlan, spec: Spec, state: JSONValue
     ) throws -> NavigationWrite {
@@ -170,6 +272,23 @@ extension FormSession {
         return .state(pointer: pointer, value: .bool(present))
     }
 
+    /// `pop`'s `count`: 1 when absent, else a whole number of at least 1 that is an integer (larger
+    /// than the path pops all of it). Anything else (fractional, zero or negative, too large for an
+    /// integer, infinite, not a number) is refused before it is converted.
+    static func popCount(_ value: JSONValue?) throws -> Int {
+        switch value {
+        case nil, .null?:
+            return 1
+        case .number(let number)?:
+            guard let count = Int(exactly: number), count >= 1 else {
+                throw NavigationError("pop: count must be a whole number of at least 1, not \(JS.toString(.number(number)))")
+            }
+            return count
+        case let other?:
+            throw NavigationError("pop: count must be a number, not \(other.jsonString())")
+        }
+    }
+
     /// Whether `params` name the action's target (a key, never resolved from the trigger).
     private static func namesTarget(_ action: String, _ params: [String: JSONValue]) -> Bool {
         switch action {
@@ -182,28 +301,36 @@ extension FormSession {
 
     // MARK: Rendering
 
-    /// The path a rendered `NavigationStack` shows: one step per planned entry of its path (the
-    /// entry's destination and identity; an entry whose route no destination declares has an empty
-    /// key). Observes the path in state, so the stack re-renders when it changes.
+    /// The path a rendered `NavigationStack` shows: one step per planned entry of its path, in
+    /// order (the entry's destination and identity; an entry whose route no destination declares
+    /// has an empty key and shows a placeholder). Only entries the plan covers, within the render
+    /// limits. Observes the path in state, so the stack re-renders when it changes.
     func navigationPath(of stack: InstancePath) -> [InstancePath.Step] {
         let plan = renderPlan
-        guard let spec = storedSpecValue, let instance = plan.instance(at: stack), let source = plan.source(of: instance),
-              source.kind == .navigationStack, let element = spec.elements[plan.instances[instance].key] else { return [] }
-        let entries = store.value(at: source.pointer)?.arrayValue ?? []
-        return source.items.enumerated().map { index, identity in
-            let route = index < entries.count ? entries[index]["route"]?.stringValue : nil
-            return InstancePath.Step(key: route.flatMap { NavigationElements.destination(for: $0, in: element, spec: spec) } ?? "", item: identity)
+        guard let instance = plan.instance(at: stack), let source = plan.source(of: instance), source.kind == .navigationStack else { return [] }
+        _ = store.value(at: source.pointer)
+        var destinations: [ItemIdentity: String] = [:]
+        for child in plan.children[instance] {
+            if let item = plan.instances[child].item { destinations[item] = plan.instances[child].key }
         }
+        return source.items.map { InstancePath.Step(key: destinations[$0] ?? "", item: $0) }
     }
 
-    /// The system popped a rendered stack's screens (the back button or gesture) down to `count`
-    /// entries: writes the path, as the stack's handle. A longer path is never written from the view.
-    func setNavigationPath(count: Int, of stack: InstancePath, as lifetime: InstanceLifetime) {
+    /// The system popped a rendered stack's screens (the back button or gesture) down to `path`,
+    /// what is left of the path the view showed: writes the path, as the stack's handle. Done only
+    /// when `path` is a shorter prefix of the path the stack shows now (``navigationPath(of:)``),
+    /// entry by entry, so a late callback about a path the stream or the host has since replaced
+    /// writes nothing. A longer path is never written from the view.
+    func setNavigationPath(_ path: [InstancePath.Step], of stack: InstancePath, as lifetime: InstanceLifetime) {
         let plan = renderPlan
         guard lifetime.isLive, let instance = plan.instance(at: stack), let source = plan.source(of: instance),
-              source.kind == .navigationStack, let entries = store.peek(at: source.pointer)?.arrayValue,
-              count < min(entries.count, source.items.count) else { return }
-        write(as: lifetime) { store.set(.array(Array(entries.prefix(count))), at: source.pointer) }
+              source.kind == .navigationStack, let entries = store.peek(at: source.pointer)?.arrayValue else { return }
+        let current = navigationPath(of: stack)
+        guard path.count < current.count, current.starts(with: path) else {
+            if path != current { Logger.jsonRender.info("stack \(stack.description, privacy: .public): a back callback for a path that changed meanwhile is ignored") }
+            return
+        }
+        write(as: lifetime) { store.set(.array(Array(entries.prefix(path.count))), at: source.pointer) }
     }
 
     // MARK: Targets

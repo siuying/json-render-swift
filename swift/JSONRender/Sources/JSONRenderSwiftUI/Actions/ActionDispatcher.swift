@@ -13,9 +13,10 @@ public typealias ActionHandler = @MainActor @Sendable (_ params: [String: JSONVa
 /// 3. Host handlers (registered here or with `.onJSONRenderAction`).
 /// 4. Built-ins the host may override: `showAlert`, `openURL`, and the navigation actions `push`,
 ///    `pop`, `popToRoot`, `selectTab`, `present` and `dismiss` (``FormSession/navigate(_:params:)``).
-///    A host handler for a navigation action gets the params with the target resolved (`stack`,
-///    `tabView` or `sheet`); it can veto the navigation by returning (or throwing) and perform it
-///    with ``FormSession/navigate(_:params:)``.
+///    A host handler for a navigation action gets the params with the target resolved (`$target`,
+///    and its key as `stack`, `tabView` or `sheet`); it can veto the navigation by returning (or
+///    throwing) and perform it with ``FormSession/navigate(_:params:)``, which acts on exactly that
+///    target.
 /// 5. Anything else is logged and ignored.
 @MainActor
 public final class ActionDispatcher {
@@ -207,6 +208,9 @@ public final class ActionDispatcher {
             return try await runHost(action, params: params)
 
         case _ where Self.navigationActions.contains(action):
+            // A spec never names a target instance itself: `$target` is the host's token.
+            var params = params
+            params[FormSession.targetParam] = nil
             if handler(for: action) != nil {
                 return try await runHost(action, params: session.navigationParams(action, params: params, trigger: trigger))
             }

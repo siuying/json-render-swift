@@ -21,7 +21,7 @@ struct NavigationStackComponent: View {
         let lifetime = context.lifetime
         NavigationStack(path: Binding(
             get: { session.navigationPath(of: stack) },
-            set: { session.setNavigationPath(count: $0.count, of: stack, as: lifetime) }
+            set: { session.setNavigationPath($0, of: stack, as: lifetime) }
         )) {
             ElementChildren(keys: context.children.keys, parent: stack, selection: .rootContent)
                 .modifier(ScreenTitle(props: context.props))

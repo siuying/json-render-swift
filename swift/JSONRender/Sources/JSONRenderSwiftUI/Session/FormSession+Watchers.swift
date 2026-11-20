@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 extension FormSession {
     // MARK: Watchers
@@ -18,6 +19,14 @@ extension FormSession {
     /// elements watching a changed one are checked; each element's triggered bindings are worked
     /// out once, not once per row. So the cost follows the watchers of the changed pointers, not
     /// the size of the spec or the number of pointers the rows watch.
+    ///
+    /// Watchers that change state make cascades (``WatcherCascade``): every change made while a
+    /// watcher chain runs (by the chain, or by an observer it set off) belongs to the cascade of
+    /// that chain; any other change (the user, the host, a stream update, an event's chain) starts
+    /// a new one. Within one cascade each watcher runs at most ``watcherRunsPerCascade`` times; a
+    /// watcher due once more is not started, so two watchers toggling each other's state (or
+    /// presenting and dismissing a sheet) stop, while a cascade that runs each watcher a few times
+    /// runs to its end.
     func fireWatchers(_ change: StateStore.Change) {
         guard var mounts = mountResolver(state: change.newState) else { return }
         let plan = mounts.plan
@@ -45,38 +54,46 @@ extension FormSession {
             watcherDispatchSteps += element.watch.count
             #endif
         }
+        let cascade = WatcherCascade.current ?? WatcherCascade()
         for (instance, watcher) in due.sorted(by: { $0.instance < $1.instance }) {
+            guard cascade.admit(watcher) else { continue }
             // A watcher in a repeat item acts for the item its placements render now: through its
             // first mounted instance, then through any other placement still rendering that item.
+            // In a sheet it acts for its presentation, so its own dismissal is its own step.
             var origin: ActionOrigin?
-            if !watcher.items.isEmpty {
+            if !watcher.items.isEmpty || isInsidePresentation(plan.path(to: instance)) {
                 let others = (plan.watcherInstances[watcher] ?? []).filter { $0 != instance }
                 origin = self.origin(for: ([instance] + others).map { lifetime(at: plan.path(to: $0)) })
             }
-            startWatcher(watcher, origin: origin, trigger: plan.path(to: instance), bindings: triggered[watcher.key] ?? [])
+            startWatcher(watcher, origin: origin, trigger: plan.path(to: instance), bindings: triggered[watcher.key] ?? [], cascade: cascade)
         }
         #if DEBUG
         watcherMountChecks += mounts.evaluated
         #endif
     }
 
-    private func startWatcher(_ watcher: RenderPlan.WatcherID, origin: ActionOrigin?, trigger: InstancePath, bindings: [ActionBinding]) {
+    private func startWatcher(
+        _ watcher: RenderPlan.WatcherID, origin: ActionOrigin?, trigger: InstancePath, bindings: [ActionBinding], cascade: WatcherCascade
+    ) {
         watchTasks[watcher]?.task.cancel()
         let id = UUID()
         let generation = generation
         let task = Task { [weak self] in
             guard let self else { return }
-            await actions.run(
-                bindings,
-                origin: origin,
-                trigger: trigger,
-                while: {
-                    // Its own step removed its item: like an event's chain, it goes on with the
-                    // item's last data until a newer run supersedes it or a new root loads.
-                    if origin?.retiredItself == true { return !Task.isCancelled && generation == self.generation }
-                    return origin?.isLive != false && self.isWatcherCurrent(watcher, generation: generation)
-                }
-            )
+            // What the chain changes belongs to its cascade.
+            await WatcherCascade.$current.withValue(cascade) {
+                await actions.run(
+                    bindings,
+                    origin: origin,
+                    trigger: trigger,
+                    while: {
+                        // Its own step removed its item: like an event's chain, it goes on with the
+                        // item's last data until a newer run supersedes it or a new root loads.
+                        if origin?.retiredItself == true { return !Task.isCancelled && generation == self.generation }
+                        return origin?.isLive != false && self.isWatcherCurrent(watcher, generation: generation)
+                    }
+                )
+            }
             if watchTasks[watcher]?.id == id { watchTasks[watcher] = nil }
         }
         watchTasks[watcher] = ChainTask(id: id, task: task, origin: origin)
@@ -117,7 +134,7 @@ extension FormSession {
         containerTasks[chain]?.task.cancel()
         let id = UUID()
         let generation = generation
-        let origin = path.items.isEmpty ? nil : origin(for: lifetime)
+        let origin = path.items.isEmpty && !isInsidePresentation(path) ? nil : origin(for: lifetime)
         let task = Task { [weak self] in
             guard let self else { return }
             await actions.run(
@@ -237,4 +254,45 @@ struct EndReachedToken: Hashable {
 struct ContainerChain: Hashable {
     let path: InstancePath
     let event: String
+}
+
+extension FormSession {
+    /// How many times one watcher may run within one cascade (``WatcherCascade``).
+    static let watcherRunsPerCascade = 16
+}
+
+/// The watcher chains one change outside any watcher led to, directly or through changes those
+/// chains (or the observers they set off) made: the work budget of a cascade of watchers. Each
+/// watcher runs at most ``FormSession/watcherRunsPerCascade`` times in one cascade, so a cascade
+/// is bounded by the watchers the plan has, whatever the spec's watchers do to each other's state.
+/// The cascade a change belongs to is a task-local value set while a watcher chain runs.
+@MainActor
+final class WatcherCascade {
+    @TaskLocal static var current: WatcherCascade?
+
+    /// Runs started per watcher.
+    private var runs: [RenderPlan.WatcherID: Int] = [:]
+    #if DEBUG
+    /// Watcher runs refused (instrumentation for tests).
+    private(set) var refused = 0
+    #endif
+
+    /// Whether `watcher` may run once more in this cascade; counts the run when it may.
+    func admit(_ watcher: RenderPlan.WatcherID) -> Bool {
+        let count = runs[watcher, default: 0]
+        guard count < FormSession.watcherRunsPerCascade else {
+            if count == FormSession.watcherRunsPerCascade {
+                Logger.jsonRender.warning(
+                    "watch \(watcher.key, privacy: .public): ran \(count) times in one cascade of watchers; it stops here"
+                )
+                runs[watcher] = count + 1
+            }
+            #if DEBUG
+            refused += 1
+            #endif
+            return false
+        }
+        runs[watcher] = count + 1
+        return true
+    }
 }

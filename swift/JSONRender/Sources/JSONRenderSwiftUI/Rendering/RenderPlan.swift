@@ -96,6 +96,17 @@ struct RenderPlan: Equatable {
         /// Identities of the items the plan visited, in array order.
         let items: [ItemIdentity]
         var kind: Kind = .repeat
+        /// For a stack: the `route` of each visited entry (`nil` when it is not a string). A path
+        /// entry is identified by its `id` and its route: a route changed in place is another
+        /// screen.
+        var routes: [String?] = []
+
+        /// Whether `item`, the value now at visited position `index`, still has the identity the
+        /// plan gave it there.
+        func matches(_ item: JSONValue, at index: Int) -> Bool {
+            guard items[index].matches(key: config.identityKey(of: item)) else { return false }
+            return kind != .navigationStack || routes[index] == NavigationElements.route(of: item)
+        }
     }
 
     /// A `Sheet` instance: whether it was presented when the plan was made (its children are
@@ -139,6 +150,9 @@ struct RenderPlan: Equatable {
     private(set) var truncations: Set<Truncation> = []
     /// Child references visited that render nothing (repeated, missing or cyclic keys).
     private(set) var skippedReferences = 0
+    /// Stack path entries visited whose route no destination declares: each renders a placeholder
+    /// and is charged against `maxElements` like an instance.
+    private(set) var placeholders = 0
     /// Instances of each element key, in render order.
     private(set) var instancesByKey: [String: [Int]] = [:]
     /// Instances of elements that are validation fields (``FormField``), in render order.
@@ -208,8 +222,11 @@ struct RenderPlan: Equatable {
             let config: RepeatConfig
             /// The children one item renders.
             let children: (JSONValue) -> [String]
+            var kind: RepeatSource.Kind = .repeat
             var item = -1
             var identities: [ItemIdentity] = []
+            /// For a stack: the route of each visited entry.
+            var routes: [String?] = []
             var occurrences: [String: Int] = [:]
             var scope: ItemScope?
         }
@@ -242,6 +259,21 @@ struct RenderPlan: Equatable {
                 // Move to the next item once the children of the current one are done (past items
                 // that render nothing, such as a path entry whose route has no destination).
                 while top.next == top.children.count, var expansion = top.expansion, expansion.item + 1 < expansion.items.count {
+                    // A path entry is charged against the budget before anything is worked out for
+                    // it: one unit for its destination instance, or for its placeholder.
+                    if expansion.kind == .navigationStack, plan.instances.count + plan.placeholders >= limits.maxElements {
+                        plan.truncations.insert(.elements)
+                        plan.cut.insert(top.instance)
+                        finish(top, plan: &plan)
+                        for frame in stack.reversed() {
+                            if frame.hasMore { plan.cut.insert(frame.instance) }
+                            finish(frame, plan: &plan)
+                        }
+                        for frame in stack where frame.expansion == nil {
+                            plan.childLimits[frame.instance] = frame.next
+                        }
+                        return
+                    }
                     expansion.item += 1
                     let item = expansion.items[expansion.item]
                     let identity = Self.identity(of: item, at: expansion.item, in: &expansion)
@@ -249,6 +281,10 @@ struct RenderPlan: Equatable {
                     expansion.identities.append(identity)
                     expansion.scope = ItemScope(index: expansion.item, basePath: RepeatConfig.join(expansion.pointer, String(expansion.item)))
                     top.children = expansion.children(item)
+                    if expansion.kind == .navigationStack {
+                        expansion.routes.append(NavigationElements.route(of: item))
+                        if top.children.isEmpty { plan.placeholders += 1 }
+                    }
                     top.expansion = expansion
                     top.next = 0
                     top.seen = []
@@ -368,11 +404,11 @@ struct RenderPlan: Equatable {
             }
             let config = RepeatConfig(statePath: .string(pointer), key: NavigationElements.entryKey)
             let items = state.value(at: pointer)?.arrayValue
-            let expansion = Expansion(pointer: pointer, items: items ?? [], config: config) { entry in
-                guard let route = entry["route"]?.stringValue,
-                      let destination = NavigationElements.destination(for: route, in: element, spec: spec) else { return [] }
-                return [destination]
-            }
+            // Routes looked up once per stack, not once per entry.
+            let destinations = NavigationElements.destinationsByRoute(of: element, spec: spec)
+            let expansion = Expansion(pointer: pointer, items: items ?? [], config: config, children: { entry in
+                NavigationElements.route(of: entry).flatMap { destinations[$0] }.map { [$0] } ?? []
+            }, kind: .navigationStack)
             plan.sourceIndex[instance] = plan.repeatSources.count
             plan.repeatSources.append(RepeatSource(
                 container: instance, pointer: pointer, config: config, count: items?.count, items: [], kind: .navigationStack
@@ -404,7 +440,7 @@ struct RenderPlan: Equatable {
             let source = plan.repeatSources[index]
             plan.repeatSources[index] = RepeatSource(
                 container: source.container, pointer: source.pointer, config: source.config, count: source.count,
-                items: expansion.identities, kind: source.kind
+                items: expansion.identities, kind: source.kind, routes: expansion.routes
             )
         }
 
@@ -596,6 +632,16 @@ struct RenderPlan: Equatable {
     /// The array `instance` (a `repeat` element or a `NavigationStack`) expanded, if any.
     func source(of instance: Int) -> RepeatSource? {
         sourceIndex[instance].map { repeatSources[$0] }
+    }
+
+    /// Whether `instance` is below a `Sheet` (whose children are planned only while it is presented).
+    func isInsidePresentation(_ instance: Int, spec: Spec) -> Bool {
+        var current = instances[instance].parent
+        while let index = current {
+            if spec.elements[instances[index].key]?.type == NavigationElements.sheet { return true }
+            current = instances[index].parent
+        }
+        return false
     }
 
     /// Whether `ancestor` is `instance` or one of its ancestors.

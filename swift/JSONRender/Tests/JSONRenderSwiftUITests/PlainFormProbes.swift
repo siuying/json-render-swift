@@ -129,6 +129,42 @@ enum PlainFormProbes {
         return trace
     }
 
+    /// A `Form` beside other fields in one screen: a submit inside the `Form` validates every
+    /// visible field of the spec, the ones beside the `Form` included (a `Form` is no validation
+    /// boundary), from a button and from the host.
+    static func formBesideFieldsTrace() async throws -> [String] {
+        var trace: [String] = []
+        let elements: [String: JSONValue] = [
+            "screen": ["type": "VStack", "children": ["outside", "form"]],
+            "outside": field("/form/outside", checks: [["type": "required", "message": "Outside required"]]),
+            "form": ["type": "Form", "props": ["title": "Inner"], "children": ["inside", "submit"]],
+            "inside": field("/form/inside", checks: [["type": "required", "message": "Inside required"]]),
+            "submit": ["type": "Button", "props": ["label": "Submit"], "on": ["press": [
+                "action": "submit", "params": ["data": ["$state": "/form"]], "onSuccess": ["set": ["/status": "sent"]],
+            ]]],
+        ]
+        let session = FormSession(spec: Spec(json: ["root": "screen", "elements": .object(elements), "state": ["form": ["outside": "", "inside": ""]]]))
+        var submitted: [String] = []
+        session.actions.register("submit") { params, _ in submitted.append(canon(params["data"])) }
+        func log(_ label: String) {
+            let errors = ["/form/outside", "/form/inside"].map {
+                "\($0)=\(session.validation.field($0).errors)|t=\(session.validation.field($0).touched)|v=\(session.validation.field($0).validated)"
+            }.joined(separator: " ")
+            trace.append("\(label): \(errors) state=\(canon(session.store.peek(at: ""))) submitted=\(submitted)")
+        }
+        await session.emit("press", from: "submit")
+        log("both empty")
+        session.store.set("in", at: "/form/inside")
+        await session.emit("press", from: "submit")
+        log("inside filled")
+        await session.perform("submit", params: ["data": ["$state": "/form"]])
+        log("host submit")
+        session.store.set("out", at: "/form/outside")
+        await session.emit("press", from: "submit")
+        log("both filled")
+        return trace
+    }
+
     /// Watchers, confirmation with follow-ups, state observation, a field retained across a new root.
     static func actionTrace() async throws -> [String] {
         var trace: [String] = []

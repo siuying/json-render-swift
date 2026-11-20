@@ -150,7 +150,7 @@ extension FormSession {
                     let items = change.newState.value(at: source.pointer)?.arrayValue
                     if items?.count != source.count { return true }
                     guard let items, index < source.items.count, index < items.count else { continue }
-                    if !source.items[index].matches(key: source.config.identityKey(of: items[index])) { return true }
+                    if !source.matches(items[index], at: index) { return true }
                 case .whole:
                     if repeatSourceChanged(source, state: change.newState) { return true }
                 }
@@ -183,8 +183,8 @@ extension FormSession {
         let items = state.value(at: source.pointer)?.arrayValue
         guard items?.count == source.count else { return true }
         guard let items else { return false }
-        for (index, identity) in source.items.enumerated() where index < items.count {
-            if !identity.matches(key: source.config.identityKey(of: items[index])) { return true }
+        for index in source.items.indices where index < items.count {
+            if !source.matches(items[index], at: index) { return true }
         }
         return false
     }
