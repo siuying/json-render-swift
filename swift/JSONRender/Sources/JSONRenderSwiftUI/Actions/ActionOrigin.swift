@@ -34,6 +34,11 @@ final class ActionOrigin {
         _ = target()
     }
 
+    /// The lifetime the chain writes as (``FormSession/write(as:_:)``) while it is attached.
+    var writer: InstanceLifetime? {
+        detached || !lifetime.isLive ? nil : lifetime
+    }
+
     /// The item now, or its last snapshot once the lifetime ended.
     func target() -> ActionTarget {
         if !detached, lifetime.isLive, let scope = locate() {

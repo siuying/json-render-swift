@@ -102,7 +102,7 @@ public final class ActionDispatcher {
         }
 
         do {
-            let outcome = try await execute(binding.action, params: params)
+            let outcome = try await execute(binding.action, params: params, writer: origin?.writer)
             guard outcome == .completed, isCurrent() else { return false }
             if let onSuccess = binding.onSuccess {
                 return await runFollowUp(onSuccess, error: nil, origin: origin, while: isCurrent)
@@ -133,12 +133,14 @@ public final class ActionDispatcher {
 
     // MARK: Execution
 
-    private func execute(_ action: String, params: [String: JSONValue]) async throws -> Outcome {
+    /// Runs `action`; state built-ins write as `writer` (the chain's item, while attached).
+    private func execute(_ action: String, params: [String: JSONValue], writer: InstanceLifetime?) async throws -> Outcome {
         let store = session.store
+        let session = session
         switch action {
         case "setState":
             guard let path = params["statePath"]?.stringValue, !path.isEmpty else { return .completed }
-            store.set(params["value"], at: path)
+            session.write(as: writer) { store.set(params["value"], at: path) }
             return .completed
 
         case "pushState":
@@ -149,7 +151,7 @@ public final class ActionDispatcher {
             if let clear = params["clearStatePath"]?.stringValue, !clear.isEmpty {
                 writes.append((clear, .string("")))
             }
-            store.update(writes)
+            session.write(as: writer) { store.update(writes) }
             return .completed
 
         case "removeState":
@@ -158,11 +160,11 @@ public final class ActionDispatcher {
             }
             let items = store.peek(at: path)?.arrayValue ?? []
             let kept = items.enumerated().filter { Double($0.offset) != index }.map(\.element)
-            store.set(.array(kept), at: path)
+            session.write(as: writer) { store.set(.array(kept), at: path) }
             return .completed
 
         case "resetForm":
-            session.resetForm(statePath: params["statePath"]?.stringValue, value: params["value"])
+            session.write(as: writer) { session.resetForm(statePath: params["statePath"]?.stringValue, value: params["value"]) }
             return .completed
 
         case "submit":
@@ -206,12 +208,13 @@ public final class ActionDispatcher {
         _ followUp: JSONValue, error: Error?, origin: ActionOrigin?, while isCurrent: () -> Bool
     ) async -> Bool {
         if let assignments = followUp["set"]?.objectValue {
-            session.store.update(assignments.map { pointer, value in
+            let writes = assignments.map { pointer, value -> (pointer: String, value: JSONValue?) in
                 if let error, value == .string("$error.message") {
                     return (pointer, .string(error.localizedDescription))
                 }
                 return (pointer, value)
-            })
+            }
+            session.write(as: origin?.writer) { session.store.update(writes) }
         } else if let binding = ActionBinding(json: followUp) {
             return await run(binding, origin: origin, while: isCurrent)
         } else if followUp["navigate"] != nil {

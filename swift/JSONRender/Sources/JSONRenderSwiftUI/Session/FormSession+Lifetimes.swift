@@ -46,42 +46,78 @@ extension FormSession {
     /// change may have moved items of, and ends the lifetimes with an item there that is or was
     /// ambiguous (see ``InstanceLifetime``), recording their items' last positions in the plan and
     /// state before the change. The next re-plan also ends lifetimes whose item turned ambiguous in
-    /// such an array. Writes inside items (typing) only compare pointers.
+    /// such an array. A write that replaces or clears an item's slot (`/rows/3` itself) ends every
+    /// lifetime of that item, keyed or not, unless one of the item's own handles made it (an
+    /// in-place edit: ``write(as:_:)``). Writes inside items (typing) only compare pointers.
     func endLifetimesOfMovedItems(_ change: StateStore.Change) {
         let watched = localValues.watchedArrays
         guard !watched.isEmpty else { return }
         let written = change.pointers.map { PointerPath(JSONPointer.canonical($0, in: change.oldState)) }
         var moved: [String: Int] = [:]
-        for (array, last) in watched {
-            if let first = firstMovedItem(of: array, through: last, written: written, change: change) { moved[array] = first }
-        }
-        guard !moved.isEmpty else { return }
-        let plan = renderPlanCache
-        lifetimesEnded(localValues.itemsMoved(moved) { Self.lastScope(at: $0, in: plan, state: change.oldState) })
-    }
-
-    /// The first index, up to `last`, at which `change` may have moved an item of the array at
-    /// `array`; `nil` when it moved none of them. A change that rewrote the array (or an ancestor)
-    /// may have moved every item once the array lost items (which one went can't be told from the
-    /// values), else every item from the first that differs. A write inside an item, or past the
-    /// end, moves none.
-    private func firstMovedItem(of array: String, through last: Int, written: [PointerPath], change: StateStore.Change) -> Int? {
-        let location = PointerPath(array)
-        var first: Int?
-        for pointer in written where pointer.relation(to: location) == .whole {
-            guard let old = change.oldState.value(at: array)?.arrayValue,
-                  let new = change.newState.value(at: array)?.arrayValue, new.count >= old.count else { return 0 }
-            for index in 0..<min(last + 1, old.count, first ?? .max) {
-                #if DEBUG
-                localValues.lifetimeChecks += 1
-                #endif
-                if old[index] != new[index] {
-                    first = index
-                    break
-                }
+        var slots: [String: Set<Int>] = [:]
+        var keys = KeyIndex(state: change.newState)
+        for (array, watch) in watched {
+            if let first = firstMovedItem(of: array, watch: watch, written: written, change: change, keys: &keys) { moved[array] = first }
+            let location = PointerPath(array)
+            for pointer in written {
+                guard case .slot(let index) = pointer.relation(to: location), index <= watch.last,
+                      writer?.positions.contains(where: { $0.array == array && $0.index == index }) != true else { continue }
+                slots[array, default: []].insert(index)
             }
         }
-        return first
+        guard !moved.isEmpty || !slots.isEmpty else { return }
+        let plan = renderPlanCache
+        let lastScope = { Self.lastScope(at: $0, in: plan, state: change.oldState) }
+        if !slots.isEmpty { lifetimesEnded(localValues.itemsReplaced(slots, lastScope: lastScope)) }
+        if !moved.isEmpty { lifetimesEnded(localValues.itemsMoved(moved, lastScope: lastScope)) }
+    }
+
+    /// Runs `body` (state writes) as a write by a handle of the instance whose lifetime is `lifetime`:
+    /// a write that replaces the slot of one of that instance's own items is an in-place edit of
+    /// the item, not a replacement (``endLifetimesOfMovedItems(_:)``).
+    func write(as lifetime: InstanceLifetime?, _ body: () -> Void) {
+        let previous = writer
+        writer = lifetime?.isLive == true ? lifetime : nil
+        defer { writer = previous }
+        body()
+    }
+
+    /// The first index, up to `watch.last`, at which `change` may have moved an item of the array
+    /// at `array`; `nil` when it moved none of them. A change that rewrote the array (or an
+    /// ancestor) may have moved every item once the array lost items (which one went can't be told
+    /// from the values), else every item from the first that differs from the array where it is
+    /// now: inside the same keyed items it was inside of, wherever they moved (``relocated(_:watch:keys:)``).
+    /// A write inside an item, or past the end, moves none.
+    private func firstMovedItem(
+        of array: String, watch: LocalValueStore.WatchedArray, written: [PointerPath], change: StateStore.Change, keys: inout KeyIndex
+    ) -> Int? {
+        let location = PointerPath(array)
+        guard written.contains(where: { $0.relation(to: location) == .whole }) else { return nil }
+        guard let old = change.oldState.value(at: array)?.arrayValue, let now = relocated(array, watch: watch, keys: &keys),
+              let new = change.newState.value(at: now)?.arrayValue, new.count >= old.count else { return 0 }
+        for index in 0..<min(watch.last + 1, old.count) {
+            #if DEBUG
+            localValues.lifetimeChecks += 1
+            #endif
+            if old[index] != new[index] { return index }
+        }
+        return nil
+    }
+
+    /// Where the array at `array` is in the new state: each unambiguously keyed item it is inside
+    /// of is looked up by its key where it is now (`nil` when it is gone or its key is no longer
+    /// unique); items identified by position stay at their index.
+    private func relocated(_ array: String, watch: LocalValueStore.WatchedArray, keys: inout KeyIndex) -> String? {
+        var tokens = PointerPath(array).tokens
+        for position in watch.enclosing {
+            let depth = PointerPath(position.array).tokens.count
+            guard depth < tokens.count else { return nil }
+            guard let key = position.key, let field = position.keyField, !position.isAmbiguous else { continue }
+            let parent = JSONPointer.pointer(Array(tokens[..<depth]))
+            guard let index = keys.index(of: key, field: field, in: parent) else { return nil }
+            tokens[depth] = String(index)
+        }
+        return JSONPointer.pointer(tokens)
     }
 
     /// Before a merge's state replaces the live state: ends the lifetimes of every item in the
@@ -102,5 +138,31 @@ extension FormSession {
             if case .lifetime(let id) = key { return ended.contains(id) }
             return false
         }
+    }
+}
+
+/// The items of arrays in one state by key, built once per array and key field.
+private struct KeyIndex {
+    let state: JSONValue
+    /// Per array and key field: each key's index, `nil` for a key several items have.
+    private var indexes: [String: [String: Int?]] = [:]
+
+    init(state: JSONValue) {
+        self.state = state
+    }
+
+    /// The index of the one item of the array at `array` whose `field` is `key`.
+    mutating func index(of key: String, field: String, in array: String) -> Int? {
+        let id = field + "\u{0}" + array
+        if indexes[id] == nil {
+            var index: [String: Int?] = [:]
+            let config = RepeatConfig(statePath: .null, key: field)
+            for (offset, item) in (state.value(at: array)?.arrayValue ?? []).enumerated() {
+                guard let itemKey = config.identityKey(of: item) else { continue }
+                index[itemKey] = index[itemKey] == nil ? offset : .some(nil)
+            }
+            indexes[id] = index
+        }
+        return indexes[id]?[key] ?? nil
     }
 }

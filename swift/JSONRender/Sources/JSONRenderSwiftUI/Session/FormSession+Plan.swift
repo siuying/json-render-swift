@@ -132,7 +132,7 @@ extension FormSession {
                 switch pointer.relation(to: sourcePath) {
                 case .unrelated:
                     continue
-                case .item(let index):
+                case .item(let index), .slot(let index):
                     let items = change.newState.value(at: source.pointer)?.arrayValue
                     if items?.count != source.count { return true }
                     guard let items, index < source.items.count, index < items.count else { continue }
@@ -216,6 +216,8 @@ struct PointerPath {
         case whole
         /// The write is inside the element `index` of the array at the location.
         case item(Int)
+        /// The write replaces (or clears) the element `index` of the array at the location itself.
+        case slot(Int)
     }
 
     /// How a write at this path relates to the array at `location`.
@@ -226,7 +228,7 @@ struct PointerPath {
         guard tokens.count > location.tokens.count else { return .whole }
         let next = tokens[location.tokens.count]
         guard JSONPointer.isNumericToken(next), let index = Int(next) else { return .whole }
-        return .item(index)
+        return tokens.count == location.tokens.count + 1 ? .slot(index) : .item(index)
     }
 
     private static func sameToken(_ lhs: String, _ rhs: String) -> Bool {

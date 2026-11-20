@@ -426,7 +426,9 @@ struct RenderPlan: Equatable {
             let array = logicalArray(source: source)
             let anchor = ItemAnchor(
                 identity: .init(array: array.steps, keyField: repeatSource.config.key, item: identity),
-                positions: array.positions + [ItemPosition(array: repeatSource.pointer, index: index, key: identity.key, isAmbiguous: ambiguous)]
+                positions: array.positions + [ItemPosition(
+                    array: repeatSource.pointer, index: index, key: identity.key, keyField: repeatSource.config.key, isAmbiguous: ambiguous
+                )]
             )
             items[source, default: [:]][index] = anchor
             return anchor

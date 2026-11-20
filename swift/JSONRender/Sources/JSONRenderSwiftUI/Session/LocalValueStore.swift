@@ -117,9 +117,18 @@ final class InstanceLifetime {
 final class LocalValueStore {
     private var instances: [InstancePath: InstanceLifetime] = [:]
     private var byID: [UInt64: InstanceLifetime] = [:]
-    /// Per array pointer, the highest index of an item on a live lifetime's logical path: a change
-    /// that rewrites such an array is checked item by item up to it (``itemsMoved(_:lastScope:)``).
-    private(set) var watchedArrays: [String: Int] = [:]
+    /// An array an item on a live lifetime's logical path is in.
+    struct WatchedArray {
+        /// The highest index of such an item: a change that rewrites the array is checked item by
+        /// item up to it (``itemsMoved(_:lastScope:)``).
+        var last: Int
+        /// The items the array is inside of, outermost first (``ItemPosition``), so a change that
+        /// moves a keyed one can find the array where its item is now.
+        let enclosing: [ItemPosition]
+    }
+
+    /// The arrays on live lifetimes' logical paths, by canonical pointer.
+    private(set) var watchedArrays: [String: WatchedArray] = [:]
     /// Arrays whose items may have moved since the last revalidation, with the first index that
     /// may have.
     private var moved: [String: Int] = [:]
@@ -142,9 +151,7 @@ final class LocalValueStore {
         let lifetime = InstanceLifetime(path: path, lineage: lineage())
         instances[path] = lifetime
         byID[lifetime.id] = lifetime
-        for position in lifetime.positions {
-            watchedArrays[position.array] = max(watchedArrays[position.array] ?? -1, position.index)
-        }
+        watch(lifetime)
         return lifetime
     }
 
@@ -200,6 +207,14 @@ final class LocalValueStore {
         }, lastScope: lastScope)
     }
 
+    /// A write replaced the items at `slots` (array → indices): ends the lifetimes with an item
+    /// there. Returns the ended ids.
+    func itemsReplaced(_ slots: [String: Set<Int>], lastScope: (InstancePath) -> RepeatScope?) -> [UInt64] {
+        end(where: { lifetime in
+            lifetime.positions.contains { slots[$0.array]?.contains($0.index) == true }
+        }, lastScope: lastScope)
+    }
+
     /// The arrays at `pointers` were replaced wholesale: ends the lifetimes with an item in one of
     /// them (or in an array inside one). Returns the ended ids.
     func itemsUnder(_ pointers: [String], lastScope: (InstancePath) -> RepeatScope?) -> [UInt64] {
@@ -213,9 +228,15 @@ final class LocalValueStore {
 
     private func indexWatchedArrays() {
         watchedArrays = [:]
-        for lifetime in instances.values {
-            for position in lifetime.positions {
-                watchedArrays[position.array] = max(watchedArrays[position.array] ?? -1, position.index)
+        for lifetime in instances.values { watch(lifetime) }
+    }
+
+    private func watch(_ lifetime: InstanceLifetime) {
+        for (offset, position) in lifetime.positions.enumerated() {
+            if let known = watchedArrays[position.array] {
+                if position.index > known.last { watchedArrays[position.array]?.last = position.index }
+            } else {
+                watchedArrays[position.array] = WatchedArray(last: position.index, enclosing: Array(lifetime.positions[..<offset]))
             }
         }
     }

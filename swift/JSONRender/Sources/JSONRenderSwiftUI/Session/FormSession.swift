@@ -89,6 +89,8 @@ public final class FormSession {
     /// The repeat declarations of every spec since the root loaded (``RepeatDeclarations``): the
     /// arrays streamed state never merges item by item (``StateMerge``).
     @ObservationIgnored private(set) var repeatDeclarations = RepeatDeclarations()
+    /// The live lifetime whose handle is writing state now (``write(as:_:)``).
+    @ObservationIgnored var writer: InstanceLifetime?
     /// Set while a spec update replaces the state: the update re-plans once afterwards.
     @ObservationIgnored private var replacingSpecState = false
 

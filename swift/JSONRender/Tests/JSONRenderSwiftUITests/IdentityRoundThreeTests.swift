@@ -1,0 +1,125 @@
+import Foundation
+import SwiftUI
+import Testing
+@testable import JSONRenderSwiftUI
+
+/// The wrong-item cases the third M2 review reproduced (besides the streamed-merge ones, which
+/// `StreamWinsTests` covers).
+@Suite("Identity: third review regressions", .serialized)
+@MainActor
+struct IdentityRoundThreeTests {
+    private func context(_ session: FormSession, _ path: InstancePath) throws -> ComponentContext {
+        let plan = session.renderPlan
+        let instance = try #require(plan.instance(at: path))
+        let key = try #require(path.steps.last?.key)
+        let element = try #require(session.spec?.elements[key])
+        let scope = plan.instances[instance].scope
+        let repeatScope = scope?.repeatScope(in: session.store)
+        return ComponentContext(
+            key: key, element: element, props: Props(Expressions.resolveProps(element.props, state: session.store, scope: repeatScope)),
+            session: session, bindings: Expressions.bindings(in: element.props, scope: repeatScope), path: path, itemScope: scope
+        )
+    }
+
+    private func settle() async {
+        for _ in 0..<30 { await Task.yield() }
+    }
+
+    private static let title: JSONValue = ["type": "TextField", "props": ["label": "T", "value": ["$bindItem": "title"]]]
+    private static let draft: JSONValue = ["type": "TextField", "props": ["label": "Draft"]]
+
+    private func rows(key: String?, children: [String: JSONValue], state: JSONValue) -> Spec {
+        var config: [String: JSONValue] = ["statePath": "/rows"]
+        if let key { config["key"] = .string(key) }
+        var elements = children
+        elements["root"] = ["type": "VStack", "children": ["list"]]
+        elements["list"] = ["type": "VStack", "repeat": .object(config), "children": .array(children.keys.sorted().map(JSONValue.string))]
+        return screenSpec(elements, state: state)
+    }
+
+    private func row(_ item: ItemIdentity, _ key: String) -> InstancePath {
+        InstancePath(scope: .main, steps: [.init(key: "root"), .init(key: "list"), .init(key: key, item: item)])
+    }
+
+    // MARK: A. Item slots
+
+    /// Clearing a keyless row's slot and filling it with a new object: the old row's binding,
+    /// draft and lifetime are gone, so the new row's title is never overwritten.
+    @Test func clearingAndRefillingAKeylessSlotRetiresTheOldRow() throws {
+        let session = FormSession(spec: rows(key: nil, children: ["title": Self.title, "draft": Self.draft], state: ["rows": [["title": "old"]]]))
+        let binding = try context(session, row(.index(0), "title")).binding("value", emitsChange: false)
+        try context(session, row(.index(0), "draft")).binding("value", emitsChange: false).wrappedValue = "old draft"
+        session.store.set(nil, at: "/rows/0")
+        session.store.set(["title": "new"], at: "/rows/0")
+        binding.wrappedValue = "late"
+        #expect(session.store.peek(at: "/rows/0/title") == "new")
+        #expect(session.localValues.value("value", at: row(.index(0), "draft")) == nil)
+    }
+
+    /// One write replacing a keyed row's slot, even with the same key, ends the row's lifetimes:
+    /// whatever wrote it from outside the row put another item there as far as the session can tell.
+    @Test func replacingAKeyedSlotFromOutsideRetiresTheRow() throws {
+        let session = FormSession(spec: rows(key: "id", children: ["title": Self.title, "draft": Self.draft],
+                                             state: ["rows": [["id": "a", "title": "old"]]]))
+        let binding = try context(session, row(.key("a", occurrence: 0), "title")).binding("value", emitsChange: false)
+        try context(session, row(.key("a", occurrence: 0), "draft")).binding("value", emitsChange: false).wrappedValue = "draft"
+        session.store.set(["id": "a", "title": "replaced"], at: "/rows/0")
+        binding.wrappedValue = "late"
+        #expect(session.store.peek(at: "/rows/0/title") == "replaced")
+        #expect(session.localValues.value("value", at: row(.key("a", occurrence: 0), "draft")) == nil)
+    }
+
+    /// A row editing its own item in place (a string list bound with `{ "$bindItem": "" }`, or an
+    /// action writing `{ "$item": "" }`) keeps its lifetime: the binding keeps writing and the
+    /// row's draft stays.
+    @Test func aRowWritingItsOwnSlotKeepsItsLifetime() async throws {
+        let tag: JSONValue = ["type": "TextField", "props": ["label": "Tag", "value": ["$bindItem": ""]]]
+        let upper: JSONValue = ["type": "Button", "props": ["label": "Up"], "on": ["press": [
+            "action": "setState", "params": ["statePath": ["$item": ""], "value": "UPPER"],
+        ]]]
+        let session = FormSession(spec: rows(key: nil, children: ["tag": tag, "draft": Self.draft, "up": upper], state: ["rows": ["a", "b"]]))
+        let draftPath = row(.index(1), "draft")
+        try context(session, draftPath).binding("value", emitsChange: false).wrappedValue = "kept"
+        let binding = try context(session, row(.index(1), "tag")).binding("value", emitsChange: false)
+        binding.wrappedValue = "b1"
+        binding.wrappedValue = "b12"
+        #expect(session.store.peek(at: "/rows") == ["a", "b12"])
+        #expect(session.localValues.value("value", at: draftPath) == "kept")
+        try context(session, row(.index(1), "up")).emit("press")
+        #expect(await eventually { session.store.peek(at: "/rows/1") == "UPPER" })
+        #expect(session.localValues.value("value", at: draftPath) == "kept")
+        binding.wrappedValue = "again"
+        #expect(session.store.peek(at: "/rows") == ["a", "again"])
+        // Another row's write to this slot is a replacement.
+        try context(session, row(.index(0), "tag")).binding("value", emitsChange: false).wrappedValue = "a!"
+        session.store.set("other", at: "/rows/1")
+        #expect(session.localValues.value("value", at: draftPath) == nil)
+    }
+
+    // MARK: G. Keyless rows of a moved keyed parent
+
+    /// Groups keyed by `id` with keyless rows: reordering the groups by action keeps the rows'
+    /// drafts, since each group's rows are compared where that group is now; changing a group's
+    /// rows still ends the drafts there.
+    @Test func keylessRowsFollowTheirKeyedGroupWhenGroupsMove() throws {
+        let session = FormSession(spec: screenSpec([
+            "root": ["type": "VStack", "children": ["groups"]],
+            "groups": ["type": "VStack", "repeat": ["statePath": "/groups", "key": "id"], "children": ["rows"]],
+            "rows": ["type": "VStack", "repeat": ["statePath": ["$item": "rows"]], "children": ["draft"]],
+            "draft": Self.draft,
+        ], state: ["groups": [["id": "g1", "rows": ["a", "b"]], ["id": "g2", "rows": ["c"]], ["id": "g3", "rows": ["d"]]]]))
+        func draft(_ group: String, _ index: Int) -> InstancePath {
+            InstancePath(scope: .main, steps: [
+                .init(key: "root"), .init(key: "groups"), .init(key: "rows", item: .key(group, occurrence: 0)), .init(key: "draft", item: .index(index)),
+            ])
+        }
+        try context(session, draft("g1", 1)).binding("value", emitsChange: false).wrappedValue = "g1 b"
+        try context(session, draft("g2", 0)).binding("value", emitsChange: false).wrappedValue = "g2 c"
+        session.store.set([["id": "g3", "rows": ["d"]], ["id": "g2", "rows": ["c"]], ["id": "g1", "rows": ["a", "b"]]], at: "/groups")
+        #expect(session.localValues.value("value", at: draft("g1", 1)) == "g1 b")
+        #expect(session.localValues.value("value", at: draft("g2", 0)) == "g2 c")
+        session.store.set([["id": "g3", "rows": ["d"]], ["id": "g2", "rows": ["c"]], ["id": "g1", "rows": ["z", "a", "b"]]], at: "/groups")
+        #expect(session.localValues.value("value", at: draft("g1", 1)) == nil, "g1's keyless rows moved")
+        #expect(session.localValues.value("value", at: draft("g2", 0)) == "g2 c")
+    }
+}

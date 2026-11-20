@@ -19,6 +19,9 @@ struct ItemPosition: Hashable, Sendable {
     /// The item's key in its array (``RepeatConfig/identityKey(of:)``); `nil` when it is identified
     /// by its position.
     let key: String?
+    /// The field the item's key is read from (`repeat.key`); `nil` when it is identified by its
+    /// position.
+    var keyField: String? = nil
     /// The item's identity is not backed by a unique key: it is identified by its position (no
     /// usable key, or an array no `repeat` identifies), shares its key with another planned item,
     /// or its array has items the plan never looked at (which could share its key).

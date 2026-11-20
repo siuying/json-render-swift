@@ -111,7 +111,7 @@ public struct ComponentContext {
                 if let local {
                     guard local.set(newValue ?? .null, for: prop) else { return }
                 } else if let pointer = pointer() {
-                    session.store.set(newValue, at: pointer)
+                    session.write(as: lifetime) { session.store.set(newValue, at: pointer) }
                 } else {
                     return
                 }
