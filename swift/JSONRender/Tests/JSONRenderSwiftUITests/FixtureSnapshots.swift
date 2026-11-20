@@ -18,7 +18,9 @@ struct FixtureSnapshots {
         let directory = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["JSONRENDER_SNAPSHOT_DIR"]))
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let session = FormSession(spec: Spec(json: try Fixtures.json(path)))
-        let root = NavigationStack { JSONRenderView(session: session).jsonRenderRegistry(.screen) }
+        let view = JSONRenderView(session: session).jsonRenderRegistry(.screen)
+        // A spec that brings its own navigation is not wrapped in another.
+        let root = ScreenHosting.bringsNavigation(session) ? AnyView(view) : AnyView(NavigationStack { view })
         let name = URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
         #if canImport(UIKit)
         let platform = "ios"

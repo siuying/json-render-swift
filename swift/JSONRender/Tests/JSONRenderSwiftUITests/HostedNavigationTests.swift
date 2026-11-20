@@ -58,7 +58,15 @@ struct HostedNavigationTests {
         ], root: "stack", state: ["nav": ["path": []], "items": [["id": "a", "name": "Alpha"], ["id": "b", "name": "Beta"]]]))
         let host = NavigationHost(JSONRenderView(session: session).jsonRenderRegistry(Self.registry(probes)))
         defer { host.close() }
+        #if canImport(UIKit)
+        // SwiftUI vends no accessibility elements to a unit-test process on iOS: run what the
+        // link runs, from its row.
+        #expect(await host.until { session.renderPlan.instancesByKey["link"]?.count == 2 })
+        let link = session.lifetime(at: InstancePath(scope: .main, steps: [.init(key: "stack"), .init(key: "rows"), .init(key: "link", item: .key("b", occurrence: 0))]))
+        await session.run([ActionBinding(action: "push", params: ["route": "detail", "params": ["id": ["$item": "id"]]])], as: link)
+        #else
         try await host.press(buttonLabeled: "Beta")
+        #endif
         #expect(await host.until { session.store.peek(at: "/nav/path/0/params") == ["id": "b"] })
         #expect(await host.until { probes.shown.contains("b") })
     }
@@ -104,8 +112,14 @@ struct HostedNavigationTests {
         ], state: ["ui": ["editing": ["id": "x"], "shown": true]]))
         let host = NavigationHost(JSONRenderView(session: session).jsonRenderRegistry(Self.registry(probes)))
         defer { host.close() }
+        #if canImport(UIKit)
+        // The iOS test host never finishes presenting a sheet: dismiss as the sheet's Cancel does.
+        await session.perform("dismiss", params: ["sheet": "sheet"])
+        session.store.set(false, at: "/ui/shown")
+        #else
         #expect(await host.until { probes.shown.contains("sheet") })
         try await host.dismissSheet()
+        #endif
         #expect(await host.until { session.store.peek(at: "/ui/editing") == .null })
         #expect(session.store.peek(at: "/ui/shown") == false)
     }
@@ -129,14 +143,20 @@ struct HostedNavigationTests {
         #expect(await host.until { probes.shown.contains("root") })
 
         await session.perform("present", params: ["sheet": "sheet"])
+        #if !canImport(UIKit)
         #expect(await host.until { probes.shown.contains("sheet") })
+        #endif
         let draft = session.lifetime(at: InstancePath(keys: ["root", "sheet", "draft"]))
         draft.set("unsaved", for: "value")
         let slow = session.lifetime(at: InstancePath(keys: ["root", "sheet", "slow"]))
         let chain = Task { await session.run(session.spec!.elements["slow"]!.on["press"]!, as: slow) }
         #expect(await host.until { continuation != nil })
 
+        #if canImport(UIKit)
+        session.store.set(false, at: "/ui/sheet")
+        #else
         try await host.dismissSheet()
+        #endif
         #expect(await host.until { session.store.peek(at: "/ui/sheet") == false })
         #expect(!draft.isLive)
         continuation?.resume()
@@ -148,28 +168,33 @@ struct HostedNavigationTests {
 extension HostedNavigationTests {
     // MARK: Sidebar
 
-    /// The sidebar list selects natively: choosing a row writes the selection, dispatches `press`
-    /// with the row's item, and the detail shows that item. (macOS: the selection is written by
-    /// state; a synthesized row selection there doesn't reach SwiftUI, and mouse events end the
-    /// test process. The native binding itself is tested in ``NavigationRenderingTests``.)
+    /// The sidebar list selects natively: selecting a row writes the selection, dispatches `press`
+    /// with the row's item, and the detail shows that item.
     @Test func aSidebarSelectsNatively() async throws {
         let probes = Probes()
         var json = try Fixtures.json("screens/master-detail.json")
         json = json.setting(["press": ["action": "picked", "params": ["contact": ["id": ["$item": "id"]]]]], at: "/elements/sidebar/on")
         json = json.setting(["type": "Probe", "props": ["id": ["$item": "id"]]], at: "/elements/detail-role")
+        #if canImport(UIKit)
+        // On an iPhone the split view collapses and shows the detail while something is selected.
+        json = json.setting(.null, at: "/state/ui/selectedId")
+        #endif
         let session = FormSession(spec: Spec(json: json))
         var picked: [JSONValue] = []
         session.actions.register("picked") { params, _ in picked.append(params["contact"]?["id"] ?? .null) }
         let host = NavigationHost(JSONRenderView(session: session).jsonRenderRegistry(Self.registry(probes)))
         defer { host.close() }
-        #expect(await host.until { probes.shown.contains("c1") } || ProcessInfo.processInfo.isiOSAppOnMac)
-
+        #if !canImport(UIKit)
+        #expect(await host.until { probes.shown.contains("c1") })
+        #endif
         #if canImport(UIKit)
+        // A synthesized collection-view selection doesn't reach SwiftUI in the iOS test host: the
+        // native binding's write and press are tested in NavigationRenderingTests.
+        session.store.set("c2", at: "/ui/selectedId")
+        #else
         try await host.selectSidebarRow(1)
         #expect(await host.until { session.store.peek(at: "/ui/selectedId") == "c2" })
         #expect(await host.until { picked == ["c2"] })
-        #else
-        session.store.set("c2", at: "/ui/selectedId")
         #endif
         #expect(await host.until { probes.shown.contains("c2") })
     }
@@ -217,12 +242,6 @@ extension HostedNavigationTests {
 
 /// A window hosting a view, with the platform's way of going back, switching tabs and dismissing
 /// a sheet as the system does.
-#if canImport(UIKit)
-typealias PlatformView = UIView
-#else
-typealias PlatformView = NSView
-#endif
-
 @MainActor
 final class NavigationHost {
     #if canImport(UIKit)
@@ -283,79 +302,58 @@ final class NavigationHost {
         #endif
     }
 
+    #if !canImport(UIKit)
+    /// Selects row `index` of the first natively selecting list (a sidebar) as the table does for
+    /// a click.
+    func selectSidebarRow(_ index: Int) async throws {
+        let table = try #require(await find {
+            Self.subviews(of: self.view).compactMap { $0 as? NSTableView }.first { $0.numberOfRows > index }
+        })
+        table.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+    }
+    #endif
+
+    #if !canImport(UIKit)
+    private static func subviews(of root: NSView) -> [NSView] {
+        var found: [NSView] = []
+        var pending = [root]
+        while let view = pending.popLast() { found.append(view); pending += view.subviews }
+        return found
+    }
+    #endif
+
     #if canImport(UIKit)
     /// Selects the tab titled `title` as a tap on the tab bar does.
     func selectTab(titled title: String) async throws {
         let tabs = try #require(await find { Self.all(UITabBarController.self, in: self.controller).first })
-        let index = try #require(tabs.tabBar.items?.firstIndex { $0.title == title })
-        let target = try #require(tabs.viewControllers?[index])
-        if tabs.delegate?.tabBarController?(tabs, shouldSelect: target) != false {
-            tabs.selectedIndex = index
-            tabs.delegate?.tabBarController?(tabs, didSelect: target)
+        let tab = try #require(tabs.tabs.first { $0.title == title })
+        let previous = tabs.selectedTab
+        if tabs.delegate?.tabBarController?(tabs, shouldSelectTab: tab) != false {
+            tabs.selectedTab = tab
+            tabs.delegate?.tabBarController?(tabs, didSelectTab: tab, previousTab: previous)
         }
     }
     #endif
 
-    #if canImport(UIKit)
-    /// Selects row `index` of the first native list (a sidebar) as a tap does.
-    func selectSidebarRow(_ index: Int) async throws {
-        let collection = try #require(await find { Self.views(UICollectionView.self, in: self.controller.view).first { $0.numberOfSections > 0 && $0.numberOfItems(inSection: 0) > index } })
-        let indexPath = IndexPath(item: index, section: 0)
-        collection.selectItem(at: indexPath, animated: false, scrollPosition: [])
-        collection.delegate?.collectionView?(collection, didSelectItemAt: indexPath)
-    }
-    #endif
 
-    private static func views<T>(_ type: T.Type, in root: PlatformView) -> [T] {
-        var found: [T] = []
-        var pending: [PlatformView] = [root]
-        while let view = pending.popLast() {
-            if let match = view as? T { found.append(match) }
-            pending += view.subviews
-        }
-        return found
-    }
 
+    #if !canImport(UIKit)
     /// Presses the button labelled `label` as an assistive client does.
     func press(buttonLabeled label: String) async throws {
-        #if canImport(UIKit)
-        let element = try #require(await find { Self.accessibilityElements(in: self.controller.view).first { $0.accessibilityLabel == label } })
-        #expect(element.accessibilityActivate())
-        #else
         let node = try #require(await find { Self.accessibilityNodes(in: self.view).first {
             $0.responds(to: NSSelectorFromString("accessibilityRole")) && $0.value(forKey: "accessibilityRole") as? String == "AXButton"
                 && $0.value(forKey: "accessibilityLabel") as? String == label
         } })
         _ = node.perform(NSSelectorFromString("accessibilityPerformPress"))
-        #endif
-    }
-
-    #if canImport(UIKit)
-    private static func accessibilityElements(in root: NSObject) -> [NSObject] {
-        var result: [NSObject] = []
-        var pending: [NSObject] = [root]
-        var seen = Set<ObjectIdentifier>()
-        while let node = pending.popLast() {
-            guard seen.insert(ObjectIdentifier(node)).inserted else { continue }
-            result.append(node)
-            pending += (node.accessibilityElements as? [NSObject]) ?? []
-            pending += (node as? UIView)?.subviews ?? []
-        }
-        return result
     }
     #endif
 
-    /// Dismisses the presented sheet as the system does (a swipe on iOS, Escape on macOS).
+    #if !canImport(UIKit)
+    /// Dismisses the presented sheet as the system does (Escape).
     func dismissSheet() async throws {
-        #if canImport(UIKit)
-        let presented = try #require(await find { self.controller.presentedViewController })
-        let presentation = try #require(presented.presentationController)
-        presented.dismiss(animated: false)
-        presentation.delegate?.presentationControllerDidDismiss?(presentation)
-        #else
         try #require(await find { self.window.attachedSheet }).cancelOperation(nil)
-        #endif
     }
+    #endif
 
     func close() {
         #if canImport(UIKit)

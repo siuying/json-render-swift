@@ -45,8 +45,8 @@ struct NavigationRenderingTests {
         )
         let rows = ListRows(list: context, selection: context.binding("selection", emitsChange: false), pressable: true, deletable: false)
         let native = rows.nativeSelection(writing: context.binding("selection", emitsChange: false))
-        #expect(native.wrappedValue == "c1")
-        native.wrappedValue = "c2"
+        #expect(native.wrappedValue == #""c1""#)
+        native.wrappedValue = #""c2""#
         #expect(session.store.peek(at: "/ui/selectedId") == "c2")
         #expect(await eventually { picked == ["c2"] })
         native.wrappedValue = nil
