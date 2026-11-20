@@ -1,0 +1,331 @@
+{
+  "root": "stack",
+  "state": {
+    "nav": {
+      "path": []
+    },
+    "tasks": [
+      {
+        "id": "t1",
+        "title": "Book flights",
+        "notes": "Window seats",
+        "priority": "high"
+      },
+      {
+        "id": "t2",
+        "title": "Renew passport",
+        "notes": "",
+        "priority": "medium"
+      }
+    ],
+    "edit": {
+      "title": "",
+      "notes": ""
+    },
+    "ui": {
+      "editing": false
+    },
+    "search": {
+      "query": ""
+    }
+  },
+  "elements": {
+    "stack": {
+      "type": "NavigationStack",
+      "props": {
+        "path": {
+          "$bindState": "/nav/path"
+        },
+        "title": "Tasks"
+      },
+      "children": [
+        "task-list",
+        "add-item",
+        "task"
+      ]
+    },
+    "task-list": {
+      "type": "List",
+      "props": {
+        "style": "inset"
+      },
+      "children": [
+        "task-row"
+      ],
+      "repeat": {
+        "statePath": "/tasks",
+        "key": "id"
+      }
+    },
+    "task-row": {
+      "type": "NavigationLink",
+      "props": {
+        "route": "task",
+        "params": {
+          "id": {
+            "$item": "id"
+          },
+          "title": {
+            "$item": "title"
+          },
+          "notes": {
+            "$item": "notes"
+          },
+          "priority": {
+            "$item": "priority"
+          }
+        },
+        "label": {
+          "$item": "title"
+        },
+        "systemImage": "checklist"
+      },
+      "children": []
+    },
+    "add-item": {
+      "type": "ToolbarItem",
+      "props": {
+        "placement": "trailing"
+      },
+      "children": [
+        "add"
+      ]
+    },
+    "add": {
+      "type": "Button",
+      "props": {
+        "label": "Add",
+        "systemImage": "plus"
+      },
+      "children": [],
+      "on": {
+        "press": {
+          "action": "pushState",
+          "params": {
+            "statePath": "/tasks",
+            "value": {
+              "id": "$id",
+              "title": "New task",
+              "notes": "",
+              "priority": "low"
+            }
+          }
+        }
+      }
+    },
+    "task": {
+      "type": "NavigationDestination",
+      "props": {
+        "route": "task",
+        "title": {
+          "$item": "params/title"
+        }
+      },
+      "children": [
+        "task-form",
+        "edit-item",
+        "edit-sheet"
+      ]
+    },
+    "task-form": {
+      "type": "Form",
+      "props": {},
+      "children": [
+        "task-section"
+      ]
+    },
+    "task-section": {
+      "type": "Section",
+      "props": {
+        "header": "Details"
+      },
+      "children": [
+        "task-title",
+        "task-priority",
+        "task-notes"
+      ]
+    },
+    "task-title": {
+      "type": "LabeledContent",
+      "props": {
+        "label": "Title",
+        "value": {
+          "$item": "params/title"
+        }
+      },
+      "children": []
+    },
+    "task-priority": {
+      "type": "LabeledContent",
+      "props": {
+        "label": "Priority",
+        "value": {
+          "$item": "params/priority"
+        }
+      },
+      "children": []
+    },
+    "task-notes": {
+      "type": "LabeledContent",
+      "props": {
+        "label": "Notes",
+        "value": {
+          "$item": "params/notes"
+        }
+      },
+      "children": []
+    },
+    "edit-item": {
+      "type": "ToolbarItem",
+      "props": {
+        "placement": "trailing"
+      },
+      "children": [
+        "edit"
+      ]
+    },
+    "edit": {
+      "type": "Button",
+      "props": {
+        "label": "Edit"
+      },
+      "children": [],
+      "on": {
+        "press": [
+          {
+            "action": "setState",
+            "params": {
+              "statePath": "/edit",
+              "value": {
+                "title": {
+                  "$item": "params/title"
+                },
+                "notes": {
+                  "$item": "params/notes"
+                }
+              }
+            }
+          },
+          {
+            "action": "present",
+            "params": {
+              "sheet": "edit-sheet"
+            }
+          }
+        ]
+      }
+    },
+    "edit-sheet": {
+      "type": "Sheet",
+      "props": {
+        "isPresented": {
+          "$bindState": "/ui/editing"
+        },
+        "title": "Edit task"
+      },
+      "children": [
+        "edit-form",
+        "edit-cancel-item",
+        "edit-save-item"
+      ]
+    },
+    "edit-form": {
+      "type": "Form",
+      "props": {},
+      "children": [
+        "edit-section"
+      ]
+    },
+    "edit-section": {
+      "type": "Section",
+      "props": {},
+      "children": [
+        "edit-title",
+        "edit-notes"
+      ]
+    },
+    "edit-title": {
+      "type": "TextField",
+      "props": {
+        "label": "Title",
+        "value": {
+          "$bindState": "/edit/title"
+        },
+        "checks": [
+          {
+            "type": "required",
+            "message": "A task needs a title"
+          }
+        ],
+        "validateOn": "blur"
+      },
+      "children": []
+    },
+    "edit-notes": {
+      "type": "TextField",
+      "props": {
+        "label": "Notes",
+        "value": {
+          "$bindState": "/edit/notes"
+        },
+        "multiline": true
+      },
+      "children": []
+    },
+    "edit-cancel-item": {
+      "type": "ToolbarItem",
+      "props": {
+        "placement": "cancellation"
+      },
+      "children": [
+        "edit-cancel"
+      ]
+    },
+    "edit-cancel": {
+      "type": "Button",
+      "props": {
+        "label": "Cancel"
+      },
+      "children": [],
+      "on": {
+        "press": {
+          "action": "dismiss"
+        }
+      }
+    },
+    "edit-save-item": {
+      "type": "ToolbarItem",
+      "props": {
+        "placement": "confirmation"
+      },
+      "children": [
+        "edit-save"
+      ]
+    },
+    "edit-save": {
+      "type": "Button",
+      "props": {
+        "label": "Save"
+      },
+      "children": [],
+      "on": {
+        "press": {
+          "action": "submit",
+          "params": {
+            "data": {
+              "id": {
+                "$item": "params/id"
+              },
+              "changes": {
+                "$state": "/edit"
+              }
+            }
+          },
+          "onSuccess": {
+            "action": "dismiss"
+          }
+        }
+      }
+    }
+  }
+}

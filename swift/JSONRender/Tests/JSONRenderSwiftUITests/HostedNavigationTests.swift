@@ -46,6 +46,23 @@ struct HostedNavigationTests {
         ], root: "stack", state: ["nav": ["path": []]])
     }
 
+    /// Tapping a `NavigationLink` row pushes its route with its row's params.
+    @Test func aLinkPushesItsRoute() async throws {
+        let probes = Probes()
+        let session = FormSession(spec: screenSpec([
+            "stack": ["type": "NavigationStack", "props": ["path": ["$bindState": "/nav/path"]], "children": ["rows", "detail"]],
+            "rows": ["type": "VStack", "repeat": ["statePath": "/items", "key": "id"], "children": ["link"]],
+            "link": ["type": "NavigationLink", "props": ["route": "detail", "label": ["$item": "name"], "params": ["id": ["$item": "id"]]]],
+            "detail": ["type": "NavigationDestination", "props": ["route": "detail"], "children": ["detailProbe"]],
+            "detailProbe": ["type": "Probe", "props": ["id": ["$item": "params/id"]]],
+        ], root: "stack", state: ["nav": ["path": []], "items": [["id": "a", "name": "Alpha"], ["id": "b", "name": "Beta"]]]))
+        let host = NavigationHost(JSONRenderView(session: session).jsonRenderRegistry(Self.registry(probes)))
+        defer { host.close() }
+        try await host.press(buttonLabeled: "Beta")
+        #expect(await host.until { session.store.peek(at: "/nav/path/0/params") == ["id": "b"] })
+        #expect(await host.until { probes.shown.contains("b") })
+    }
+
     @Test func pushAndPopByActionAndBySystemBack() async throws {
         let probes = Probes()
         let session = FormSession(spec: Self.stackSpec())
@@ -73,36 +90,25 @@ struct HostedNavigationTests {
         #expect(await host.until { !probes.shown.contains("detail") })
     }
 
-    // MARK: Tabs
+    // MARK: Sheets
 
-    @Test func aTabSwitchKeepsAnUnboundDraft() async throws {
+    /// A sheet presented by `item` and dismissed by the system writes `null` back (and a bound
+    /// `isPresented` `false`).
+    @Test func anItemSheetDismissalWritesBack() async throws {
         let probes = Probes()
         let session = FormSession(spec: screenSpec([
-            "tabs": ["type": "TabView", "props": ["selection": ["$bindState": "/nav/tab"]], "children": ["one", "two"]],
-            "one": ["type": "Tab", "props": ["title": "One", "systemImage": "1.circle", "value": "one"], "children": ["oneBody"]],
-            "oneBody": ["type": "VStack", "children": ["oneProbe", "draft"]],
-            "oneProbe": Self.probe("one"),
-            "draft": ["type": "TextField", "props": ["label": "Draft"]],
-            "two": ["type": "Tab", "props": ["title": "Two", "systemImage": "2.circle", "value": "two"], "children": ["twoProbe"]],
-            "twoProbe": Self.probe("two"),
-        ], root: "tabs", state: ["nav": ["tab": "one"]]))
+            "root": ["type": "VStack", "children": ["rootProbe", "sheet"]],
+            "rootProbe": Self.probe("root"),
+            "sheet": ["type": "Sheet", "props": ["item": ["$bindState": "/ui/editing"], "isPresented": ["$bindState": "/ui/shown"]], "children": ["sheetProbe"]],
+            "sheetProbe": Self.probe("sheet"),
+        ], state: ["ui": ["editing": ["id": "x"], "shown": true]]))
         let host = NavigationHost(JSONRenderView(session: session).jsonRenderRegistry(Self.registry(probes)))
         defer { host.close() }
-        #expect(await host.until { probes.shown.contains("one") })
-        let draft = session.lifetime(at: InstancePath(keys: ["tabs", "one", "oneBody", "draft"]))
-        draft.set("kept across tabs", for: "value")
-
-        try await host.selectTab(titled: "Two")
-        #expect(await host.until { session.store.peek(at: "/nav/tab") == "two" })
-        #expect(await host.until { probes.shown.contains("two") })
-        #expect(draft.isLive && draft.value("value") == "kept across tabs")
-
-        await session.perform("selectTab", params: ["tab": "one"])
-        #expect(await host.until { probes.shown.contains("one") })
-        #expect(session.lifetime(at: InstancePath(keys: ["tabs", "one", "oneBody", "draft"])).value("value") == "kept across tabs")
+        #expect(await host.until { probes.shown.contains("sheet") })
+        try await host.dismissSheet()
+        #expect(await host.until { session.store.peek(at: "/ui/editing") == .null })
+        #expect(session.store.peek(at: "/ui/shown") == false)
     }
-
-    // MARK: Sheets
 
     @Test func aSystemDismissalEvictsTheSheetAndHaltsItsChain() async throws {
         let probes = Probes()
@@ -139,8 +145,84 @@ struct HostedNavigationTests {
     }
 }
 
+extension HostedNavigationTests {
+    // MARK: Sidebar
+
+    /// The sidebar list selects natively: choosing a row writes the selection, dispatches `press`
+    /// with the row's item, and the detail shows that item. (macOS: the selection is written by
+    /// state; a synthesized row selection there doesn't reach SwiftUI, and mouse events end the
+    /// test process. The native binding itself is tested in ``NavigationRenderingTests``.)
+    @Test func aSidebarSelectsNatively() async throws {
+        let probes = Probes()
+        var json = try Fixtures.json("screens/master-detail.json")
+        json = json.setting(["press": ["action": "picked", "params": ["contact": ["id": ["$item": "id"]]]]], at: "/elements/sidebar/on")
+        json = json.setting(["type": "Probe", "props": ["id": ["$item": "id"]]], at: "/elements/detail-role")
+        let session = FormSession(spec: Spec(json: json))
+        var picked: [JSONValue] = []
+        session.actions.register("picked") { params, _ in picked.append(params["contact"]?["id"] ?? .null) }
+        let host = NavigationHost(JSONRenderView(session: session).jsonRenderRegistry(Self.registry(probes)))
+        defer { host.close() }
+        #expect(await host.until { probes.shown.contains("c1") } || ProcessInfo.processInfo.isiOSAppOnMac)
+
+        #if canImport(UIKit)
+        try await host.selectSidebarRow(1)
+        #expect(await host.until { session.store.peek(at: "/ui/selectedId") == "c2" })
+        #expect(await host.until { picked == ["c2"] })
+        #else
+        session.store.set("c2", at: "/ui/selectedId")
+        #endif
+        #expect(await host.until { probes.shown.contains("c2") })
+    }
+}
+
+extension HostedNavigationTests {
+    // On macOS 26 the tab bar is not driven: synthesizing input on it (an accessibility press, a
+    // mouse event) makes the test process exit silently a little later. There the tab is switched
+    // through the selection state; on iOS through the tab bar controller.
+
+    // MARK: Tabs
+
+    @Test func zTabSwitchKeepsAnUnboundDraft() async throws {
+        let probes = Probes()
+        let session = FormSession(spec: screenSpec([
+            "tabs": ["type": "TabView", "props": ["selection": ["$bindState": "/nav/tab"]], "children": ["one", "two"]],
+            "one": ["type": "Tab", "props": ["title": "One", "systemImage": "1.circle", "value": "one"], "children": ["oneBody"]],
+            "oneBody": ["type": "VStack", "children": ["oneProbe", "draft"]],
+            "oneProbe": Self.probe("one"),
+            "draft": ["type": "TextField", "props": ["label": "Draft"]],
+            "two": ["type": "Tab", "props": ["title": "Two", "systemImage": "2.circle", "value": "two"], "children": ["twoProbe"]],
+            "twoProbe": Self.probe("two"),
+        ], root: "tabs", state: ["nav": ["tab": "one"]]))
+        let host = NavigationHost(JSONRenderView(session: session).jsonRenderRegistry(Self.registry(probes)))
+        defer { host.close() }
+        #expect(await host.until { probes.shown.contains("one") })
+        let draft = session.lifetime(at: InstancePath(keys: ["tabs", "one", "oneBody", "draft"]))
+        draft.set("kept across tabs", for: "value")
+
+        #if canImport(UIKit)
+        try await host.selectTab(titled: "Two")
+        #else
+        session.store.set("two", at: "/nav/tab")
+        #endif
+        #expect(await host.until { session.store.peek(at: "/nav/tab") == "two" })
+        #expect(await host.until { probes.shown.contains("two") })
+        #expect(draft.isLive && draft.value("value") == "kept across tabs")
+
+        await session.perform("selectTab", params: ["tab": "one"])
+        #expect(await host.until { probes.shown.contains("one") })
+        #expect(session.lifetime(at: InstancePath(keys: ["tabs", "one", "oneBody", "draft"])).value("value") == "kept across tabs")
+    }
+
+}
+
 /// A window hosting a view, with the platform's way of going back, switching tabs and dismissing
 /// a sheet as the system does.
+#if canImport(UIKit)
+typealias PlatformView = UIView
+#else
+typealias PlatformView = NSView
+#endif
+
 @MainActor
 final class NavigationHost {
     #if canImport(UIKit)
@@ -201,9 +283,9 @@ final class NavigationHost {
         #endif
     }
 
+    #if canImport(UIKit)
     /// Selects the tab titled `title` as a tap on the tab bar does.
     func selectTab(titled title: String) async throws {
-        #if canImport(UIKit)
         let tabs = try #require(await find { Self.all(UITabBarController.self, in: self.controller).first })
         let index = try #require(tabs.tabBar.items?.firstIndex { $0.title == title })
         let target = try #require(tabs.viewControllers?[index])
@@ -211,21 +293,57 @@ final class NavigationHost {
             tabs.selectedIndex = index
             tabs.delegate?.tabBarController?(tabs, didSelect: target)
         }
+    }
+    #endif
+
+    #if canImport(UIKit)
+    /// Selects row `index` of the first native list (a sidebar) as a tap does.
+    func selectSidebarRow(_ index: Int) async throws {
+        let collection = try #require(await find { Self.views(UICollectionView.self, in: self.controller.view).first { $0.numberOfSections > 0 && $0.numberOfItems(inSection: 0) > index } })
+        let indexPath = IndexPath(item: index, section: 0)
+        collection.selectItem(at: indexPath, animated: false, scrollPosition: [])
+        collection.delegate?.collectionView?(collection, didSelectItemAt: indexPath)
+    }
+    #endif
+
+    private static func views<T>(_ type: T.Type, in root: PlatformView) -> [T] {
+        var found: [T] = []
+        var pending: [PlatformView] = [root]
+        while let view = pending.popLast() {
+            if let match = view as? T { found.append(match) }
+            pending += view.subviews
+        }
+        return found
+    }
+
+    /// Presses the button labelled `label` as an assistive client does.
+    func press(buttonLabeled label: String) async throws {
+        #if canImport(UIKit)
+        let element = try #require(await find { Self.accessibilityElements(in: self.controller.view).first { $0.accessibilityLabel == label } })
+        #expect(element.accessibilityActivate())
         #else
-        let bar = try #require(await find {
-            self.window.toolbar?.items.first { $0.label == "Navigation Tab Bar" }?.view
-        })
-        let radio = try #require(await find { Self.accessibilityNodes(in: bar).first { node in
-            node.responds(to: NSSelectorFromString("accessibilityRole"))
-                && node.value(forKey: "accessibilityRole") as? String == "AXRadioButton"
-                && node.value(forKey: "accessibilityLabel") as? String == title
+        let node = try #require(await find { Self.accessibilityNodes(in: self.view).first {
+            $0.responds(to: NSSelectorFromString("accessibilityRole")) && $0.value(forKey: "accessibilityRole") as? String == "AXButton"
+                && $0.value(forKey: "accessibilityLabel") as? String == label
         } })
-        // A click, as the user makes it: an accessibility press on the tab bar leaves AppKit in a
-        // state that ends the process once a sheet is presented later (macOS 26).
-        let frame = try #require(radio.value(forKey: "accessibilityFrame") as? NSRect)
-        window.click(atScreenPoint: NSPoint(x: frame.midX, y: frame.midY))
+        _ = node.perform(NSSelectorFromString("accessibilityPerformPress"))
         #endif
     }
+
+    #if canImport(UIKit)
+    private static func accessibilityElements(in root: NSObject) -> [NSObject] {
+        var result: [NSObject] = []
+        var pending: [NSObject] = [root]
+        var seen = Set<ObjectIdentifier>()
+        while let node = pending.popLast() {
+            guard seen.insert(ObjectIdentifier(node)).inserted else { continue }
+            result.append(node)
+            pending += (node.accessibilityElements as? [NSObject]) ?? []
+            pending += (node as? UIView)?.subviews ?? []
+        }
+        return result
+    }
+    #endif
 
     /// Dismisses the presented sheet as the system does (a swipe on iOS, Escape on macOS).
     func dismissSheet() async throws {
@@ -299,17 +417,20 @@ final class NavigationHost {
 
 #if os(macOS)
 extension NSWindow {
-    /// A left click at a point on screen, delivered through the window like a user's.
+    /// A left click at a point on screen, delivered through the window like a user's. The mouse-up
+    /// is queued first: a control that tracks the mouse (a table row) reads it from the queue.
     func click(atScreenPoint point: NSPoint) {
         let location = convertPoint(fromScreen: point)
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            if let event = NSEvent.mouseEvent(
+        func event(_ type: NSEvent.EventType) -> NSEvent? {
+            NSEvent.mouseEvent(
                 with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0
-            ) {
-                sendEvent(event)
-            }
+            )
         }
+        guard let down = event(.leftMouseDown), let up = event(.leftMouseUp) else { return }
+        NSApp.postEvent(up, atStart: false)
+        sendEvent(down)
     }
 }
 #endif
+

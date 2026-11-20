@@ -1,0 +1,26 @@
+{"op":"add","path":"/root","value":"settings"}
+{"op":"add","path":"/state","value":{"nav":{"path":[]},"settings":{"notifications":true,"sounds":"chime","digest":"daily","name":"Sam","email":"sam@example.com"},"ui":{"confirmSignOut":false}}}
+{"op":"add","path":"/elements/settings","value":{"type":"NavigationStack","props":{"path":{"$bindState":"/nav/path"},"title":"Settings"},"children":["settings-list","settings-menu-item","notifications-screen","account-screen"]}}
+{"op":"add","path":"/elements/settings-list","value":{"type":"List","props":{"style":"grouped"},"children":["general","account"]}}
+{"op":"add","path":"/elements/settings-menu-item","value":{"type":"ToolbarItem","props":{"placement":"trailing"},"children":["settings-menu"]}}
+{"op":"add","path":"/elements/notifications-screen","value":{"type":"NavigationDestination","props":{"route":"notifications","title":"Notifications"},"children":["notifications-form"]}}
+{"op":"add","path":"/elements/account-screen","value":{"type":"NavigationDestination","props":{"route":"account","title":"Account"},"children":["account-form"]}}
+{"op":"add","path":"/elements/general","value":{"type":"Section","props":{"header":"General"},"children":["notifications-link","account-link"]}}
+{"op":"add","path":"/elements/account","value":{"type":"Section","props":{"footer":"Signed in as Sam."},"children":["sign-out"]}}
+{"op":"add","path":"/elements/settings-menu","value":{"type":"Menu","props":{"label":"More","systemImage":"ellipsis.circle"},"children":["menu-notifications","menu-account"]}}
+{"op":"add","path":"/elements/notifications-form","value":{"type":"Form","props":{},"children":["notifications-section"]}}
+{"op":"add","path":"/elements/account-form","value":{"type":"Form","props":{},"children":["account-section","account-save"]}}
+{"op":"add","path":"/elements/notifications-link","value":{"type":"NavigationLink","props":{"route":"notifications","label":"Notifications","systemImage":"bell"},"children":[]}}
+{"op":"add","path":"/elements/account-link","value":{"type":"NavigationLink","props":{"route":"account","label":"Account","systemImage":"person"},"children":[]}}
+{"op":"add","path":"/elements/sign-out","value":{"type":"Button","props":{"label":"Sign out","role":"destructive"},"children":[],"on":{"press":{"action":"signOut","confirm":{"title":"Sign out?","message":"You can sign back in any time."}}}}}
+{"op":"add","path":"/elements/menu-notifications","value":{"type":"Button","props":{"label":"Notifications"},"children":[],"on":{"press":{"action":"push","params":{"route":"notifications"}}}}}
+{"op":"add","path":"/elements/menu-account","value":{"type":"Button","props":{"label":"Account"},"children":[],"on":{"press":{"action":"push","params":{"route":"account"}}}}}
+{"op":"add","path":"/elements/notifications-section","value":{"type":"Section","props":{},"children":["notifications-toggle","sound-picker","digest-picker"]}}
+{"op":"add","path":"/elements/account-section","value":{"type":"Section","props":{},"children":["account-name","account-email"]}}
+{"op":"add","path":"/elements/account-save","value":{"type":"Section","props":{},"children":["save-account"]}}
+{"op":"add","path":"/elements/notifications-toggle","value":{"type":"Toggle","props":{"label":"Allow notifications","isOn":{"$bindState":"/settings/notifications"}},"children":[]}}
+{"op":"add","path":"/elements/sound-picker","value":{"type":"Picker","props":{"label":"Sound","selection":{"$bindState":"/settings/sounds"},"options":[{"label":"Chime","value":"chime"},{"label":"Pulse","value":"pulse"}]},"children":[],"visible":{"$state":"/settings/notifications"}}}
+{"op":"add","path":"/elements/digest-picker","value":{"type":"Picker","props":{"label":"Digest","selection":{"$bindState":"/settings/digest"},"style":"segmented","options":[{"label":"Daily","value":"daily"},{"label":"Weekly","value":"weekly"}]},"children":[]}}
+{"op":"add","path":"/elements/account-name","value":{"type":"TextField","props":{"label":"Name","value":{"$bindState":"/settings/name"},"checks":[{"type":"required","message":"Enter your name"}],"validateOn":"blur"},"children":[]}}
+{"op":"add","path":"/elements/account-email","value":{"type":"TextField","props":{"label":"Email","value":{"$bindState":"/settings/email"},"keyboard":"email","checks":[{"type":"email","message":"Enter a valid email"}],"validateOn":"blur"},"children":[]}}
+{"op":"add","path":"/elements/save-account","value":{"type":"Button","props":{"label":"Save","style":"borderedProminent"},"children":[],"on":{"press":{"action":"submit","params":{"data":{"name":{"$state":"/settings/name"},"email":{"$state":"/settings/email"}}},"onSuccess":{"action":"pop"}}}}}

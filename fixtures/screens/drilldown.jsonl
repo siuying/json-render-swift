@@ -1,0 +1,24 @@
+{"op":"add","path":"/root","value":"stack"}
+{"op":"add","path":"/state","value":{"nav":{"path":[]},"tasks":[{"id":"t1","title":"Book flights","notes":"Window seats","priority":"high"},{"id":"t2","title":"Renew passport","notes":"","priority":"medium"}],"edit":{"title":"","notes":""},"ui":{"editing":false},"search":{"query":""}}}
+{"op":"add","path":"/elements/stack","value":{"type":"NavigationStack","props":{"path":{"$bindState":"/nav/path"},"title":"Tasks"},"children":["task-list","add-item","task"]}}
+{"op":"add","path":"/elements/task-list","value":{"type":"List","props":{"style":"inset"},"children":["task-row"],"repeat":{"statePath":"/tasks","key":"id"}}}
+{"op":"add","path":"/elements/add-item","value":{"type":"ToolbarItem","props":{"placement":"trailing"},"children":["add"]}}
+{"op":"add","path":"/elements/task","value":{"type":"NavigationDestination","props":{"route":"task","title":{"$item":"params/title"}},"children":["task-form","edit-item","edit-sheet"]}}
+{"op":"add","path":"/elements/task-row","value":{"type":"NavigationLink","props":{"route":"task","params":{"id":{"$item":"id"},"title":{"$item":"title"},"notes":{"$item":"notes"},"priority":{"$item":"priority"}},"label":{"$item":"title"},"systemImage":"checklist"},"children":[]}}
+{"op":"add","path":"/elements/add","value":{"type":"Button","props":{"label":"Add","systemImage":"plus"},"children":[],"on":{"press":{"action":"pushState","params":{"statePath":"/tasks","value":{"id":"$id","title":"New task","notes":"","priority":"low"}}}}}}
+{"op":"add","path":"/elements/task-form","value":{"type":"Form","props":{},"children":["task-section"]}}
+{"op":"add","path":"/elements/edit-item","value":{"type":"ToolbarItem","props":{"placement":"trailing"},"children":["edit"]}}
+{"op":"add","path":"/elements/edit-sheet","value":{"type":"Sheet","props":{"isPresented":{"$bindState":"/ui/editing"},"title":"Edit task"},"children":["edit-form","edit-cancel-item","edit-save-item"]}}
+{"op":"add","path":"/elements/task-section","value":{"type":"Section","props":{"header":"Details"},"children":["task-title","task-priority","task-notes"]}}
+{"op":"add","path":"/elements/edit","value":{"type":"Button","props":{"label":"Edit"},"children":[],"on":{"press":[{"action":"setState","params":{"statePath":"/edit","value":{"title":{"$item":"params/title"},"notes":{"$item":"params/notes"}}}},{"action":"present","params":{"sheet":"edit-sheet"}}]}}}
+{"op":"add","path":"/elements/edit-form","value":{"type":"Form","props":{},"children":["edit-section"]}}
+{"op":"add","path":"/elements/edit-cancel-item","value":{"type":"ToolbarItem","props":{"placement":"cancellation"},"children":["edit-cancel"]}}
+{"op":"add","path":"/elements/edit-save-item","value":{"type":"ToolbarItem","props":{"placement":"confirmation"},"children":["edit-save"]}}
+{"op":"add","path":"/elements/task-title","value":{"type":"LabeledContent","props":{"label":"Title","value":{"$item":"params/title"}},"children":[]}}
+{"op":"add","path":"/elements/task-priority","value":{"type":"LabeledContent","props":{"label":"Priority","value":{"$item":"params/priority"}},"children":[]}}
+{"op":"add","path":"/elements/task-notes","value":{"type":"LabeledContent","props":{"label":"Notes","value":{"$item":"params/notes"}},"children":[]}}
+{"op":"add","path":"/elements/edit-section","value":{"type":"Section","props":{},"children":["edit-title","edit-notes"]}}
+{"op":"add","path":"/elements/edit-cancel","value":{"type":"Button","props":{"label":"Cancel"},"children":[],"on":{"press":{"action":"dismiss"}}}}
+{"op":"add","path":"/elements/edit-save","value":{"type":"Button","props":{"label":"Save"},"children":[],"on":{"press":{"action":"submit","params":{"data":{"id":{"$item":"params/id"},"changes":{"$state":"/edit"}}},"onSuccess":{"action":"dismiss"}}}}}
+{"op":"add","path":"/elements/edit-title","value":{"type":"TextField","props":{"label":"Title","value":{"$bindState":"/edit/title"},"checks":[{"type":"required","message":"A task needs a title"}],"validateOn":"blur"},"children":[]}}
+{"op":"add","path":"/elements/edit-notes","value":{"type":"TextField","props":{"label":"Notes","value":{"$bindState":"/edit/notes"},"multiline":true},"children":[]}}

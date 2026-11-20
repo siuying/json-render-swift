@@ -15,6 +15,13 @@ struct InteractionContractTests {
         .flatMap { name, contract in
             contract.filter { !$0.value.events.isEmpty || !$0.value.bindable.isEmpty }.keys.sorted().map { "\(name)/\($0)" }
         }
+        .filter { !Self.drivenElsewhere.contains($0) }
+
+    /// Driven elsewhere. A sheet's system dismissal (writing `isPresented` and `item`) is driven by
+    /// ``HostedNavigationTests`` with the other sheet presentations. A tab view's `selection` is
+    /// written by the tab bar on iOS (``HostedNavigationTests``): on macOS 26 synthesizing input
+    /// on the tab bar makes the test process exit silently a little later.
+    nonisolated static let drivenElsewhere: Set<String> = ["swiftui-screen/Sheet", "swiftui-screen/TabView"]
 
     /// Initial values of the bound props (so a write is visible) and props a driver relies on.
     private static let setup: [String: (state: [String: JSONValue], props: [String: JSONValue])] = [
@@ -28,8 +35,6 @@ struct InteractionContractTests {
         "SecureField": (["value": ""], [:]),
         "List": (["selection": .null], [:]),
         "NavigationStack": (["path": [["id": "a", "route": "next"]]], [:]),
-        "TabView": (["selection": "one"], [:]),
-        "Sheet": (["isPresented": true, "item": ["id": "x"]], [:]),
     ]
 
     /// Children some components need to be driven: a stack's destination, a tab view's tabs.
@@ -37,11 +42,6 @@ struct InteractionContractTests {
         "NavigationStack": [
             "next": ["type": "NavigationDestination", "props": ["route": "next"], "children": ["label"]],
             "label": ["type": "Text", "props": ["content": "Next"]],
-        ],
-        "TabView": [
-            "one": ["type": "Tab", "props": ["title": "One", "value": "one"], "children": ["label"]],
-            "two": ["type": "Tab", "props": ["title": "Two", "value": "two"], "children": ["label"]],
-            "label": ["type": "Text", "props": ["content": "Tab"]],
         ],
     ]
 
@@ -145,18 +145,7 @@ struct InteractionContractTests {
         "NavigationLink": pressButton,
         // The system back button (a toolbar item on macOS) pops the path.
         "NavigationStack": { host in try await host.toolbarNode(role: "AXButton", item: "com.apple.SwiftUI.navigationStack.back").press() },
-        // A click on the tab bar (an accessibility press there ends the process once a sheet is
-        // presented later).
-        "TabView": { host in
-            let tab = try await host.toolbarNode(role: "AXRadioButton", label: "Two")
-            let frame = try #require(tab.object.value(forKey: "accessibilityFrame") as? NSRect)
-            host.window.click(atScreenPoint: NSPoint(x: frame.midX, y: frame.midY))
-        },
         // Escape dismisses the sheet, as the system does.
-        "Sheet": { host in
-            host.window.makeKeyAndOrderFront(nil)
-            try await host.wait { host.window.attachedSheet }.cancelOperation(nil)
-        },
         // endReached: the last row appears when the stack is shown.
         "LazyVStack": { _ in },
         "LazyHStack": { _ in },

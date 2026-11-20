@@ -1,0 +1,161 @@
+{
+  "root": "split",
+  "state": {
+    "ui": {
+      "selectedId": "c1"
+    },
+    "contacts": [
+      {
+        "id": "c1",
+        "name": "Ada Park",
+        "role": "Designer",
+        "email": "ada@example.com",
+        "phone": "555-0101"
+      },
+      {
+        "id": "c2",
+        "name": "Ben Ortiz",
+        "role": "Engineer",
+        "email": "ben@example.com",
+        "phone": "555-0102"
+      },
+      {
+        "id": "c3",
+        "name": "Cleo Ng",
+        "role": "Product",
+        "email": "cleo@example.com",
+        "phone": "555-0103"
+      }
+    ]
+  },
+  "elements": {
+    "split": {
+      "type": "NavigationSplitView",
+      "props": {
+        "style": "balanced"
+      },
+      "children": [
+        "sidebar",
+        "detail"
+      ]
+    },
+    "sidebar": {
+      "type": "List",
+      "props": {
+        "selection": {
+          "$bindState": "/ui/selectedId"
+        }
+      },
+      "children": [
+        "sidebar-row"
+      ],
+      "repeat": {
+        "statePath": "/contacts",
+        "key": "id"
+      }
+    },
+    "sidebar-row": {
+      "type": "Label",
+      "props": {
+        "title": {
+          "$item": "name"
+        },
+        "systemImage": "person.crop.circle"
+      },
+      "children": []
+    },
+    "detail": {
+      "type": "ScrollView",
+      "props": {},
+      "children": [
+        "detail-cards",
+        "detail-empty"
+      ]
+    },
+    "detail-cards": {
+      "type": "VStack",
+      "props": {
+        "padding": "lg",
+        "spacing": "md",
+        "alignment": "leading"
+      },
+      "children": [
+        "detail-card"
+      ],
+      "repeat": {
+        "statePath": "/contacts",
+        "key": "id"
+      },
+      "visible": {
+        "$item": "id",
+        "eq": {
+          "$state": "/ui/selectedId"
+        }
+      }
+    },
+    "detail-card": {
+      "type": "Card",
+      "props": {},
+      "children": [
+        "detail-name",
+        "detail-role",
+        "detail-email",
+        "detail-phone"
+      ]
+    },
+    "detail-name": {
+      "type": "Text",
+      "props": {
+        "content": {
+          "$item": "name"
+        },
+        "style": "title2",
+        "weight": "bold"
+      },
+      "children": []
+    },
+    "detail-role": {
+      "type": "Text",
+      "props": {
+        "content": {
+          "$item": "role"
+        },
+        "style": "subheadline",
+        "foreground": "secondary"
+      },
+      "children": []
+    },
+    "detail-email": {
+      "type": "LabeledContent",
+      "props": {
+        "label": "Email",
+        "value": {
+          "$item": "email"
+        }
+      },
+      "children": []
+    },
+    "detail-phone": {
+      "type": "LabeledContent",
+      "props": {
+        "label": "Phone",
+        "value": {
+          "$item": "phone"
+        }
+      },
+      "children": []
+    },
+    "detail-empty": {
+      "type": "Text",
+      "props": {
+        "content": "Select a contact",
+        "foreground": "secondary"
+      },
+      "children": [],
+      "visible": {
+        "$state": "/ui/selectedId",
+        "not": true
+      }
+    }
+  }
+}

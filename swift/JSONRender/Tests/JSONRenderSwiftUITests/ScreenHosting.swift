@@ -21,14 +21,22 @@ enum ScreenHosting {
         settle: TimeInterval = 0
     ) {
         if let limits { session.renderLimits = limits }
-        layout(settle: settle,
-            NavigationStack {
-                JSONRenderView(session: session)
-                    .jsonRenderRegistry(registry)
-                    .jsonRenderTheme(theme)
-                    .onJSONRenderAction("submit") { _, _ in }
-            }
-        )
+        let view = JSONRenderView(session: session)
+            .jsonRenderRegistry(registry)
+            .jsonRenderTheme(theme)
+            .onJSONRenderAction("submit") { _, _ in }
+        // A spec that brings its own navigation is not wrapped in another.
+        if bringsNavigation(session) {
+            layout(settle: settle, view)
+        } else {
+            layout(settle: settle, NavigationStack { view })
+        }
+    }
+
+    /// Whether `session`'s root is an app-structure container (a stack, tabs or a split view).
+    static func bringsNavigation(_ session: FormSession) -> Bool {
+        let type = session.spec?.rootElement?.type
+        return ["NavigationStack", "TabView", "NavigationSplitView"].contains(type ?? "")
     }
 
     /// The size a view wants (ideal size in both axes).

@@ -11,7 +11,7 @@ struct ScreenRenderingTests {
     nonisolated static let files = Fixtures.files(in: "screens", withExtension: "json")
 
     @Test func fixturesExist() {
-        #expect(Self.files.count >= 9)
+        #expect(Self.files.count >= 13)
     }
 
     @Test("screen fixtures render", arguments: files)
@@ -27,12 +27,26 @@ struct ScreenRenderingTests {
         ScreenHosting.mount(session)
         let plan = session.renderPlan(limits: .standard)
         #expect(plan.truncations.isEmpty)
+        // Destinations render only once pushed and a sheet's content only while presented.
+        let planned = Self.plannedKeys(spec)
         if spec.elements.values.allSatisfy({ $0.repeat == nil }) {
-            #expect(plan.elementCount == spec.elements.count, "every element renders once")
+            #expect(plan.elementCount == planned.count, "every element renders once")
         } else {
             // Repeated children render once per item: every element is planned at least once.
-            #expect(Set(plan.instances.map(\.key)) == Set(spec.elements.keys), "every element is planned")
+            #expect(Set(plan.instances.map(\.key)) == planned, "every element is planned")
         }
+    }
+
+    /// The keys reachable from the root without pushing a route or presenting a sheet.
+    static func plannedKeys(_ spec: Spec) -> Set<String> {
+        var seen: Set<String> = []
+        var pending = [spec.root].compactMap { $0 }
+        while let key = pending.popLast() {
+            guard let element = spec.elements[key], seen.insert(key).inserted else { continue }
+            if element.type == "Sheet", spec.state?.value(at: element.props["isPresented"]?["$bindState"]?.stringValue ?? "/") != true { continue }
+            pending += element.children.filter { element.type != "NavigationStack" || spec.elements[$0]?.type != "NavigationDestination" }
+        }
+        return seen
     }
 
     @Test("screen fixtures validate with the bridge", arguments: files)
