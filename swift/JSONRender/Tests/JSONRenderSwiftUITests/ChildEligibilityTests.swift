@@ -137,4 +137,15 @@ struct ChildEligibilityTests {
         #expect(await eventually { session.visibleFields.isEmpty }, "only the leaf view is left")
         #expect(session.validation.field("/name").errors.isEmpty)
     }
+
+    /// A view commits its registry even while it renders nothing (no spec yet), so a spec that
+    /// streams in later is planned with that registry from its first patch.
+    @Test func aViewWithNothingToRenderStillCommitsItsRegistry() {
+        let session = FormSession()
+        let host = ScreenHosting.host(session, registry: leaf)
+        defer { host.close() }
+        session.spec = panelWithField
+        #expect(session.visibleFields.isEmpty, "the leaf registry's Panel renders no children")
+        #expect(session.validateAll())
+    }
 }

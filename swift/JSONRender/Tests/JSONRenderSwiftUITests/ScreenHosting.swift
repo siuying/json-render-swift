@@ -177,6 +177,12 @@ enum ScreenHosting {
         #else
         let view = NSHostingView(rootView: AnyView(root))
         view.frame = frame
+        // In a window, as in an app: view actions (onAppear, onChange(initial:)) need one.
+        let window = NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        view.layoutSubtreeIfNeeded()
+        // Let deferred onChange(initial:) / onAppear actions run, as an app's run loop would.
+        RunLoop.main.run(until: Date().addingTimeInterval(0.01))
         view.layoutSubtreeIfNeeded()
         if settle > 0 {
             RunLoop.main.run(until: Date().addingTimeInterval(settle))
@@ -184,6 +190,7 @@ enum ScreenHosting {
         }
         view.rootView = AnyView(EmptyView())
         view.layoutSubtreeIfNeeded()
+        window.contentView = nil
         #endif
     }
 }

@@ -23,20 +23,25 @@ public struct JSONRenderView: View {
 
     public var body: some View {
         let _ = attachEnvironment()
-        Group {
+        ZStack(alignment: .topLeading) {
+            // Always present, so the registry's policy is committed even while the spec renders
+            // nothing (no spec yet, a hidden or unknown root): view actions only run for views
+            // that exist. Committed after the update, never during `body`; the session
+            // reconciles at once. Withdrawn when the view disappears (and at the latest when its
+            // state is released), committed again when it reappears.
+            Color.clear
+                .frame(width: 0, height: 0)
+                .accessibilityHidden(true)
+                .onChange(of: ChildPolicyRegistration.Key(session: ObjectIdentifier(session), policy: registry.childPolicy), initial: true) {
+                    registration.commit(registry.childPolicy, to: session)
+                }
+                .onAppear { registration.commit(registry.childPolicy, to: session) }
+                .onDisappear { registration.withdraw() }
             if let root = session.spec?.root {
                 ElementView(key: root, parent: .empty)
             }
         }
         .environment(session)
-        // Committed after the update, never during `body`; the session reconciles at once.
-        // Withdrawn when the view disappears (and at the latest when its state is released),
-        // committed again when it reappears.
-        .onChange(of: ChildPolicyRegistration.Key(session: ObjectIdentifier(session), policy: registry.childPolicy), initial: true) {
-            registration.commit(registry.childPolicy, to: session)
-        }
-        .onAppear { registration.commit(registry.childPolicy, to: session) }
-        .onDisappear { registration.withdraw() }
         .alert(
             session.alert?.title ?? "",
             isPresented: Binding(

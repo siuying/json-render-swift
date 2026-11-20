@@ -286,7 +286,7 @@ extension NSAccessibilityCustomAction {
             _ = handler()
         } else {
             let target = try #require(target as? NSObject, "\(name) has no handler or target")
-            _ = target.perform(try #require(selector))
+            _ = target.perform(selector)
         }
     }
 }
