@@ -55,16 +55,41 @@ extension FormSession {
     /// such an array. A write that replaces or clears an item's slot (`/rows/3` itself) ends every
     /// lifetime of that item, keyed or not, unless one of the item's own handles made it (an
     /// in-place edit: ``write(as:_:)``). Writes inside items (typing) only compare pointers.
+    ///
+    /// A batch (``StateStore/update(_:)``) with more than one write that can move or replace items
+    /// (a write at or above a watched array, or of one of its slots) is not attributed write by
+    /// write: every lifetime with an item in an array those writes touched, or inside one, ends.
     func endLifetimesOfMovedItems(_ change: StateStore.Change) {
         let watched = localValues.watchedArrays
         guard !watched.isEmpty else { return }
         let canonical = change.pointers.map { JSONPointer.canonical($0, in: change.oldState) }
         let written = canonical.map(PointerPath.init)
+        // Only the arrays at, above or below a written location.
+        let related = localValues.watchedIndex.related(to: canonical)
+        let plan = renderPlanCache
+        let lastScope = { Self.lastScope(at: $0, in: plan, state: change.oldState) }
+        if written.count > 1 {
+            var touched: Set<String> = []
+            var moving = 0
+            for pointer in written {
+                let arrays = related.filter { array in
+                    switch pointer.relation(to: PointerPath(array)) {
+                    case .whole, .slot: true
+                    case .item, .unrelated: false
+                    }
+                }
+                if !arrays.isEmpty { moving += 1 }
+                touched.formUnion(arrays)
+            }
+            if moving > 1 {
+                lifetimesEnded(localValues.itemsUnder(Array(touched), lastScope: lastScope))
+                return
+            }
+        }
         var moved: [String: Int] = [:]
         var slots: [String: Set<Int>] = [:]
         var keys = KeyIndex(state: change.newState)
-        // Only the arrays at, above or below a written location.
-        for array in localValues.watchedIndex.related(to: canonical) {
+        for array in related {
             guard let watch = watched[array] else { continue }
             #if DEBUG
             localValues.arraysConsidered += 1
@@ -78,8 +103,6 @@ extension FormSession {
             }
         }
         guard !moved.isEmpty || !slots.isEmpty else { return }
-        let plan = renderPlanCache
-        let lastScope = { Self.lastScope(at: $0, in: plan, state: change.oldState) }
         if !slots.isEmpty { lifetimesEnded(localValues.itemsReplaced(slots, lastScope: lastScope)) }
         if !moved.isEmpty { lifetimesEnded(localValues.itemsMoved(moved, lastScope: lastScope)) }
     }

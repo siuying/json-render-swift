@@ -215,7 +215,7 @@ struct IdentityPropertyTests {
         func step() async {
             let before = (todos: uids("/todos"), other: uids("/other"))
             var chainUID: Int?
-            switch random.int(0..<20) {
+            switch random.int(0..<21) {
             case 0, 1:
                 guard let (context, uid) = context("title") else { break }
                 let binding = context.binding("value", emitsChange: false)
@@ -285,6 +285,8 @@ struct IdentityPropertyTests {
                 log.append("push \(target.pointer)")
             case 15, 16, 17:
                 stream()
+            case 19:
+                batch()
             case 18:
                 source = source == "/todos" ? "/other" : "/todos"
                 session.spec = IdentityPropertyTests.spec(source: source, nested: nested, state: seed)
@@ -296,6 +298,40 @@ struct IdentityPropertyTests {
             await settle()
             if !log.isEmpty { log[log.count - 1] += "   ⇒ \(summary("/todos")) \(summary("/other"))" }
             check(before: before, chainUID: chainUID)
+        }
+
+        /// Two or three writes in one ``StateStore/update(_:)``, each made against the state the
+        /// writes before it leave: an array changed, an item's slot replaced (a new item, sometimes
+        /// with the key the old one had), or a key changed.
+        private func batch() {
+            var state = session.store.peek(at: "") ?? [:]
+            var writes: [(pointer: String, value: JSONValue?)] = []
+            for _ in 0..<random.int(2..<4) {
+                var target = source
+                var ofGroups = nested
+                if nested, random.chance(60), let groups = state.value(at: source)?.arrayValue, !groups.isEmpty {
+                    target = "\(source)/\(random.int(0..<groups.count))/rows"
+                    ofGroups = false
+                }
+                var items = state.value(at: target)?.arrayValue ?? []
+                switch random.int(0..<3) {
+                case 0:
+                    mutate(&items, nested: ofGroups)
+                    writes.append((target, .array(items)))
+                case 1:
+                    guard !items.isEmpty else { continue }
+                    let index = random.int(0..<items.count)
+                    var item = newItem(nested: ofGroups)
+                    if random.chance(50), let key = items[index]["id"] { item = item.setting(key, at: "/id") }
+                    writes.append(("\(target)/\(index)", item))
+                default:
+                    guard !items.isEmpty else { continue }
+                    writes.append(("\(target)/\(random.int(0..<items.count))/id", .string(random.pick(IdentityPropertyTests.keys)!)))
+                }
+                state = state.setting(writes.last!.value, at: writes.last!.pointer)
+            }
+            session.store.update(writes)
+            log.append("batch \(writes.map(\.pointer))")
         }
 
         /// A streamed state that changes the seeded arrays one way (so it never hands a key to
