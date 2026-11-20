@@ -6,8 +6,16 @@ description: Build whole apps from one spec - stack navigation, tabs, a sidebar,
 import { Aside } from "@astrojs/starlight/components";
 import ActionTable from "../../../components/ActionTable.astro";
 import RepoFile from "../../../components/RepoFile.astro";
+import Screenshot from "../../../components/Screenshot.astro";
+import Screenshots from "../../../components/Screenshots.astro";
 
 The `swiftui-screen` catalog builds whole apps, not only single screens: a `TabView` with a tab per section, a `NavigationStack` per tab that drills down from a list to a detail, a `NavigationSplitView` with a sidebar on iPad and Mac, and `Sheet`s for self-contained tasks. One spec declares every screen, and one `FormSession` renders it.
+
+<Screenshots>
+  <Screenshot name="screens/tabbed-app-dark.png" alt="In dark mode, an app with a Home, Library and Profile tab bar; the Home tab lists three articles with a compose button in the toolbar" caption="fixtures/screens/tabbed-app.json" width={220} />
+  <Screenshot name="screens/drilldown.png" alt="A Tasks list with Book flights and Renew passport rows with disclosure chevrons, and an add button in the toolbar" caption="fixtures/screens/drilldown.json" width={220} />
+  <Screenshot name="screens/settings-flow.png" alt="A Settings screen with Notifications and Account rows that push screens, a Sign out button and a menu button in the toolbar" caption="fixtures/screens/settings-flow.json" width={220} />
+</Screenshots>
 
 ## Navigation is state
 

@@ -11,10 +11,10 @@ import Screenshots from "../../../components/Screenshots.astro";
 The `swiftui-screen` catalog generates whole SwiftUI screens rather than forms: dashboards, detail and summary pages, profiles, onboarding, settings and empty states. A screen is laid out from stacks, scroll views, grids and cards, shows text, Markdown, symbols, bundled images, badges and progress, and runs the same actions as a form. Every forms and chart component is part of it too, so a screen can hold inputs, a `Form` or a chart. Screens combine into apps: a `TabView`, a `NavigationStack` that pushes screens, a `NavigationSplitView` with a sidebar, and `Sheet`s, all in one spec with navigation kept in state ([Navigation and Presentation](/json-render-swift/screens/navigation/)).
 
 <Screenshots>
-  <Screenshot name="screen-dashboard.png" alt="A dashboard: a large title, a 2 by 2 grid of stat cards, a bar chart in a card and an expanded list of recent activity" caption="fixtures/screens/dashboard.json" width={260} />
-  <Screenshot name="screen-profile.png" alt="A profile: a person symbol with a verified badge, name, two badges, an About card with Markdown, a Contact disclosure group and two buttons" caption="fixtures/screens/profile.json" width={260} />
-  <Screenshot name="screen-feed.png" alt="A team feed: a large title and three post cards, each with an author, time, text, a like count and a Like button" caption="fixtures/screens/feed.json" width={260} />
-  <Screenshot name="screen-contacts.png" alt="A grouped list of contacts in Favorites, Design and Support sections, with Grace Hopper selected" caption="fixtures/screens/contacts.json" width={260} />
+  <Screenshot name="screens/dashboard.png" alt="A dashboard titled Today: four stat cards in a 2 by 2 grid, a bar chart of revenue by region in a card, and an expanded recent activity list" caption="fixtures/screens/dashboard.json" width={220} />
+  <Screenshot name="screens/profile.png" alt="A profile: a person symbol with a verified badge, name and role, Pro and 6 teammates badges, an About card with Markdown and a link, a Contact row, and Message and Follow buttons" caption="fixtures/screens/profile.json" width={220} />
+  <Screenshot name="screens/feed.png" alt="A team feed: three post cards, each with an author symbol, name, time, text, a like count and a Like button" caption="fixtures/screens/feed.json" width={220} />
+  <Screenshot name="screens/tabbed-app.png" alt="An app with a Home, Library and Profile tab bar, the Library tab badged 2; the Home tab lists three articles and has a compose button" caption="fixtures/screens/tabbed-app.json" width={220} />
 </Screenshots>
 
 It is opt-in. The forms catalog (`swiftui`) and `ComponentRegistry.standard` stay the defaults and are unaffected.

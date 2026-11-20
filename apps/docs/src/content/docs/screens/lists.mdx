@@ -11,8 +11,10 @@ import Screenshots from "../../../components/Screenshots.astro";
 Screens show lists of things: messages, posts, photos, tasks. In a spec the items live in a state array, and an element with `repeat` renders its children once per item. This guide covers the screen catalog's collections and how `JSONRenderView` keeps every item's rows, values, errors and actions with the item as the array changes. The `$item`, `$index` and `$bindItem` expressions are described in [Data Binding](/json-render-swift/data-binding/#repeat-item-and-index).
 
 <Screenshots>
-  <Screenshot name="screen-todos.png" alt="A to-do list: a New task section with a text field and Add button, an Open section with two editable tasks and Done toggles, and a Done section with one completed task" caption="fixtures/screens/todos.json" width={240} />
-  <Screenshot name="screen-gallery.png" alt="An Albums grid of six cards, two per row, each with a symbol, a title and a photo count" caption="fixtures/screens/gallery.json" width={240} />
+  <Screenshot name="screens/todos.png" alt="A to-do list: a New task section with a text field and an Add button, an Open section with two editable tasks with Done toggles, and a Done section with one completed task" caption="fixtures/screens/todos.json" width={220} />
+  <Screenshot name="screens/gallery.png" alt="An Albums grid of six cards, two per row, each with a large symbol, a title and a photo count" caption="fixtures/screens/gallery.json" width={220} />
+  <Screenshot name="screens/inbox.png" alt="An inbox list of three messages with sender, subject, preview and time; unread messages have a blue dot" caption="fixtures/screens/inbox.json" width={220} />
+  <Screenshot name="screens/contacts.png" alt="A grouped contacts list with Favorites, Design and an empty Support section; Grace Hopper's row is highlighted as the selection" caption="fixtures/screens/contacts.json" width={220} />
 </Screenshots>
 
 ## Pick a collection

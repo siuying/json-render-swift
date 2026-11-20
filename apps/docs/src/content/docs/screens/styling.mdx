@@ -5,11 +5,19 @@ description: Lay out swiftui-screen specs with stacks, scroll views, grids, card
 
 import { Aside } from "@astrojs/starlight/components";
 import RepoFile from "../../../components/RepoFile.astro";
+import Screenshot from "../../../components/Screenshot.astro";
+import Screenshots from "../../../components/Screenshots.astro";
 import StyleTable from "../../../components/StyleTable.astro";
 
 Screens are laid out with SwiftUI's own containers (stacks, scroll views, grids) and styled with a small, fixed vocabulary: named tokens for spacing, corner radius and colour, and a handful of modifier props that every screen component accepts. There are no hex colours, font names or arbitrary sizes (chart props such as `color` keep their hex values). The host app decides what each token looks like through `JSONRenderTheme`.
 
 ## Layout
+
+<Screenshots>
+  <Screenshot name="screens/dashboard.png" alt="The dashboard in light mode: stat cards on a light grey surface, a blue bar chart and a recent activity list" caption="dashboard.json, light" width={220} />
+  <Screenshot name="screens/dashboard-dark.png" alt="The same dashboard in dark mode: the surface, text and status colour tokens switch to their dark appearance" caption="dashboard.json, dark" width={220} />
+  <Screenshot name="screens/onboarding.png" alt="An onboarding screen: a large sparkles symbol, a Welcome to Notes title, a short description, a Step 1 of 3 progress bar, a Syncing spinner and a full-width Continue button" caption="onboarding.json" width={220} />
+</Screenshots>
 
 Most screens are a vertical `ScrollView` holding one padded `VStack`; the children of that stack are the screen's sections. The dashboard fixture shows the usual building blocks:
 

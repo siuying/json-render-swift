@@ -4,6 +4,8 @@ description: Render a hand-written swiftui-screen spec with JSONRenderView and C
 ---
 
 import { Aside, Steps } from "@astrojs/starlight/components";
+import Screenshot from "../../../components/Screenshot.astro";
+import Screenshots from "../../../components/Screenshots.astro";
 
 This tutorial builds an order-tracking screen in five steps: a hand-written spec, rendered with the screen components, an action handled by your app, a pushed detail screen, and finally the same kind of screen streamed from a model. It assumes you have added the Swift package ([Installation](/json-render-swift/installation/)); everything here is in the `JSONRenderSwiftUI` library.
 
@@ -179,6 +181,12 @@ This tutorial builds an order-tracking screen in five steps: a hand-written spec
    JSONRenderView(session: session)
        .jsonRenderRegistry(.screen)
    ```
+
+   The drilldown fixture is the same pattern grown into a small app: a list that pushes a task screen, with an add button that presents a sheet.
+
+   <Screenshots>
+     <Screenshot name="screens/drilldown.png" alt="A Tasks list with two rows that push a task screen, and an add button in the toolbar" caption="fixtures/screens/drilldown.json" width={200} />
+   </Screenshots>
 
    [Navigation and Presentation](/json-render-swift/screens/navigation/) adds tabs, a sidebar, sheets and toolbars.
 

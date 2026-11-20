@@ -1,41 +1,65 @@
 ---
 title: How the Demo Works
-description: What the FormDemo iOS app does in its Form and Document modes, how it picks OpenAI or Claude, what each part of the screen shows, its fillable PDF features, and how its types fit together around the JSONRenderSwiftUI and JSONRenderPDF SDKs.
+description: What the FormDemo iOS app does in its Form, Document and Screens modes, how it picks OpenAI or Claude, what each part of the screen shows, its fillable PDF features, and how its types fit together around the JSONRenderSwiftUI and JSONRenderPDF SDKs.
 ---
 
 import { Aside, FileTree } from "@astrojs/starlight/components";
 import Screenshot from "../../../components/Screenshot.astro";
 import Screenshots from "../../../components/Screenshots.astro";
 
-FormDemo is an iOS 26 SwiftUI app in `ios/` with two modes. **Form** asks an AI model (OpenAI or Claude, chosen in Settings) for a form, streams the model's JSONL patches through the SDK's stream compiler and renders the form with native controls while it arrives. **Document** does the same with the PDF catalog and shows a live, fillable PDF preview that you can share as a file. In both modes a follow-up prompt edits the spec that is showing, and offline examples and recorded streams work without an API key.
+FormDemo is an iOS 26 SwiftUI app in `ios/` with three modes. **Form** asks an AI model (OpenAI or Claude, chosen in Settings) for a form, streams the model's JSONL patches through the SDK's stream compiler and renders the form with native controls while it arrives. **Document** does the same with the PDF catalog and shows a live, fillable PDF preview that you can share as a file. **Screens** does the same with the screen catalog: dashboards, lists, feeds and grids, and whole apps with tabs, stacks, a sidebar and sheets, with an action log of what the screen asked the app to do. In every mode a follow-up prompt edits the spec that is showing, and offline examples and recorded streams work without an API key.
 
 This page describes the screen and the code. [Life of a Prompt](/json-render-swift/demo/prompt-lifecycle/) follows one prompt through the pipeline, and [Running the Demo](/json-render-swift/demo/running/) covers building, API keys, settings and launch arguments.
 
 <Screenshots>
   <Screenshot name="01-empty.png" alt="The Form tab's empty screen: 'Describe a form', six suggestion buttons, Examples and Replay stream under 'No API key? Try offline', the prompt bar and the Form / Document tab bar" caption="Form mode at first launch" width={260} />
   <Screenshot name="document-empty.png" alt="The Document tab's empty screen: 'Describe a document', document suggestions, Examples and Replay stream, and the prompt bar reading 'Describe a document…'" caption="Document mode at first launch" width={260} />
+  <Screenshot name="screens-mode-empty.png" alt="The Screens tab's empty screen: 'Describe a screen', screen and app suggestions, Examples and Replay stream, and the Form / Document / Screens tab bar" caption="Screens mode at first launch" width={260} />
 </Screenshots>
 
-## Two modes
+## Three modes
 
-`RootView` is a `TabView` with one tab per `GenerationKind`: **Form** (`list.bullet.rectangle`) and **Document** (`doc.richtext`). Each tab is a full `WorkspaceView` with its own `GenerationController`, so the modes are separate workspaces. Switching tabs keeps the other mode's spec, raw stream, banners and form input.
+`RootView` is a `TabView` with one tab per `GenerationKind`: **Form** (`list.bullet.rectangle`), **Document** (`doc.richtext`) and **Screens** (`iphone`). Each tab is a full `WorkspaceView` with its own `GenerationController`, so the modes are separate workspaces. Switching tabs keeps the other mode's spec, raw stream, banners and form input.
 
-`AppModel` holds the selected mode and the two controllers. Both controllers get the same two clients and read the same settings, but each creates its own `JSONRenderBridge` on first use and caches its own system prompt.
+`AppModel` holds the selected mode and the three controllers. Both controllers get the same two clients and read the same settings, but each creates its own `JSONRenderBridge` on first use and caches its own system prompt.
 
 `GenerationKind` supplies everything that differs between the modes:
 
-| | Form | Document |
-|---|---|---|
-| Bridge catalog (`catalog`) | `.swiftui` | `.pdf` |
-| Custom prompt rules (`customRules`) | One rule announcing the `log` action | None |
-| Host actions for validation (`hostActions`) | `["log"]` | None |
-| Offline examples | Registration, Event RSVP, Feedback Survey, Shipping Address, Sales Review (charts) | Invoice, Quarterly Report, Resume, Business Letter, Bank Statement, Rental Application (fillable), Sales Report (charts) |
-| Recorded streams (`replays`) | Replay registration (`registration.jsonl`) | Replay bank statement (`statement.jsonl`), Replay fillable application (`application-form.jsonl`) |
-| Spec held as | A `FormSession` (spec plus live state) | A bare `Spec` |
-| UI tab | `JSONRenderView` | `DocumentPreview`, a PDFKit `PDFView` you can fill in |
-| Edit prompts send | The current spec and the live state | The current spec (its `state` is part of the spec) |
+| | Form | Document | Screens |
+|---|---|---|---|
+| Bridge catalog (`catalog`) | `.swiftui` | `.pdf` | `.screen` |
+| Custom prompt rules (`customRules`) | One rule announcing the `log` action | None | Rules announcing the demo's host actions (`ScreenHost.promptRules`) |
+| Host actions for validation (`hostActions`) | `["log"]` | None | `log`, `loadMore`, `refresh`, `refreshInbox`, `signOut`, `openAlbum` |
+| Offline examples | Registration, Event RSVP, Feedback Survey, Shipping Address, Sales Review (charts) | Invoice, Quarterly Report, Resume, Business Letter, Bank Statement, Rental Application (fillable), Sales Report (charts) | The 13 specs in `fixtures/screens`: dashboard, profile, onboarding, settings, feed, gallery, todos, inbox, contacts, and the apps tabbed-app, master-detail, drilldown and settings-flow |
+| Recorded streams (`replays`) | Replay registration (`registration.jsonl`) | Replay bank statement (`statement.jsonl`), Replay fillable application (`application-form.jsonl`) | Dashboard (default), tabbed app, master-detail, drill-down, settings flow, feed, to-dos |
+| Spec held as | A `FormSession` (spec plus live state) | A bare `Spec` | A `FormSession` |
+| UI tab | `JSONRenderView` | `DocumentPreview`, a PDFKit `PDFView` you can fill in | `JSONRenderView` with `ComponentRegistry.screen`, or the full-screen runner |
+| Other tabs | JSON, JSONL | JSON, JSONL | JSON (spec and live state), JSONL, Log |
+| Edit prompts send | The current spec and the live state | The current spec (its `state` is part of the spec) | The current spec and the live state (input, navigation, loaded pages) |
 
 The first entry of `replays` is the mode's default stream, which **Replay stream** on the empty screen and `-replay` without an ID play.
+
+## Screens mode
+
+<Screenshots>
+  <Screenshot name="screens-mode-dashboard.png" alt="The Screens tab showing the dashboard example in the workspace canvas, with UI, JSON, JSONL and Log tabs and the prompt bar" caption="A screen in the canvas" width={220} />
+  <Screenshot name="screens-mode-app.png" alt="The tabbed-app example running full screen, with a slim bar on top: a Close button, 'Tabbed app, TabView, running full screen' and the action log count" caption="An app running full screen" width={220} />
+  <Screenshot name="screens-mode-log.png" alt="The Log tab listing three loadMore calls, each with the page it appended to /feed/posts and its params" caption="The action log" width={220} />
+</Screenshots>
+
+**Screens that bring their own navigation run full screen.** A spec whose root is a `NavigationStack`, `TabView` or `NavigationSplitView` is app structure: inside the workspace's own `NavigationStack` it would become a stack in a stack, or a second tab bar inside the demo's tab bar. So the workspace presents such a screen in a `fullScreenCover`, where it owns the whole screen as it would in an app. A slim bar stacked above it keeps the demo reachable: **Close**, the stream's progress with **Stop**, and the action log with its count. The bar sits above the screen in a `VStack` rather than in a safe-area inset, because the screen's own navigation bar would ignore the inset and slide under it. The runner opens by itself when an example, a replay or a generation produces such a root, once per run; after **Close**, a "Run full screen" card in the canvas reopens it, and an edit reopens it so you see the change. `-inline` keeps it closed. Every other screen (a `List`, `ScrollView`, `Form` or stack root) renders in the canvas inside the workspace's stack, like a form.
+
+**Host actions.** `ScreenHost` registers the demo's handlers on each screen's session (`session.actions.register`), so they work in the canvas and full screen alike, and records every call in the action log:
+
+| Action | What the demo does |
+|---|---|
+| `submit` | Records the data and shows "Submitted"; the spec's `onSuccess` (such as `dismiss` or `pop`) then runs. |
+| `loadMore` | After 0.7 s, appends 3 items to the list being paged (copies of the first items with new keys), and updates `loading`, `cursor`, `nextPage` and `hasMore` next to the list where they exist. Four pages per list. Used by the feed and inbox examples. |
+| `refresh`, `refreshInbox` | Waits 0.8 s, so the pull-to-refresh indicator shows. |
+| `openURL` | Opens `http`, `https` and `mailto` URLs and logs any other URL as rejected. `Markdown` links that the `JSONRenderURLPolicy` rejects are logged too. |
+| `log`, `signOut`, `openAlbum` | Recorded, with a toast. |
+
+The navigation actions are not intercepted: the library's built-ins perform them, so a screen behaves as in any host, and they don't appear in the log. Validation issues show in the same banner as in Form mode, and a warning banner appears when `FormSession.isRenderTruncated` is `true`. [Hosting Screens](/json-render-swift/screens/hosting/) explains the decisions a host makes.
 
 ## Providers and models
 
