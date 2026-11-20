@@ -73,7 +73,7 @@ struct RepeatFixtureTests {
         // Deleting through the list removes the swiped row's item.
         let plan = session.renderPlan
         let row = try #require(openRows.first { plan.instances[$0].item == .key("t2", occurrence: 0) })
-        await session.emit("delete", from: "list", at: plan.path(to: row), itemScope: plan.instances[row].scope)
+        await session.emit("delete", from: "list", origin: session.lifetime(at: plan.path(to: row)))
         #expect(todos().compactMap { $0["id"]?.stringValue }.prefix(2) == ["t1", "t3"])
         ScreenHosting.mount(session)
     }

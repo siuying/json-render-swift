@@ -134,6 +134,8 @@ struct RenderPlan: Equatable {
     private(set) var watcherInstances: [WatcherID: [Int]] = [:]
     /// The source of each `repeat` instance's array, by instance.
     private var sources: [Int: String] = [:]
+    /// Keys more than one planned item of a `repeat` instance has, by instance.
+    private var duplicateKeys: [Int: Set<String>] = [:]
     /// The arrays the plan's `repeat` elements expanded.
     private(set) var repeatSources: [RepeatSource] = []
     /// Item filters of `repeat` elements (the item part of their `visible`), by instance.
@@ -211,6 +213,7 @@ struct RenderPlan: Equatable {
                 if top.next == top.children.count, var expansion = top.expansion, expansion.item + 1 < expansion.items.count {
                     expansion.item += 1
                     let identity = Self.identity(of: expansion.items[expansion.item], at: expansion.item, in: &expansion)
+                    if case .key(let key, 1) = identity { plan.duplicateKeys[top.instance, default: []].insert(key) }
                     expansion.identities.append(identity)
                     expansion.scope = ItemScope(index: expansion.item, basePath: RepeatConfig.join(expansion.pointer, String(expansion.item)))
                     top.expansion = expansion
@@ -379,6 +382,23 @@ struct RenderPlan: Equatable {
             current = parent
         }
         return items.reversed()
+    }
+
+    /// Whether some repeat item on the path to `instance` is identified by its position (no usable
+    /// key) or by a key that several planned items of its array have, rather than by a unique key.
+    func hasAmbiguousIdentity(_ instance: Int) -> Bool {
+        var current: Int? = instance
+        while let index = current {
+            let parent = instances[index].parent
+            switch instances[index].item {
+            case .index?: return true
+            case .key(let key, _)?:
+                if let parent, duplicateKeys[parent]?.contains(key) == true { return true }
+            case nil: break
+            }
+            current = parent
+        }
+        return false
     }
 
     /// The watchers of `pointer`, in the order of their first instance (each element's in turn).

@@ -27,6 +27,9 @@ public struct ComponentContext {
     let itemScope: RenderPlan.ItemScope?
     /// Props bound with `$bindItem` → their path in the item.
     let itemBindings: [String: String]
+    /// The instance's lifetime, as of this render: bindings, blur validation and events act for
+    /// this instance only, never for a later one at the same path.
+    let lifetime: InstanceLifetime
 
     init(
         key: String, element: Element, props: Props, session: FormSession, bindings: [String: String],
@@ -41,6 +44,7 @@ public struct ComponentContext {
         self.rendersChildren = rendersChildren
         self.itemScope = itemScope
         itemBindings = itemScope == nil ? [:] : element.props.compactMapValues { $0["$bindItem"]?.stringValue }
+        lifetime = session.lifetime(at: self.path)
     }
 
     /// The element's child elements, rendered in order (a `repeat` element's once per item).
@@ -70,8 +74,9 @@ public struct ComponentContext {
     /// Two-way binding for a value prop.
     ///
     /// A `$bindItem` prop writes to its item wherever the item is when the binding is used, so a
-    /// binding kept across a reorder still edits its own item, and a binding whose item was
-    /// removed writes nothing.
+    /// binding kept across a reorder still edits its own item. A binding whose instance ended (its
+    /// item removed, even if an item with the same key came back) reads its prop's resolved value
+    /// and writes nothing, and then neither validates nor dispatches `change`.
     /// - Parameters:
     ///   - emitsChange: dispatch the element's `change` event after each write.
     ///   - finishesEditing: treat each write as the end of editing (validates
@@ -82,14 +87,15 @@ public struct ComponentContext {
         let props = props
         let path = path
         let itemPath = itemBindings[prop]
-        /// Where the bound value is now: `nil` when unbound or when its item is gone.
+        let lifetime = lifetime
+        /// Where the bound value is now: `nil` when unbound or when its instance ended.
         let pointer: () -> String? = {
             guard let itemPath else { return renderedPointer }
-            guard case .some(let scope?) = session.itemScope(at: path) else { return nil }
+            guard lifetime.isLive, case .some(let scope?) = session.itemScope(at: path) else { return nil }
             return itemPath.isEmpty ? scope.basePath : RepeatConfig.join(scope.basePath, itemPath)
         }
-        // Unbound: this instance's storage, for its lifetime (detached once it is evicted).
-        let local = renderedPointer == nil ? session.localValues.storage(at: path) : nil
+        // Unbound: this instance's own values, for its lifetime.
+        let local = renderedPointer == nil ? lifetime : nil
         return Binding(
             get: {
                 if let local { return local.value(prop) ?? props[prop] }
@@ -97,7 +103,7 @@ public struct ComponentContext {
             },
             set: { newValue in
                 if let local {
-                    local.set(newValue ?? .null, for: prop)
+                    guard local.set(newValue ?? .null, for: prop) else { return }
                 } else if let pointer = pointer() {
                     session.store.set(newValue, at: pointer)
                 } else {
@@ -110,19 +116,20 @@ public struct ComponentContext {
     }
 
     /// Dispatches the element's bindings for `event` (e.g. `"press"`, `"submit"`). Inside a
-    /// `repeat`, `$item` and `$index` params resolve against where the item is at dispatch.
+    /// `repeat`, `$item` and `$index` params resolve at each binding, after its confirmation,
+    /// against where this instance's item is then; nothing is dispatched once the instance ended.
     public func emit(_ event: String, datum: JSONValue? = nil) {
         guard element.on[event] != nil else { return }
         let session = session
         let key = key
-        let path = path
-        let itemScope = itemScope
-        Task { await session.emit(event, from: key, at: path, itemScope: itemScope, datum: datum) }
+        let lifetime = lifetime
+        Task { await session.emit(event, from: key, origin: lifetime, datum: datum) }
     }
 
-    /// Call when editing ends (focus leaves the field).
+    /// Call when editing ends (focus leaves the field). Ignored once the instance ended.
     public func didFinishEditing() {
-        if let field { session.fieldDidBlur(field) }
+        guard lifetime.isLive, let field else { return }
+        session.fieldDidBlur(field)
     }
 
     /// The repeat scope of the element, with its item read from state (observed).

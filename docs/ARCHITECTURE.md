@@ -256,10 +256,15 @@ structurally); every plan change (spec, limits, child policy, repeated array) re
 watchers and container chains. Same-root state merging is proportional to the state size, not bounded by the limits.
 
 Instances have a stable identity, `InstancePath`: a scope plus one step (element key, optional `ItemIdentity`) per
-level from the root. Unbound input values live in the session's `LocalValueStore` under that path instead of view
-`@State`, so they survive any rebuild of the views; a binding captures its instance's storage object, which is
-detached when the instance leaves the plan (a retained binding can't write into a later instance at the same path).
-Instances that leave the plan drop theirs, a new root drops all.
+level from the root. Each planned instance the views ask for has an `InstanceLifetime` (in the session's
+`LocalValueStore`), from when its path enters the plan until a re-plan drops it; a path that leaves and comes back
+(an item removed and re-added with the same key) is a new lifetime, and an unplanned path inside a repeat only ever
+gets an ended one. Unbound input values live in the lifetime instead of view `@State`, so they survive any rebuild of
+the views. `ComponentContext` captures the lifetime when it renders, and everything that acts for the instance later
+goes through it: unbound and `$bindItem` bindings write only while it lives (a dropped write dispatches no `change`
+and validates nothing), blur validation and events of an ended instance are ignored, and container chains stop
+when it ends. Ending records the item's last index and value (from the plan and state before the change). A new root
+ends all.
 
 ### Repeat
 
@@ -277,8 +282,15 @@ canonical (`JSONPointer.canonical`: an array token becomes the index `getByPath`
 `/groups/0/rows`), and written pointers are canonicalised the same way before they are compared. Semantics that follow the
 item: unbound values; validation (a field inside a repeat is keyed by its `InstancePath`, `FormField.instance`;
 `ValidationStore.field(for:)`; records leave with the item); `$bindItem` bindings resolve the item's pointer at
-read/write time (dropped once the item is gone); event and watcher chains resolve `$item`/`$index` per binding
-against the item's current scope (events fall back to the last known one, so `[removeState, save]` goes on);
+read/write time (dropped once the instance's lifetime ended); event, `List` row, container and watcher chains act
+for an `ActionOrigin`. Each binding resolves its item params after its confirmation, and each follow-up after the
+handler before it returned, against where the item is then. Plain chains keep core's order (resolve, then
+confirm). Once the item is gone the origin is detached for good: params see the item's last value and index with no
+base path (so `[removeState, save]` saves the removed item's data and item pointers resolve to absent), and the
+state built-ins (`setState`, `pushState`, `removeState`, `resetForm`) whose params address the item by position
+(`$index`, `$bindItem`, a top-level `$item`) halt the chain. An item without a unique key (index identity, or a key
+several planned items share) is also checked by value: if someone else changed it since the chain last resolved it
+(the chain's own state built-ins don't count), the origin detaches;
 watchers are identified by `WatcherID` (scope, element key and, per enclosing repeat, the item's array and identity:
 `SourcedItem`), one chain each. The array is the canonical pointer of an absolute `statePath`, or the path relative to
 the enclosing item of an `$item` one, so one template over `/todos` and `/done` is two watchers for items with equal

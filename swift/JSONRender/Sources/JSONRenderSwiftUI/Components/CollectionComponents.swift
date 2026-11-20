@@ -77,21 +77,23 @@ struct ListRows {
         return JS.toString(current) == JS.toString(value)
     }
 
-    func tap(row path: InstancePath, value: JSONValue, scope: RenderPlan.ItemScope?) {
+    func tap(row: InstanceLifetime, value: JSONValue) {
+        guard row.isLive else { return }
         selection?.wrappedValue = value
-        dispatch("press", row: path, scope: scope)
+        dispatch("press", row: row)
     }
 
-    func delete(row path: InstancePath, scope: RenderPlan.ItemScope?) {
-        dispatch("delete", row: path, scope: scope)
+    func delete(row: InstanceLifetime) {
+        dispatch("delete", row: row)
     }
 
-    /// Dispatches the list's bindings for `event` with the row's `$item` / `$index`.
-    private func dispatch(_ event: String, row path: InstancePath, scope: RenderPlan.ItemScope?) {
+    /// Dispatches the list's bindings for `event` with the row's `$item` / `$index` (nothing once
+    /// the row's instance ended).
+    private func dispatch(_ event: String, row: InstanceLifetime) {
         guard list.element.on[event] != nil else { return }
         let session = list.session
         let key = list.key
-        Task { await session.emit(event, from: key, at: path, itemScope: scope) }
+        Task { await session.emit(event, from: key, origin: row) }
     }
 }
 
@@ -111,13 +113,14 @@ struct ListRowModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         let path = parent.appending(key, item: item)
+        let row = rows.list.session.lifetime(at: path)
         let value = rows.selectionValue(key: key, item: item, parent: parent, scope: scope)
         let selected = rows.isSelected(value)
         // One view either way, so the list's row count stays static.
         ZStack(alignment: .leading) {
             if rows.pressable {
                 Button {
-                    rows.tap(row: path, value: value, scope: scope)
+                    rows.tap(row: row, value: value)
                 } label: {
                     content.frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
                 }
@@ -131,7 +134,7 @@ struct ListRowModifier: ViewModifier {
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             if rows.deletable {
                 Button("Delete", systemImage: "trash", role: .destructive) {
-                    rows.delete(row: path, scope: scope)
+                    rows.delete(row: row)
                 }
             }
         }
@@ -153,9 +156,7 @@ extension ListComponent {
             let context = context
             rows.endReachedContainer = context.path
             rows.lastRowAppeared = { last, count in
-                context.session.containerEndReached(
-                    key: context.key, at: context.path, itemScope: context.itemScope, last: last, count: count
-                )
+                context.session.containerEndReached(key: context.key, container: context.lifetime, last: last, count: count)
             }
         }
         return rows
@@ -189,7 +190,7 @@ private struct ListRefreshModifier: ViewModifier {
         if context.element.on["refresh"] != nil {
             let context = context
             let refresh: @MainActor () async -> Void = {
-                await context.session.emit("refresh", from: context.key, at: context.path, itemScope: context.itemScope)
+                await context.session.emit("refresh", from: context.key, origin: context.lifetime)
             }
             content
                 .refreshable { await refresh() }
@@ -293,10 +294,9 @@ extension ElementChildren {
         var copy = self
         let session = container.session
         let key = container.key
-        let path = container.path
-        let itemScope = container.itemScope
+        let lifetime = container.lifetime
         copy.lastChildAppeared = { last, count in
-            session.containerEndReached(key: key, at: path, itemScope: itemScope, last: last, count: count)
+            session.containerEndReached(key: key, container: lifetime, last: last, count: count)
         }
         return copy
     }

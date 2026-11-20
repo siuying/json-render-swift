@@ -1,71 +1,99 @@
 import Observation
 
-/// Values of input props that are not bound to state (no `$bindState`), owned by the session and
-/// keyed by element instance (``InstancePath``).
+/// The lifetime of one planned element instance: from when its ``InstancePath`` enters the
+/// ``RenderPlan`` until a re-plan drops it (its repeat item removed, its element removed or cut
+/// off, a new root). A path that leaves the plan and comes back (an item removed and re-added with
+/// the same key) is a new lifetime.
 ///
-/// Keeping them out of the views means a rebuilt view finds its value again: when a style
-/// modifier is added or removed, when a subtree moves, or when a container recreates the rows
-/// it shows. The session drops the values of instances that leave the ``RenderPlan`` (removed
-/// from the spec or cut off by the render limits) and all of them when a new root is loaded.
-/// Hidden elements keep theirs, as their bound values in state are kept.
+/// Everything that acts for an instance after it rendered holds its lifetime rather than its path:
+/// unbound input values live in it, a `$bindItem` binding writes only while it is live, blur
+/// validation is dropped once it ended, and an event's action chain resolves its item against it
+/// (``ActionOrigin``). So a retained binding, a late callback or a running chain can never act on
+/// a later instance at the same path.
 @MainActor
-final class LocalValueStore {
-    /// One instance's values, for that instance's lifetime: a binding captures it when it is
-    /// created, so it keeps addressing that instance however long it is retained. Observed
-    /// separately, so typing in one unbound field does not re-render the others.
-    @Observable
-    final class Values {
-        private(set) var props: [String: JSONValue] = [:]
-        /// `false` once the instance left the plan: reads find nothing and writes are dropped,
-        /// so a retained binding (a recycled row, a dismissed presentation, a late callback)
-        /// cannot write into a later instance at the same path.
-        private(set) var isLive = true
+@Observable
+final class InstanceLifetime {
+    @ObservationIgnored let path: InstancePath
+    /// Values of the instance's unbound input props. Observed separately, so typing in one unbound
+    /// field does not re-render the others.
+    private(set) var props: [String: JSONValue] = [:]
+    /// `false` once the instance left the plan: reads find nothing and writes are dropped.
+    private(set) var isLive = true
+    /// Inside a repeat, where the instance's item was and its value just before the instance
+    /// ended; `nil` while live and outside a repeat.
+    @ObservationIgnored private(set) var lastScope: RepeatScope?
 
-        func value(_ prop: String) -> JSONValue? {
-            isLive ? props[prop] : nil
-        }
-
-        func set(_ value: JSONValue, for prop: String) {
-            guard isLive else { return }
-            props[prop] = value
-        }
-
-        /// Ends the instance; views still showing it re-render and pick up a new storage.
-        fileprivate func detach() {
-            isLive = false
-            props = [:]
-        }
+    init(path: InstancePath) {
+        self.path = path
     }
 
-    private var instances: [InstancePath: Values] = [:]
+    /// A lifetime that has already ended (for an instance that is not planned).
+    static func ended(at path: InstancePath) -> InstanceLifetime {
+        let lifetime = InstanceLifetime(path: path)
+        lifetime.isLive = false
+        return lifetime
+    }
 
-    /// The values of the live instance at `path`, created on first use (reading through it
-    /// observes the instance's values from the first read, so its first write re-renders).
-    func storage(at path: InstancePath) -> Values {
-        if let values = instances[path] { return values }
-        let values = Values()
-        instances[path] = values
-        return values
+    func value(_ prop: String) -> JSONValue? {
+        isLive ? props[prop] : nil
+    }
+
+    /// Writes an unbound value; returns `false` (writing nothing) once the instance ended.
+    @discardableResult
+    func set(_ value: JSONValue, for prop: String) -> Bool {
+        guard isLive else { return false }
+        props[prop] = value
+        return true
+    }
+
+    /// Ends the instance; views still showing it re-render and pick up a new lifetime.
+    fileprivate func end(lastScope: RepeatScope?) {
+        self.lastScope = lastScope
+        isLive = false
+        props = [:]
+    }
+}
+
+/// The lifetimes of the planned instances the views have asked for, keyed by ``InstancePath``,
+/// with their unbound input values (props without `$bindState`).
+///
+/// Keeping values out of the views means a rebuilt view finds its value again: when a style
+/// modifier is added or removed, when a subtree moves, or when a container recreates the rows
+/// it shows. The session ends the lifetimes of instances that leave the ``RenderPlan`` (removed
+/// from the spec, cut off by the render limits, or of a removed repeat item) and all of them when
+/// a new root is loaded. Hidden elements keep theirs, as their bound values in state are kept.
+@MainActor
+final class LocalValueStore {
+    private var instances: [InstancePath: InstanceLifetime] = [:]
+
+    /// The lifetime of the instance at `path`, created on first use (reading through it observes
+    /// the instance's values from the first read, so its first write re-renders). The session
+    /// asks only for planned instances (``FormSession/lifetime(at:)``).
+    func lifetime(at path: InstancePath) -> InstanceLifetime {
+        if let lifetime = instances[path] { return lifetime }
+        let lifetime = InstanceLifetime(path: path)
+        instances[path] = lifetime
+        return lifetime
     }
 
     /// The value written to `prop` of the instance at `path`, if any (observed).
     func value(_ prop: String, at path: InstancePath) -> JSONValue? {
-        storage(at: path).value(prop)
+        lifetime(at: path).value(prop)
     }
 
     func set(_ value: JSONValue, for prop: String, at path: InstancePath) {
-        storage(at: path).set(value, for: prop)
+        lifetime(at: path).set(value, for: prop)
     }
 
-    /// Ends the instances `shouldRemove` returns `true` for: their values are dropped and their
-    /// storage detached.
-    func removeAll(where shouldRemove: (InstancePath) -> Bool) {
-        for (path, values) in instances where shouldRemove(path) {
-            values.detach()
+    /// Ends the lifetimes `shouldRemove` returns `true` for, recording where each one's item last
+    /// was (`lastScope`).
+    func removeAll(where shouldRemove: (InstancePath) -> Bool, lastScope: (InstancePath) -> RepeatScope? = { _ in nil }) {
+        for (path, lifetime) in instances where shouldRemove(path) {
+            lifetime.end(lastScope: lastScope(path))
             instances[path] = nil
         }
     }
 
-    /// Instances with storage (for tests and diagnostics).
+    /// Instances with a lifetime (for tests and diagnostics).
     var count: Int { instances.count }
 }

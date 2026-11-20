@@ -59,7 +59,7 @@ extension FormSession {
             guard let self else { return }
             await actions.run(
                 bindings,
-                scope: { self.watcherScope(watcher) },
+                origin: watcher.items.isEmpty ? nil : origin(for: watcher),
                 while: { self.isWatcherCurrent(watcher, generation: generation) }
             )
             if watchTasks[watcher]?.id == id { watchTasks[watcher] = nil }
@@ -80,11 +80,15 @@ extension FormSession {
         return mounts.firstMounted(watcher) != nil
     }
 
-    /// The repeat scope of the watcher's first mounted instance, where its item is now.
-    private func watcherScope(_ watcher: RenderPlan.WatcherID) -> RepeatScope? {
-        guard !watcher.items.isEmpty, var mounts = mountResolver(),
-              let instance = mounts.firstMounted(watcher) else { return nil }
-        return mounts.plan.instances[instance].scope?.repeatScope(in: store)
+    /// The origin of a watcher's chain: its item, where it is now. Every instance of a watcher
+    /// renders the same logical item (``RenderPlan/WatcherID``), so any planned one locates it;
+    /// whether one still mounts is the chain's currentness check.
+    private func origin(for watcher: RenderPlan.WatcherID) -> ActionOrigin {
+        ActionOrigin(store: store, locate: { [weak self] in
+            guard let self, let instance = renderPlan.watcherInstances[watcher]?.first,
+                  let scope = renderPlan.instances[instance].scope else { return nil }
+            return ActionOrigin.Location(scope: scope, isAmbiguous: renderPlan.hasAmbiguousIdentity(instance))
+        })
     }
 
     func cancelWatchers(where shouldCancel: (RenderPlan.WatcherID) -> Bool) {
@@ -97,26 +101,25 @@ extension FormSession {
     // MARK: Container chains
 
     /// Runs a container's lifecycle event (e.g. `endReached`) as a chain that a newer run of the
-    /// same event on the same container supersedes, and that stops once the container leaves
-    /// the plan or a new root is loaded. Params resolve against the container's repeat item.
-    func runContainerEvent(_ event: String, key: String, at path: InstancePath, itemScope: RenderPlan.ItemScope?) {
-        guard let bindings = spec?.elements[key]?.on[event] else { return }
+    /// same event on the same container supersedes, and that stops once the container's instance
+    /// ends (it left the plan) or a new root is loaded. Params resolve against the container's
+    /// repeat item, like an event's (``ActionOrigin``).
+    func runContainerEvent(_ event: String, key: String, container lifetime: InstanceLifetime) {
+        guard lifetime.isLive, let bindings = spec?.elements[key]?.on[event] else { return }
+        let path = lifetime.path
         let chain = ContainerChain(path: path, event: event)
         containerTasks[chain]?.task.cancel()
         let id = UUID()
         let generation = generation
-        var lastScope = itemScope
+        let origin = path.items.isEmpty ? nil : origin(for: lifetime)
         let task = Task { [weak self] in
             guard let self else { return }
             await actions.run(
                 bindings,
-                scope: {
-                    if case .some(let current) = self.itemScope(at: path) { lastScope = current }
-                    return lastScope?.repeatScope(in: self.store)
-                },
+                origin: origin,
                 while: {
                     !Task.isCancelled && generation == self.generation && self.containerTasks[chain]?.id == id
-                        && self.renderPlan.instance(at: path) != nil
+                        && lifetime.isLive
                 }
             )
             if containerTasks[chain]?.id == id { containerTasks[chain] = nil }
@@ -126,12 +129,12 @@ extension FormSession {
 
     /// A container's last planned child appeared: runs its `endReached` bindings, once per
     /// distinct last child and child count, superseding a run still in progress.
-    func containerEndReached(key: String, at path: InstancePath, itemScope: RenderPlan.ItemScope?,
-                             last: InstancePath.Step, count: Int) {
+    func containerEndReached(key: String, container lifetime: InstanceLifetime, last: InstancePath.Step, count: Int) {
+        let path = lifetime.path
         let token = EndReachedToken(last: last, count: count)
-        guard endReachedTokens[path] != token else { return }
+        guard lifetime.isLive, endReachedTokens[path] != token else { return }
         endReachedTokens[path] = token
-        runContainerEvent("endReached", key: key, at: path, itemScope: itemScope)
+        runContainerEvent("endReached", key: key, container: lifetime)
     }
 
     func cancelContainerChains(where shouldCancel: (InstancePath) -> Bool) {

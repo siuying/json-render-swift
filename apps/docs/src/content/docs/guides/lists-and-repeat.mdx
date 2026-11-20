@@ -44,11 +44,11 @@ What belongs to an item follows its key when items are inserted, removed or reor
 | Its rows | SwiftUI keeps their views (and focus or scroll position inside them); only rows whose position or data changed re-render. |
 | Unbound input values | Kept per item. A row that scrolls away and back, or moves, finds its value again. |
 | Validation errors | Kept per item (see [Editing items](#editing-items)). |
-| `$bindItem` bindings | Write to the item's field wherever the item is when the edit happens. A binding whose item was removed writes nothing. |
-| Action chains | `$item` and `$index` in params resolve when each action of the chain runs, against where the item is then. Once the item is gone they resolve against its last position, so `[removeState, save]` on a row still runs `save`. |
+| `$bindItem` bindings | Write to the item's field wherever the item is when the edit happens. A binding whose item was removed writes nothing, even after an item with the same key is added again, and doesn't dispatch `change`. |
+| Action chains | `$item` and `$index` in params resolve when each action of the chain runs (after its `confirm` dialog, and after the host handler before it returns), against where the item is then. Once the item is gone, the chain uses the item's last value, so `[removeState, save]` on a row saves that row's data. An item pointer (a top-level `$item` param) no longer resolves, and `setState`, `pushState`, `removeState` or `resetForm` that address the item by `$index`, `$bindItem` or a top-level `$item` stop the chain rather than change whichever item took its place. Events from a row that was already removed do nothing. |
 | `watch` chains | One chain per item (see [Watchers](#watchers)). |
 
-An item that leaves the array drops its unbound values and validation state. So does an item that moves past the render limits. Without a `key`, all of this follows the index: inserting at the front shifts every row's values and errors to the next item.
+An item that leaves the array drops its unbound values and validation state. So does an item that moves past the render limits. Without a `key`, all of this follows the index: inserting at the front shifts every row's values and errors to the next item. Action chains are stricter for items without a unique key (no `key` field, or a key shared by several items): a chain from such an item stops addressing it by position once another change has replaced the item at its position, for example while its `confirm` dialog is open.
 
 ## Editing items
 

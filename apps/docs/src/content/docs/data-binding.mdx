@@ -177,7 +177,7 @@ The element's own `visible` differs between the renderers. In a PDF it is evalua
 
 In `JSONRenderView`, `$bindItem` is a two-way binding: an input bound with `{ "$bindItem": "done" }` writes to the item's field, wherever the item is when the edit happens.
 
-In an action param, a top-level `{ "$item": "field" }` resolves to the field's absolute pointer instead of its value (core's `resolveActionParam`), so `setState` and `removeState` can target the item; nested inside an object it resolves to the value. `{ "$index": true }` is the item's position. `JSONRenderView` resolves both when each action of the chain runs, against where the item is then (see [Identity](/json-render-swift/guides/lists-and-repeat/#identity)).
+In an action param, a top-level `{ "$item": "field" }` resolves to the field's absolute pointer instead of its value (core's `resolveActionParam`), so `setState` and `removeState` can target the item; nested inside an object it resolves to the value. `{ "$index": true }` is the item's position. `JSONRenderView` resolves both when each action of the chain runs (after its `confirm` dialog), against where the item is then (see [Identity](/json-render-swift/guides/lists-and-repeat/#identity)).
 
 ### Templates in a repeat
 
