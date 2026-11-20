@@ -217,7 +217,8 @@ element's `children` only when its component renders them (`ChildPolicy`, from t
 `acceptsChildren`, host components as registered with `acceptsChildren:`, default `true`, unregistered types never).
 Each `JSONRenderView` commits its registry's policy to the session from `onChange(initial:)`/`onAppear` (never during
 `body`) through a registration object it holds in `@State`, and withdraws it in `onDisappear` (deinit is the
-backstop; it can run during a view update, so it withdraws on the next main-actor turn). Reachability is exact per registry: the walk carries, per instance, the committed policies that reach it
+backstop; it can run during a view update, so it withdraws on the next main-actor turn). A registration is identified by
+a `PolicyRegistrationID` from a counter, never by its address, so a late withdrawal can't withdraw a newer view's policy. Reachability is exact per registry: the walk carries, per instance, the committed policies that reach it
 (all of them at the root); a child is reached by those of its parent's policies that render the parent's type, and an
 instance is planned when at least one policy reaches it along its whole path. So with two views whose registries
 disagree (`X` a leaf in one, `Y` a leaf in the other), `X → Y → field` plans no field. Commit and withdrawal both
@@ -256,15 +257,9 @@ structurally); every plan change (spec, limits, child policy, repeated array) re
 watchers and container chains. Same-root state merging is proportional to the state size, not bounded by the limits.
 
 Instances have a stable identity, `InstancePath`: a scope plus one step (element key, optional `ItemIdentity`) per
-level from the root. Each planned instance the views ask for has an `InstanceLifetime` (in the session's
-`LocalValueStore`), from when its path enters the plan until a re-plan drops it; a path that leaves and comes back
-(an item removed and re-added with the same key) is a new lifetime, and an unplanned path inside a repeat only ever
-gets an ended one. Unbound input values live in the lifetime instead of view `@State`, so they survive any rebuild of
-the views. `ComponentContext` captures the lifetime when it renders, and everything that acts for the instance later
-goes through it: unbound and `$bindItem` bindings write only while it lives (a dropped write dispatches no `change`
-and validates nothing), blur validation and events of an ended instance are ignored, and container chains stop
-when it ends. Ending records the item's last index and value (from the plan and state before the change). A new root
-ends all.
+level from the root. A path says where an instance renders, not which item it renders for; that is the lifetime's job
+(see Identity below). Unbound input values live in the lifetime instead of view `@State`, so they survive any rebuild
+of the views. A new root ends all lifetimes.
 
 ### Repeat
 
@@ -279,29 +274,87 @@ the container part gates it, the item part filters items, evaluated like visibil
 A state change re-plans only when it changes a planned item's identity or an expanded array's length: a write
 inside item `k` (`/todos/k/...`) checks item `k`'s key only, so typing never re-plans. Source pointers are kept
 canonical (`JSONPointer.canonical`: an array token becomes the index `getByPath` reads, so `/groups/0foo/rows` is
-`/groups/0/rows`), and written pointers are canonicalised the same way before they are compared. Semantics that follow the
-item: unbound values; validation (a field inside a repeat is keyed by its `InstancePath`, `FormField.instance`;
-`ValidationStore.field(for:)`; records leave with the item); `$bindItem` bindings resolve the item's pointer at
-read/write time (dropped once the instance's lifetime ended); event, `List` row, container and watcher chains act
-for an `ActionOrigin`. Each binding resolves its item params after its confirmation, and each follow-up after the
-handler before it returned, against where the item is then. Plain chains keep core's order (resolve, then
-confirm). Once the item is gone the origin is detached for good: params see the item's last value and index with no
-base path (so `[removeState, save]` saves the removed item's data and item pointers resolve to absent), and the
-state built-ins (`setState`, `pushState`, `removeState`, `resetForm`) whose params address the item by position
-(`$index`, `$bindItem`, a top-level `$item`) halt the chain. An item without a unique key (index identity, or a key
-several planned items share) is also checked by value: if someone else changed it since the chain last resolved it
-(the chain's own state built-ins don't count), the origin detaches;
-watchers are identified by `WatcherID` (scope, element key and, per enclosing repeat, the item's array and identity:
-`SourcedItem`), one chain each. The array is the canonical pointer of an absolute `statePath`, or the path relative to
-the enclosing item of an `$item` one, so one template over `/todos` and `/done` is two watchers for items with equal
-keys, two `repeat` elements over one array share their items' watchers, and a nested watcher keeps its identity when
-its group moves. `ElementView` re-resolves its scope from
-the current plan and renders nothing once its instance is gone. Validation eligibility is plan membership, never
-which lazy rows exist. Streamed state merges arrays the previous plan expands with a key by key (`StateMerge`), at any depth: the plan's
-source pointers are live-state locations, and the merge recurses with live indices, so a nested array is found through
-its parent's matched item. In a keyed array, ambiguous items (no usable key, or a key listed twice in the live state,
-the old seed or the new seed) never pair with another item: the user's stand while the seed's ambiguous items are
-unchanged or only appended to, else the seed's replace them. The order is built in one linear interleave.
+`/groups/0/rows`), and written pointers are canonicalised the same way before they are compared. What follows the item
+(unbound values, validation, bindings, events, action, watcher and container chains) is tied to it by its instance
+lifetime, below. `ElementView` re-resolves its scope from the current plan and renders nothing once its instance is
+gone. Validation eligibility is plan membership, never which lazy rows exist.
+
+### Identity
+
+Specs are untrusted. The rule everything that can act later follows: an edit, binding write, validation mark or action
+lands only on the item it was made for, and never after that item is gone. Handles are fail-closed: when the session
+can't tie a handle to its item with certainty, the handle is dead.
+
+**The token.** `InstanceLifetime` is the token. A lifetime starts the first time a planned `InstancePath` is asked for
+and gets an `id` from a counter (never reused). It records the instance's lineage: per enclosing repeat item, an
+`ItemAnchor` (the item's array as a logical location, the array's `repeat.key` field and the item's `ItemIdentity`) and
+the position of every array item on that location (`ItemPosition`: canonical array pointer, index, key, ambiguous or
+not). A logical location names arrays from the state root with each array item by identity (`groups/[g1]/rows`), so an
+item-relative source keeps its identity when its parent moves, and `{ "$item": "rows" }` under `g1` and `/groups/0/rows`
+while `g1` is at index 0 are the same array (one watcher per row, not two). An array item no planned repeat identifies
+(`/matrix/0/cells`) is a positional step. Every handle holds a lifetime and resolves it when it is used:
+`ComponentContext` (bindings of every kind, `emit`, `didFinishEditing`, `field`), `FormField`s the session issues
+(`FormField.lifetime`, an id resolved in O(1); validation records of repeated fields are keyed by it), `List` row
+events and the tapped-row memory, `ActionOrigin` (event, row, container and watcher chains), container chains and
+`endReached` tokens. Views read `isLive`, so a view showing an ended lifetime re-renders and picks up a new one.
+
+**When it dies.** A lifetime ends, for good, when
+- its path leaves the plan (item removed, element removed or cut off by the limits, a new root);
+- a re-plan gives its path another lineage: the repeat re-pointed at another array or key field, an enclosing item
+  that is another item now, a changed key;
+- an item on its lineage that is or ever was ambiguous during the lifetime may have moved. An item is ambiguous when its
+  identity isn't backed by a unique key: identified by index (no usable key, or a positional step), a key another
+  planned item of its array shares, or an array the plan only partly looked at (items past the budget could share its
+  key). Ambiguity is sticky per lifetime, enclosing items included: once ambiguous, an item stays so for that lifetime
+  even if its key becomes unique. Before a state change re-plans, the session compares every array on a live lifetime's
+  lineage: a write inside an item or past the end moves nothing; a rewrite of the array (or an ancestor) moves every item
+  once the array lost items (which one went can't be told from the values), else every item from the first that
+  differs, up to the highest index a lifetime holds. Lifetimes with an ambiguous item at or after the first moved index
+  end, with their items' last positions and values from the plan and state before the change;
+- an item turns ambiguous in a re-plan after a change that may have moved it (a duplicate key inserted in front shifts
+  the occurrence it is identified by);
+- a merge of streamed state replaced its item (below).
+
+```mermaid
+flowchart TD
+  H[handle used: binding, field, event, chain step] --> L{lifetime live?}
+  L -- no --> X[nothing: no write, no dispatch, no mark; chains detach]
+  L -- yes --> P[resolve the item where the current plan has it] --> A[act on it]
+  C[state change] --> M{moved an item at or before an ambiguous position?}
+  M -- yes --> E[end lifetime, record last scope]
+  R[re-plan] --> I{same lineage, ambiguous positions unmoved?}
+  I -- no --> E
+  S[streamed merge] --> D{replaced an ambiguous item?}
+  D -- yes --> E
+```
+
+**Chains.** An `ActionOrigin` holds a lifetime and resolves `$item`/`$index` at each binding, after its confirmation and
+after the previous handler returned, against where the current plan has the instance. Once the lifetime ended the origin
+is detached for good: params see the item's last value and index (from just before the change, so `[removeState, save]`
+saves the removed item even when another item slid into its index) with no base path, and a state built-in whose
+destination params (`statePath`; `index` for `removeState`; `clearStatePath` for `pushState`) mention `$item`, `$index`
+or `$bindItem` halts the chain; writes to literal paths still run. An event of an ended lifetime dispatches nothing,
+inside a repeat or not; outside a repeat a live event runs a plain chain with core's order (params resolve, then
+confirm). A watcher is identified by `WatcherID` (scope, element key and the identities of its lineage's anchors) and
+runs one chain at a time, holding the lifetime of the instance it started from (inside a repeat) and stopping when it
+ends.
+
+**Merge identity.** Streamed state of a same-root spec merges repeated arrays by key (`StateMerge`), never by what
+renders: `RepeatDeclarations` works out, from the element graph of every spec since the root loaded (static walk from
+the root, ignoring limits and policies, each element once per enclosing repeat array, capped at 200,000 visits after
+which every array is positional), which array locations are repeated and by which key (`/groups/*/rows` for an
+item-relative source). Repeats disagreeing on an array's key, or without one, make it positional. The merge recurses
+with live indices. In a repeated array, ambiguous items (no usable key, a key listed twice in the live state, the old
+seed or the new seed, or a positional array) never pair with another item: the user's stand while the seed's ambiguous
+items are unchanged or only appended to, else the seed's replace them, and the merge reports the replaced items so their
+lifetimes end. An edit may be lost; it never moves. Arrays no repeat declares merge by index as before. The order is
+built in one linear interleave.
+
+Cost: the lineage is computed after the plan walk, memoized per array and item, so it is linear in planned items. A
+re-plan revalidates each live lifetime once (its anchors compared, O(depth)). A state change compares pointers against
+the arrays lifetimes hold (typing touches no lifetime and no item) and compares items of a rewritten array only up to
+the highest index a lifetime holds. Declarations are worked out once per spec assignment of a spec with `repeat`
+elements; specs without any skip it.
 
 Collections: a `List` filters hidden rows itself and gives every row exactly one view (and wraps rows in the
 row modifier for tap/selection/swipe), so SwiftUI creates rows lazily; lazy stacks and `LazyVGrid` are lazy through
@@ -311,9 +364,12 @@ tapped (`ListSelectionMemory`), else the first in list order. `List` rows are id
 rows, so equal steps in two sections must not collide). `endReached` follows the container's last *visible* repeat
 item row (hidden and filtered rows never appear; a trailing loading/footer row doesn't count; in a `List`, the last
 visible item row of its last `Section` with one). `EndReachedTrigger` fires when that row appears, or becomes the end
-while on screen. The session runs the chain once per distinct last row (its full path, so a row in another section
-is another end) and count, never while the container or any container between it and the row is cut, and supersedes
-a running chain (`ContainerChain`, stopped when the container's lifetime ends or the root changes).
+while on screen; its condition includes whether the collection is complete (`FormSession.collectionIsComplete`: the
+container's node and, in a `List`, every `Section`'s node, a trailing one included, are uncut). That condition is
+observed, so a limit change that completes the list re-arms a last row that stays on screen. The session runs the chain
+once per distinct last row (its full path, so a row in another section is another end), count and container lifetime,
+never while the collection is incomplete or a container between it and the row is cut, and supersedes a running chain
+(`ContainerChain`, stopped when the container's lifetime ends or the root changes).
 
 ### Notes for M3
 
@@ -325,14 +381,17 @@ by scope prefix). Decide whether a scope shares the root's budget. Keep lazy row
 membership, as here. A sidebar `List` will want native `List(selection:)`; the M2 `List` uses its own row buttons for
 selection so taps, highlighting and accessibility behave the same on iOS and macOS. From the M2 review fixes:
 
-- `WatcherID` already carries `scope` (always `.main` today); `RenderPlan.add` sets it, so a route scope only has to
+- `WatcherID` already carries `scope` (always `.main` today); `RenderPlan.indexWatchers` sets it, so a route scope only has to
   flow into the walk.
-- `InstanceLifetime` is the unit of eviction and of "acts for this instance": values, `$bindItem` bindings, blur
-  validation, events, `List` row events, container chains and action targets (`ActionOrigin`) all hold one. Evicting a
-  popped route means ending its lifetimes (`LocalValueStore.removeAll(where:lastScope:)` with a scope-prefix
-  predicate); anything still running for it then detaches instead of acting on a later screen at the same path.
-  `FormSession.lifetime(at:)` hands out ended lifetimes for unplanned paths inside a repeat; the same gate should
-  apply to paths in a scope that is not live.
+- `InstanceLifetime` is the unit of eviction and the token of "acts for this item" (Identity above). Evicting a popped
+  route means ending its lifetimes (`LocalValueStore.end(where:lastScope:)` with a scope-prefix predicate); anything
+  still running for it then detaches instead of acting on a later screen at the same path. Lifetimes are revalidated
+  against the plan on every re-plan, so a route scope must be part of `RenderPlan.instance(at:)` and of the lineage
+  (an `ItemAnchor` per route item, if routes are pushed per item), and a retained tab's plan must keep its instances
+  while the tab is off screen, or its lifetimes end. `FormSession.lifetime(at:)` hands out ended lifetimes for unplanned
+  paths inside a repeat; the same gate should apply to paths in a scope that is not live. Scope retention must be
+  something the session states explicitly (e.g. `retain(scope:)` / `evict(scope:)` driven by navigation state), since
+  revalidation can only keep what the plan holds.
 - Child-policy membership is exact per registration (reach sets in the walk) and changes synchronously on
   `commit`/`withdrawPolicy`; the last registration leaving keeps the membership. A view's `onDisappear` cannot tell a
   retained tab from a dismissed route, so make retention explicit: e.g. a registration per scope that the navigation

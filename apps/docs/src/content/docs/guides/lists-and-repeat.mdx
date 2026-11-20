@@ -44,11 +44,14 @@ What belongs to an item follows its key when items are inserted, removed or reor
 | Its rows | SwiftUI keeps their views (and focus or scroll position inside them); only rows whose position or data changed re-render. |
 | Unbound input values | Kept per item. A row that scrolls away and back, or moves, finds its value again. |
 | Validation errors | Kept per item (see [Editing items](#editing-items)). |
-| `$bindItem` bindings | Write to the item's field wherever the item is when the edit happens. A binding whose item was removed writes nothing, even after an item with the same key is added again, and doesn't dispatch `change`. |
-| Action chains | `$item` and `$index` in params resolve when each action of the chain runs (after its `confirm` dialog, and after the host handler before it returns), against where the item is then. Once the item is gone, the chain uses the item's last value, so `[removeState, save]` on a row saves that row's data. An item pointer (a top-level `$item` param) no longer resolves, and `setState`, `pushState`, `removeState` or `resetForm` that address the item by `$index`, `$bindItem` or a top-level `$item` stop the chain rather than change whichever item took its place. Events from a row that was already removed do nothing. |
+| Bindings | A `$bindItem` binding writes to the item's field wherever the item is when the edit happens. Once the item is gone, a binding from its row writes nothing (`$bindItem`, `$bindState` or unbound alike), even after an item with the same key is added again, and doesn't dispatch `change`. |
+| Fields | A `FormField` from `visibleFields` or `ComponentContext.field` validates and marks the row it was issued for, and nothing once that row is gone. |
+| Action chains | `$item` and `$index` in params resolve when each action of the chain runs (after its `confirm` dialog, and after the host handler before it returns), against where the item is then. Once the item is gone, the chain uses the item's last value from just before it went, so `[removeState, save]` on a row saves that row's data. An item pointer (a top-level `$item` param) no longer resolves, and `setState`, `pushState`, `removeState` or `resetForm` whose destination (`statePath`, `index`, `clearStatePath`) uses `$item`, `$index` or `$bindItem` stop the chain rather than change whichever item took its place; a write to a literal path still runs. Events from a row that was already removed do nothing, inside a `repeat` or not. |
 | `watch` chains | One chain per item (see [Watchers](#watchers)). |
 
-An item that leaves the array drops its unbound values and validation state. So does an item that moves past the render limits. Without a `key`, all of this follows the index: inserting at the front shifts every row's values and errors to the next item. Action chains are stricter for items without a unique key (no `key` field, or a key shared by several items): a chain from such an item stops addressing it by position once another change has replaced the item at its position, for example while its `confirm` dialog is open.
+An item that leaves the array drops its unbound values and validation state. So does an item that moves past the render limits, an item whose repeat is pointed at another array or another `key` field by a spec update, and an item whose key changes.
+
+An item only keeps what belongs to it while the runtime is certain it is the same item. With a unique key that is always the case. An item without one (no `key` field, a key several items share, or an array longer than the render limits let the runtime look at) is identified by its position, so it keeps its values, errors and running chains only while nothing can have moved it: edits inside items and items appended at the end are fine; an insert in front of it, a removal, a reorder, or a streamed state that changes the items before it end them. Its row then starts afresh: an edit may be lost, but it never lands on another item. Once an item was ambiguous, it stays so for what belongs to it at that time, even if its key later becomes unique.
 
 ## Editing items
 
@@ -99,7 +102,7 @@ The app loads data; the spec asks for it. `on.endReached` of a `List`, `LazyVSta
 
 - It follows the last visible row that comes from `repeat`. Hidden rows (by their own `visible` or the repeat's item filter) don't count, and neither does a loading row or footer after the items, so showing a spinner doesn't load again. In a `List` that ends with `Section`s, it is the last visible item row of the last `Section` that has one.
 - It runs once per last row: scrolling back and forth, or other state changes, don't run it again until another row becomes the last one (a new item at the end, or an earlier row that is already on screen once the rows after it are hidden or removed). Rows in different sections are different rows even when they show items with the same key.
-- It doesn't run while the container, or a `Section` between it and the row, is cut off by the [render limits](#limits).
+- It doesn't run while any of the collection is cut off by the [render limits](#limits): the container, or any of a `List`'s `Section`s (a trailing one whose rows are all cut off included). When a limit change completes the collection, it runs for the last row even if that row stayed on screen.
 - A new run supersedes one that is still running, like a [watcher](/json-render-swift/watchers/): the older chain stops before its next action.
 
 `on.refresh` of a `List` runs on pull to refresh; the indicator stays until its chain finishes.
@@ -148,7 +151,7 @@ Typing in a row changes only that item's data, so it re-renders that row and not
 
 ## Streaming
 
-A streamed spec can insert or move items while it arrives, for example with `{"op":"add","path":"/state/feed/posts/0",…}` or a `move`. Items keep their identity through it. When the user has already edited items, streamed state merges arrays that a `repeat` expands with a `key` by that key, so an edit stays on its item; see [Streaming](/json-render-swift/streaming/).
+A streamed spec can insert or move items while it arrives, for example with `{"op":"add","path":"/state/feed/posts/0",…}` or a `move`. Items keep their identity through it. When the user has already edited items, streamed state merges the arrays the spec repeats by their `key`, so an edit stays on its item, whether or not its rows render; see [Streaming](/json-render-swift/streaming/).
 
 <Aside type="note" title="Forms">
 The forms catalog doesn't teach or validate `repeat`, but `JSONRenderView` renders it with `ComponentRegistry.standard` too, with the same identity, validation and action rules.

@@ -121,7 +121,7 @@ The merge keeps what the user entered. It applies these rules recursively:
 - A value the user has not changed (still equal to what was last seeded) takes the new seed.
 - Objects merge key by key. Keys that exist only in live state are kept.
 - Arrays merge by index for positions that were seeded before. Seed items beyond the previously seeded length are appended after the live items, so items the user added or removed stay that way.
-- Arrays that a `repeat` expands with a `key` merge by that key instead, when every item has a distinct key: an item merges with the newly seeded item of the same key wherever either moved, so an item streamed in front of one the user edited doesn't take the edit. Newly seeded items appear at their seeded position, items the seed drops go unless the user edited them, and the seed's order applies unless the user reordered the items.
+- Arrays that a `repeat` of this or an earlier spec with the same root expands merge by its `key` instead, whether or not their rows render: an item merges with the newly seeded item of the same key wherever either moved, so an item streamed in front of one the user edited doesn't take the edit. Newly seeded items appear at their seeded position, items the seed drops go unless the user edited them, and the seed's order applies unless the user reordered the items. Items without a distinct key never merge with another item: the stream's version replaces them once it changes them ([Streaming](/json-render-swift/streaming/#the-same-root-merges)).
 - Any other value the user edited keeps the user's version.
 
 Seeding and merging are not user changes: they don't trigger change-validation and don't fire `watch` bindings. Hidden fields that are still in the spec keep their validation state.
@@ -137,7 +137,7 @@ Generated forms usually share the root key `"form"`, so assigning a new form's s
 public func validate(_ field: FormField) -> ValidationResult
 ```
 
-Runs the field's checks against the value at `field.path`, with the current state and `validators`, and records the result in `validation.field(field.path)`. Recording marks the field as touched and validated. It works for hidden fields too if you pass one in.
+Runs the field's checks against the value at `field.path`, with the current state and `validators`, and records the result in `validation.field(for: field)`. Recording marks the field as touched and validated. It works for hidden fields too if you pass one in. A field from `visibleFields` acts for the element instance it was listed for: once that instance is gone (its `repeat` item removed, or moved while it had no unique key; its element removed), `validate(_:)` returns a passing result and records nothing, and `fieldDidBlur(_:)` does nothing, even when another instance now renders at the same place. Read `visibleFields` again for current fields.
 
 ### validateAll()
 

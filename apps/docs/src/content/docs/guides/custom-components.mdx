@@ -120,6 +120,8 @@ Toggle(label, isOn: Binding(
 
 The standard `Slider` passes `emitsChange: false` and calls `emit("change")` itself when a drag ends, so a drag doesn't dispatch dozens of `change` actions. Do the same for any continuous control.
 
+A binding belongs to the element instance it was made for. Once that instance is gone (its element removed, or its `repeat` item removed or moved while it had no unique key), writing through a binding you kept does nothing, and `emit(_:)` and `didFinishEditing()` of its context do nothing either. The next render hands your component a new context.
+
 ### Events
 
 `emit(_:)` dispatches the bindings the element declares for an event, for example `"press"` or `"submit"`. It returns immediately and runs the actions in a `Task`. If the element has no binding for that event, nothing happens.

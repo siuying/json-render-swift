@@ -248,7 +248,7 @@ The renderer resolves props and visibility through `value(at:)`, so typing in on
 
 ## Streaming and state
 
-While a spec streams in, `session.spec` is assigned many times. State is re-seeded only when `root` changes. For updates with the same root, newly streamed `state` is merged into the live state: values the user hasn't changed take the new seed, objects merge key by key, arrays merge by index with newly streamed items appended (arrays a `repeat` expands with a `key` merge by that key), and any value the user edited is kept. Seeding and merging don't run change-validation or fire watchers. [Streaming](/json-render-swift/streaming/) has the full merge policy.
+While a spec streams in, `session.spec` is assigned many times. State is re-seeded only when `root` changes. For updates with the same root, newly streamed `state` is merged into the live state: values the user hasn't changed take the new seed, objects merge key by key, arrays merge by index with newly streamed items appended (arrays a `repeat` expands merge by its `key`), and any value the user edited is kept. Seeding and merging don't run change-validation or fire watchers. [Streaming](/json-render-swift/streaming/) has the full merge policy.
 
 ## Reading and writing state from Swift
 
