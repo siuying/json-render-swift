@@ -35,7 +35,7 @@ struct RepeatFixtureTests {
         let p2 = path([("screen", nil), ("content", nil), ("posts", nil), ("post", "p2")])
         let session = try await stream("screens/feed.jsonl") { session in
             #expect(session.renderPlan.instance(at: p2) != nil)
-            session.localValues.set("draft reply", for: "value", at: p2)
+            session.lifetime(at: p2).set("draft reply", for: "value")
         }
         #expect(session.localValues.value("value", at: p2) == "draft reply")
         let plan = session.renderPlan

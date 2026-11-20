@@ -104,7 +104,7 @@ struct ChildEligibilityTests {
     @Test func everyCommittedPolicyIsReconciledWithItsPlan() async {
         let session = FormSession(spec: panelWithField)
         ScreenHosting.mount(session, registry: container)
-        session.localValues.set("typed", for: "value", at: ["root", "field"])
+        session.lifetime(at: ["root", "field"]).set("typed", for: "value")
         #expect(!session.validateAll())
         #expect(session.validation.field("/name").errors == ["Required"])
 
@@ -197,7 +197,7 @@ struct ChildEligibilityTests {
         #expect(session.visibleFields.isEmpty)
         session.commit(container.childPolicy, for: containerView)
         #expect(session.visibleFields.map(\.key) == ["field"], "a commit adds what the view reaches at once")
-        session.localValues.set("typed", for: "value", at: ["root", "field"])
+        session.lifetime(at: ["root", "field"]).set("typed", for: "value")
         #expect(!session.validateAll())
 
         session.withdrawPolicy(for: containerView)
@@ -207,7 +207,7 @@ struct ChildEligibilityTests {
         #expect(session.localValues.value("value", at: ["root", "field"]) == nil, "and evicts its values")
 
         session.commit(container.childPolicy, for: containerView)
-        session.localValues.set("kept", for: "value", at: ["root", "field"])
+        session.lifetime(at: ["root", "field"]).set("kept", for: "value")
         session.withdrawPolicy(for: leafView)
         session.withdrawPolicy(for: containerView)
         #expect(session.visibleFields.map(\.key) == ["field"], "the last view leaving keeps the membership")

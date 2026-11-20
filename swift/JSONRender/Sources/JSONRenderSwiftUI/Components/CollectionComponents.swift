@@ -86,7 +86,7 @@ struct ListRows {
 
     func tap(row: InstanceLifetime, value: JSONValue) {
         guard row.isLive else { return }
-        memory?.tapped = row.path
+        memory?.tapped = row
         selection?.wrappedValue = value
         dispatch("press", row: row)
     }
@@ -163,7 +163,7 @@ extension ListComponent {
             memory: memory
         )
         if let value = selection?.wrappedValue {
-            rows.selectedRow = context.session.selectedListRow(list: context.path, value: value, tapped: memory.tapped)
+            rows.selectedRow = context.session.selectedListRow(list: context.path, value: value, tapped: memory.tappedPath)
         }
         if element.on["endReached"] != nil {
             let context = context

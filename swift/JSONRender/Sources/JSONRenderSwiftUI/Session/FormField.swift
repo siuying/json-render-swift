@@ -14,8 +14,11 @@ public struct FormField: Sendable, Hashable {
     /// The bound state pointer.
     public var path: String
     public var config: ValidationConfig
-    /// The instance, for a field inside a repeat item (its validation key).
+    /// The instance, for a field inside a repeat item.
     var instance: InstancePath?
+    /// The id of the lifetime the field was issued for (``InstanceLifetime``): the session acts on
+    /// the field only while that lifetime lives. `nil` for a field the host built.
+    var lifetime: UInt64?
     /// The repeat item the field resolves `$item` / `$index` in.
     var itemScope: RenderPlan.ItemScope?
 
@@ -50,9 +53,11 @@ public struct FormField: Sendable, Hashable {
         }
     }
 
-    /// What validation state is keyed by.
+    /// What validation state is keyed by: the pointer outside a repeat; inside one, the lifetime
+    /// of the instance, so a record never outlives its item or passes to another.
     var validationKey: FieldValidation.Key {
-        instance.map(FieldValidation.Key.instance) ?? .pointer(path)
+        guard let instance else { return .pointer(path) }
+        return lifetime.map(FieldValidation.Key.lifetime) ?? .instance(instance)
     }
 
     /// The `$bindState` (or, in `scope`, `$bindItem`) pointer of the element's value prop.
@@ -77,7 +82,11 @@ public struct FormField: Sendable, Hashable {
     /// Fields among the instances of `mounts.plan`, in render order: each key once outside a
     /// repeat, each instance inside one. Looks only at the plan's field instances (and their
     /// ancestors' visibility), never at which rows a lazy container has realised.
-    static func fields(mounts: inout MountResolver, includeHidden: Bool = false) -> [FormField] {
+    /// - Parameter lifetime: the lifetime id of a plan instance, for the fields to hold (outside a
+    ///   repeat, the field's first instance's).
+    static func fields(
+        mounts: inout MountResolver, includeHidden: Bool = false, lifetime: ((Int) -> UInt64)? = nil
+    ) -> [FormField] {
         var listed: Set<String> = []
         var fields: [FormField] = []
         let plan = mounts.plan
@@ -85,12 +94,15 @@ public struct FormField: Sendable, Hashable {
             let planned = plan.instances[instance]
             guard let element = mounts.spec.elements[planned.key] else { continue }
             if let itemScope = planned.scope {
-                if let field = FormField(key: planned.key, element: element, instance: plan.path(to: instance), itemScope: itemScope) {
+                if var field = FormField(key: planned.key, element: element, instance: plan.path(to: instance), itemScope: itemScope) {
+                    field.lifetime = lifetime?(instance)
                     fields.append(field)
                 }
-            } else if listed.insert(planned.key).inserted, let field = FormField(key: planned.key, element: element) {
+            } else if listed.insert(planned.key).inserted, var field = FormField(key: planned.key, element: element) {
+                field.lifetime = lifetime?(instance)
                 fields.append(field)
             }
+
         }
         return fields
     }

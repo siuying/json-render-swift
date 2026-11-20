@@ -56,23 +56,18 @@ struct RenderPlan: Equatable {
         let scope: ItemScope?
     }
 
-    /// One logical repeat item: the array it belongs to (``RepeatSource/source``) and its
-    /// identity in that array.
-    struct SourcedItem: Hashable, Sendable {
-        let source: String
-        let item: ItemIdentity
-    }
-
     /// One watcher: an element, per logical repeat item it renders in, in one scope. An element
     /// shared by several parents (outside a repeat, or within one item) is one watcher, and so is
-    /// an element placed under two `repeat` elements over the same array; the same template under
-    /// two different arrays is one watcher per array, even for items with equal keys.
+    /// an element placed under two `repeat` elements that reach the same array (one by an
+    /// item-relative path, one by an absolute pointer, or both by the same pointer); the same
+    /// template under two different arrays is one watcher per array, even for items with equal keys.
     struct WatcherID: Hashable, Sendable {
         /// The tree the watcher renders in (``InstancePath/Scope``).
         let scope: InstancePath.Scope
         let key: String
-        /// The items from the outermost repeat inwards; empty outside a repeat.
-        let items: [SourcedItem]
+        /// The logical items (``ItemAnchor/Identity``) from the outermost repeat inwards; empty
+        /// outside a repeat.
+        let items: [ItemAnchor.Identity]
     }
 
     /// A state array a `repeat` element expanded, so a state change can tell whether the plan
@@ -83,11 +78,6 @@ struct RenderPlan: Equatable {
         /// The resolved array pointer, canonical in the state the plan was made with
         /// (``JSONPointer/canonical(_:in:)``).
         let pointer: String
-        /// Which array this is, independent of where enclosing items are: the canonical pointer
-        /// for an absolute `statePath`; for an item-relative one (`{ "$item": "rows" }`), the
-        /// canonical path relative to the enclosing item, which the enclosing item's own identity
-        /// qualifies.
-        let source: String
         /// How the element identifies its items.
         let config: RepeatConfig
         /// The array's length; `nil` when the value is not an array.
@@ -132,14 +122,18 @@ struct RenderPlan: Equatable {
     private(set) var watchersByKey: [String: [WatcherID]] = [:]
     /// Instances of each watcher, in render order.
     private(set) var watcherInstances: [WatcherID: [Int]] = [:]
-    /// The source of each `repeat` instance's array, by instance.
-    private var sources: [Int: String] = [:]
+    /// The index in ``repeatSources`` of each `repeat` instance's array, by instance.
+    private var sourceIndex: [Int: Int] = [:]
     /// Keys more than one planned item of a `repeat` instance has, by instance.
     private var duplicateKeys: [Int: Set<String>] = [:]
     /// The arrays the plan's `repeat` elements expanded.
     private(set) var repeatSources: [RepeatSource] = []
     /// Item filters of `repeat` elements (the item part of their `visible`), by instance.
     private(set) var itemFilters: [Int: JSONValue] = [:]
+    /// The logical item of each instance a `repeat` element renders per item (its item children).
+    private(set) var anchors: [Int: ItemAnchor] = [:]
+    /// Instances of elements that watch state, in render order.
+    private var watchingInstances: [Int] = []
     private var edges: [Edge: Int] = [:]
     #if DEBUG
     /// Items the walk looked at (test instrumentation: bounded by the limits).
@@ -161,6 +155,8 @@ struct RenderPlan: Equatable {
         guard let spec, let root = spec.root, spec.elements[root] != nil else { return }
         var walk = Walk(spec: spec, state: state)
         walk.run(root: root, into: &self)
+        resolveAnchors(state: state)
+        indexWatchers()
         if !truncations.isEmpty {
             let rendered = instances.count
             Logger.jsonRender.warning(
@@ -298,17 +294,8 @@ struct RenderPlan: Equatable {
             }
             let items = state.value(at: pointer)?.arrayValue
             let expansion = Expansion(pointer: pointer, items: items ?? [], config: config)
-            let source: String
-            if let base = added.scope.map({ JSONPointer.canonical($0.basePath, in: state) }), case .object = config.statePath,
-               pointer.hasPrefix(base) {
-                source = "$item" + pointer.dropFirst(base.count)
-            } else {
-                source = pointer
-            }
-            plan.sources[instance] = source
-            plan.repeatSources.append(RepeatSource(
-                container: instance, pointer: pointer, source: source, config: config, count: items?.count, items: []
-            ))
+            plan.sourceIndex[instance] = plan.repeatSources.count
+            plan.repeatSources.append(RepeatSource(container: instance, pointer: pointer, config: config, count: items?.count, items: []))
             // `next == children.count` makes the walk start the first item.
             return Frame(
                 instance: instance, children: element.children, reach: childReach, next: element.children.count,
@@ -318,12 +305,11 @@ struct RenderPlan: Equatable {
 
         /// Records which items a finished (or cut) repeat frame planned.
         private func finish(_ frame: Frame, plan: inout RenderPlan) {
-            guard let expansion = frame.expansion,
-                  let index = plan.repeatSources.lastIndex(where: { $0.container == frame.instance }) else { return }
+            guard let expansion = frame.expansion, let index = plan.sourceIndex[frame.instance] else { return }
             let source = plan.repeatSources[index]
             plan.repeatSources[index] = RepeatSource(
-                container: source.container, pointer: source.pointer, source: source.source, config: source.config,
-                count: source.count, items: expansion.identities
+                container: source.container, pointer: source.pointer, config: source.config, count: source.count,
+                items: expansion.identities
             )
         }
 
@@ -355,50 +341,159 @@ struct RenderPlan: Equatable {
                 fieldInstances.append(index)
             }
             if !element.watch.isEmpty {
-                let id = WatcherID(scope: .main, key: key, items: sourcedItems(of: index))
                 if watchersByKey[key] == nil {
+                    watchersByKey[key] = []
                     for pointer in element.watch.keys {
                         watchingKeys[pointer, default: []].append(key)
                     }
                 }
-                if watcherInstances[id] == nil {
-                    watchersByKey[key, default: []].append(id)
-                }
-                watcherInstances[id, default: []].append(index)
+                watchingInstances.append(index)
             }
         }
         return index
     }
 
-    /// The repeat items on the path to `instance` with their arrays, outermost first.
-    func sourcedItems(of instance: Int) -> [SourcedItem] {
-        var items: [SourcedItem] = []
+    /// The logical repeat items `instance` renders in, outermost first (empty outside a repeat):
+    /// what its lifetime is the lifetime of (``InstanceLifetime``).
+    func lineage(of instance: Int) -> [ItemAnchor] {
+        var lineage: [ItemAnchor] = []
         var current: Int? = instance
         while let index = current {
-            let parent = instances[index].parent
-            if let item = instances[index].item, let parent, let source = sources[parent] {
-                items.append(SourcedItem(source: source, item: item))
-            }
-            current = parent
+            if let anchor = anchors[index] { lineage.append(anchor) }
+            current = instances[index].parent
         }
-        return items.reversed()
+        return lineage.reversed()
     }
 
-    /// Whether some repeat item on the path to `instance` is identified by its position (no usable
-    /// key) or by a key that several planned items of its array have, rather than by a unique key.
-    func hasAmbiguousIdentity(_ instance: Int) -> Bool {
-        var current: Int? = instance
-        while let index = current {
-            let parent = instances[index].parent
-            switch instances[index].item {
-            case .index?: return true
-            case .key(let key, _)?:
-                if let parent, duplicateKeys[parent]?.contains(key) == true { return true }
-            case nil: break
-            }
-            current = parent
+    /// Indexes the watchers of the watching instances by their logical items, in render order.
+    private mutating func indexWatchers() {
+        for index in watchingInstances {
+            let key = instances[index].key
+            let id = WatcherID(scope: .main, key: key, items: lineage(of: index).map(\.identity))
+            if watcherInstances[id] == nil { watchersByKey[key, default: []].append(id) }
+            watcherInstances[id, default: []].append(index)
         }
-        return false
+        watchingInstances = []
+    }
+
+    /// Works out the logical item (``ItemAnchor``) of every item child: its array's logical
+    /// location (enclosing items and arrays by identity) and whether each item on the way is
+    /// ambiguous. Linear in the planned repeat items (times the depth of their pointers).
+    private mutating func resolveAnchors(state: JSONValue) {
+        guard !repeatSources.isEmpty else { return }
+        var resolver = AnchorResolver(plan: self, state: state)
+        var resolved: [Int: ItemAnchor] = [:]
+        for (index, instance) in instances.enumerated() {
+            guard instance.item != nil, let parent = instance.parent, let source = sourceIndex[parent],
+                  let itemIndex = instance.scope?.index, let anchor = resolver.anchor(source: source, item: itemIndex)
+            else { continue }
+            resolved[index] = anchor
+        }
+        anchors = resolved
+    }
+
+    /// Resolves logical locations for ``resolveAnchors(state:)``, memoized per array and item.
+    private struct AnchorResolver {
+        let plan: RenderPlan
+        let state: JSONValue
+        /// The planned sources of each array pointer.
+        let sourcesByPointer: [String: [Int]]
+        private var arrays: [Int: (steps: [LogicalStep], positions: [ItemPosition])] = [:]
+        private var items: [Int: [Int: ItemAnchor]] = [:]
+
+        init(plan: RenderPlan, state: JSONValue) {
+            self.plan = plan
+            self.state = state
+            var byPointer: [String: [Int]] = [:]
+            for (index, source) in plan.repeatSources.enumerated() {
+                byPointer[source.pointer, default: []].append(index)
+            }
+            sourcesByPointer = byPointer
+        }
+
+        /// The anchor of item `index` of the array of `repeatSources[source]`, when planned.
+        mutating func anchor(source: Int, item index: Int) -> ItemAnchor? {
+            if let known = items[source]?[index] { return known }
+            let repeatSource = plan.repeatSources[source]
+            guard index < repeatSource.items.count else { return nil }
+            let identity = repeatSource.items[index]
+            // Items the plan never looked at could share any planned item's key.
+            let truncated = repeatSource.count.map { $0 > repeatSource.items.count } ?? false
+            let ambiguous: Bool = switch identity {
+            case .index: true
+            case .key(let key, _): truncated || plan.duplicateKeys[repeatSource.container]?.contains(key) == true
+            }
+            let array = logicalArray(source: source)
+            let anchor = ItemAnchor(
+                identity: .init(array: array.steps, keyField: repeatSource.config.key, item: identity),
+                positions: array.positions + [ItemPosition(array: repeatSource.pointer, index: index, key: identity.key, isAmbiguous: ambiguous)]
+            )
+            items[source, default: [:]][index] = anchor
+            return anchor
+        }
+
+        /// The logical location of the array of `repeatSources[source]`: from its enclosing item
+        /// for an item-relative source, else from the state root; every array item on the way is
+        /// identified the way a planned `repeat` over that array identifies it, else by position.
+        private mutating func logicalArray(source: Int) -> (steps: [LogicalStep], positions: [ItemPosition]) {
+            if let known = arrays[source] { return known }
+            let repeatSource = plan.repeatSources[source]
+            let tokens = repeatSource.pointer.isEmpty ? [] : JSONPointer.segments(repeatSource.pointer)
+            var steps: [LogicalStep] = []
+            var positions: [ItemPosition] = []
+            var consumed = 0
+            if case .object = repeatSource.config.statePath, let enclosing = enclosingAnchor(of: repeatSource.container),
+               let base = plan.instances[repeatSource.container].scope?.basePath {
+                let baseTokens = JSONPointer.segments(base)
+                if tokens.starts(with: baseTokens) {
+                    steps = enclosing.identity.array + [enclosing.step]
+                    positions = enclosing.positions
+                    consumed = baseTokens.count
+                }
+            }
+            for depth in consumed..<max(consumed, tokens.count) {
+                let prefix = JSONPointer.pointer(Array(tokens[..<depth]))
+                let token = tokens[depth]
+                guard case .array? = state.value(at: prefix), let index = Int(token) else {
+                    steps.append(.member(token))
+                    continue
+                }
+                if let anchor = plannedAnchor(array: prefix, item: index) {
+                    steps = anchor.identity.array + [anchor.step]
+                    positions = anchor.positions
+                } else {
+                    steps.append(.item(.index(index), keyedBy: nil))
+                    positions.append(ItemPosition(array: prefix, index: index, key: nil, isAmbiguous: true))
+                }
+            }
+            arrays[source] = (steps, positions)
+            return (steps, positions)
+        }
+
+        /// The anchor of the repeat item the instance `container` renders in (its own item, or its
+        /// nearest ancestor's).
+        private mutating func enclosingAnchor(of container: Int) -> ItemAnchor? {
+            var current: Int? = container
+            while let index = current {
+                let instance = plan.instances[index]
+                if instance.item != nil, let parent = instance.parent, let source = plan.sourceIndex[parent],
+                   let itemIndex = instance.scope?.index {
+                    return anchor(source: source, item: itemIndex)
+                }
+                current = instance.parent
+            }
+            return nil
+        }
+
+        /// The anchor of item `index` of the array at `pointer` when a planned `repeat` expands it
+        /// and planned that item; `nil` when none did, or repeats over it disagree on the key.
+        private mutating func plannedAnchor(array pointer: String, item index: Int) -> ItemAnchor? {
+            guard let candidates = sourcesByPointer[pointer], let first = candidates.first else { return nil }
+            let keyField = plan.repeatSources[first].config.key
+            guard candidates.allSatisfy({ plan.repeatSources[$0].config.key == keyField }) else { return nil }
+            guard let candidate = candidates.first(where: { index < plan.repeatSources[$0].items.count }) else { return nil }
+            return anchor(source: candidate, item: index)
+        }
     }
 
     /// The watchers of `pointer`, in the order of their first instance (each element's in turn).

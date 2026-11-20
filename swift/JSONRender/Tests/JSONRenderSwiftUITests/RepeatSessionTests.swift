@@ -30,7 +30,7 @@ struct RepeatSessionTests {
             [Item.item("a", "A"), Item.item("b"), Item.item("c", "C")],
             rowChildren: ["title": Item.titleField, "note": note]
         ))
-        session.localValues.set("note b", for: "value", at: path("b", "note"))
+        session.lifetime(at: path("b", "note")).set("note b", for: "value")
         #expect(!session.validateAll())
         let errors = { (id: String) in
             session.validation.field(for: try #require(session.visibleFields.first { $0.instance == self.path(id) })).errors
@@ -64,20 +64,28 @@ struct RepeatSessionTests {
         #expect(try errors("b").isEmpty, "a new b has not been validated")
     }
 
+    /// A keyless item is identified by its position, only while nothing can have moved it: edits
+    /// inside items and appends keep its values; an insert in front, a removal or a reorder ends
+    /// them instead of handing them to whatever item is at the position now.
     @Test func keylessItemsAreIdentifiedByPosition() {
         let session = FormSession(spec: Item.todos([Item.item("a"), Item.item("b")], key: nil))
-        session.localValues.set("first", for: "value", at: keylessPath(0))
-        session.store.set(.array([Item.item("z"), Item.item("a"), Item.item("b")]), at: "/todos")
-        #expect(session.localValues.value("value", at: keylessPath(0)) == "first", "position 0 keeps its value")
+        session.lifetime(at: keylessPath(0)).set("first", for: "value")
+        session.store.set("A", at: "/todos/0/title")
+        session.store.set(.array([Item.item("a", "A"), Item.item("b"), Item.item("c")]), at: "/todos")
+        #expect(session.localValues.value("value", at: keylessPath(0)) == "first", "an edit and an append move nothing")
+        session.store.set(.array([Item.item("z"), Item.item("a", "A"), Item.item("b"), Item.item("c")]), at: "/todos")
+        #expect(session.localValues.value("value", at: keylessPath(0)) == nil, "a's value does not pass to z")
+        session.lifetime(at: keylessPath(0)).set("z's", for: "value")
         session.store.set(.array([Item.item("z")]), at: "/todos")
-        #expect(session.localValues.value("value", at: keylessPath(0)) == "first")
+        #expect(session.localValues.value("value", at: keylessPath(0)) == nil, "nor survives a removal it can't tell apart")
+        session.lifetime(at: keylessPath(0)).set("again", for: "value")
         session.store.set(.array([]), at: "/todos")
         #expect(session.localValues.value("value", at: keylessPath(0)) == nil, "removed positions are evicted")
     }
 
     @Test func streamedPatchesInsertAndReorderItems() throws {
         let session = FormSession(spec: Item.todos([Item.item("a"), Item.item("b")]))
-        session.localValues.set("kept", for: "value", at: path("b"))
+        session.lifetime(at: path("b")).set("kept", for: "value")
         // A same-root spec whose seeded array gained an item in front: the merge appends seed
         // items after the live ones.
         session.spec = Item.todos([Item.item("a"), Item.item("b"), Item.item("c")])
@@ -91,7 +99,7 @@ struct RepeatSessionTests {
     @Test func itemsPastTheBudgetLeaveThePlan() {
         let items = (0..<10).map { Item.item("i\($0)", "t") }
         let session = FormSession(spec: Item.todos(items), renderLimits: RenderLimits(maxElements: 6))
-        session.localValues.set("x", for: "value", at: path("i1"))
+        session.lifetime(at: path("i1")).set("x", for: "value")
         #expect(session.isRenderTruncated)
         #expect(session.visibleFields.count == 4)
         // Move i1 to the end, past the budget.
@@ -123,6 +131,29 @@ struct RepeatSessionTests {
     // MARK: Work that follows the change
 
     #if DEBUG
+    /// What decides whether lifetimes still hold their items grows with the rows a change can move:
+    /// typing in rows looks at no lifetime or item, inserting in front of N rows at most a few per row.
+    @Test func lifetimeChecksFollowTheRowsAChangeMoves() {
+        func cost(_ count: Int, key: String?) -> (typing: Int, insert: Int) {
+            let session = FormSession(spec: Item.todos((0..<count).map { Item.item("i\($0)") }, key: key))
+            #expect(session.visibleFields.count == count, "a lifetime per row")
+            var start = session.localValues.lifetimeChecks
+            for index in 0..<20 {
+                session.store.set(.string("typed \(index)"), at: "/todos/\(index)/title")
+            }
+            let typing = session.localValues.lifetimeChecks - start
+            start = session.localValues.lifetimeChecks
+            session.store.set(.array([Item.item("new")] + (session.store.peek(at: "/todos")?.arrayValue ?? [])), at: "/todos")
+            return (typing, session.localValues.lifetimeChecks - start)
+        }
+        for key in ["id", nil] as [String?] {
+            let small = cost(1_000, key: key), large = cost(4_000, key: key)
+            #expect(small.typing == 0 && large.typing == 0, "\(key ?? "keyless"): \(small.typing), \(large.typing)")
+            #expect(large.insert <= small.insert * 5, "\(key ?? "keyless"): \(small.insert) → \(large.insert)")
+            #expect(large.insert <= 4_000 * 4, "\(key ?? "keyless"): \(large.insert)")
+        }
+    }
+
     @Test func typingInARowDoesNotReplan() {
         let session = FormSession(spec: Item.todos((0..<500).map { Item.item("i\($0)") }))
         let builds = session.planBuilds

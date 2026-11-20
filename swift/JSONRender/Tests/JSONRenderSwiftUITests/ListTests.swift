@@ -115,7 +115,7 @@ struct ListTests {
                             pressable: true, deletable: false, memory: memory)
         rows.tap(row: session.lifetime(at: keyless), value: 1)
         #expect(session.store.peek(at: "/ui/selected") == 1)
-        #expect(session.selectedListRow(list: ["root"], value: 1, tapped: memory.tapped) == keyless)
+        #expect(session.selectedListRow(list: ["root"], value: 1, tapped: memory.tappedPath) == keyless)
     }
 
     /// Exact matches win over values that only convert to the same string; those still select

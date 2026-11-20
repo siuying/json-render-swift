@@ -83,10 +83,17 @@ struct WatcherIdentityTests {
             ["id": "g1", "rows": [["id": "r", "title": "g1 r"]]],
             ["id": "g2", "rows": [["id": "r", "title": "g2 r"]]],
         ]]))
-        #expect(Set(session.renderPlan.watchers(of: "/trigger").map(\.items)) == [
-            [.init(source: "/groups", item: .key("g1", occurrence: 0)), .init(source: "$item/rows", item: .key("r", occurrence: 0))],
-            [.init(source: "/groups", item: .key("g2", occurrence: 0)), .init(source: "$item/rows", item: .key("r", occurrence: 0))],
-        ])
+        let group = { (id: String) in
+            ItemAnchor.Identity(array: [.member("groups")], keyField: "id", item: .key(id, occurrence: 0))
+        }
+        let row = { (group: String) in
+            ItemAnchor.Identity(
+                array: [.member("groups"), .item(.key(group, occurrence: 0), keyedBy: "id"), .member("rows")],
+                keyField: "id", item: .key("r", occurrence: 0)
+            )
+        }
+        let expected: Set<[ItemAnchor.Identity]> = [[group("g1"), row("g1")], [group("g2"), row("g2")]]
+        #expect(Set(session.renderPlan.watchers(of: "/trigger").map(\.items)) == expected)
         var pings: [JSONValue] = []
         session.actions.register("ping") { params, _ in pings.append(.object(params)) }
         session.actions.register("wait") { _, _ in await withCheckedContinuation { gate.continuations.append($0) } }

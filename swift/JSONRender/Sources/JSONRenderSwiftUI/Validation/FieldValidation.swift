@@ -6,10 +6,12 @@ import Observation
 @MainActor
 @Observable
 public final class FieldValidation {
-    /// What a field's validation state is keyed by: its bound pointer outside a repeat, its
-    /// instance inside one.
+    /// What a field's validation state is keyed by: its bound pointer outside a repeat; inside
+    /// one, its instance's lifetime (``InstanceLifetime/id``), or its path for a field no session
+    /// issued.
     enum Key: Hashable, Sendable {
         case pointer(String)
+        case lifetime(UInt64)
         case instance(InstancePath)
     }
 
@@ -83,17 +85,18 @@ public final class ValidationStore {
     func reset(_ key: FieldValidation.Key) {
         guard let field = fields[key] else { return }
         field.reset()
-        if case .instance = key { fields[key] = nil }
+        if case .pointer = key { return }
+        fields[key] = nil
     }
 
-    /// Drops the state of repeated fields' instances `shouldRemove` returns `true` for.
-    func removeInstances(where shouldRemove: (InstancePath) -> Bool) {
-        for key in Array(fields.keys) {
-            guard case .instance(let path) = key, shouldRemove(path) else { continue }
+    /// Drops the records `shouldRemove` returns `true` for.
+    func removeRecords(where shouldRemove: (FieldValidation.Key) -> Bool) {
+        for key in Array(fields.keys) where shouldRemove(key) {
             fields[key]?.reset()
             fields[key] = nil
         }
     }
+
 
     /// Clears validation for fields at or below `path` (all fields when `nil`).
     func reset(under path: String? = nil) {

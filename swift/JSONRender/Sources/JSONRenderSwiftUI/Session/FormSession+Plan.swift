@@ -104,25 +104,6 @@ extension FormSession {
         }
     }
 
-    /// The lifetime of the instance at `path` (``InstanceLifetime``): its live lifetime while the
-    /// plan contains it. A path inside a repeat item that is not planned gets an ended lifetime,
-    /// so a view rendering a removed row once more can't start one that a later item with the
-    /// same key would inherit.
-    func lifetime(at path: InstancePath) -> InstanceLifetime {
-        if !path.items.isEmpty, renderPlan.instance(at: path) == nil { return .ended(at: path) }
-        return localValues.lifetime(at: path)
-    }
-
-    /// The origin of an action chain for the instance whose lifetime is `lifetime`: its item
-    /// while it lives, its last snapshot after.
-    func origin(for lifetime: InstanceLifetime) -> ActionOrigin {
-        ActionOrigin(store: store, locate: { [weak self] in
-            guard let self, lifetime.isLive, let instance = renderPlan.instance(at: lifetime.path),
-                  let scope = renderPlan.instances[instance].scope else { return nil }
-            return ActionOrigin.Location(scope: scope, isAmbiguous: renderPlan.hasAmbiguousIdentity(instance))
-        }, lastKnown: { lifetime.lastScope })
-    }
-
     /// Where the repeat item of the instance at `path` is now: `.some(nil)` for a planned
     /// instance outside a repeat, `nil` when the plan no longer contains the instance.
     func itemScope(at path: InstancePath) -> RenderPlan.ItemScope?? {
@@ -204,6 +185,11 @@ extension FormSession {
 }
 
 extension ItemIdentity {
+    /// The key the item is identified by; `nil` for an item identified by its index.
+    var key: String? {
+        if case .key(let key, _) = self { key } else { nil }
+    }
+
     /// Whether an item whose key is now `key` still has this identity (occurrences of
     /// duplicates are unchanged as long as every key is).
     func matches(key: String?) -> Bool {

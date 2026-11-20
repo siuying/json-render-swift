@@ -27,8 +27,9 @@ public struct ComponentContext {
     let itemScope: RenderPlan.ItemScope?
     /// Props bound with `$bindItem` → their path in the item.
     let itemBindings: [String: String]
-    /// The instance's lifetime, as of this render: bindings, blur validation and events act for
-    /// this instance only, never for a later one at the same path.
+    /// The instance's lifetime, as of this render (``InstanceLifetime``): bindings of every kind,
+    /// blur validation and events act for this instance's item only, and do nothing once the
+    /// lifetime ended, never acting for a later instance at the same path.
     let lifetime: InstanceLifetime
 
     init(
@@ -59,10 +60,13 @@ public struct ComponentContext {
         return ElementChildren(keys: renders ? element.children : [], parent: path)
     }
 
-    /// The validation field this element represents, if it has `checks` and a binding.
+    /// The validation field this element represents, if it has `checks` and a binding. It holds
+    /// this instance's lifetime, so it validates and marks nothing once the lifetime ended.
     public var field: FormField? {
-        guard let itemScope else { return FormField(key: key, element: element) }
-        return FormField(key: key, element: element, instance: path, itemScope: itemScope)
+        var field = itemScope.map { FormField(key: key, element: element, instance: path, itemScope: $0) }
+            ?? FormField(key: key, element: element)
+        field?.lifetime = lifetime.id
+        return field
     }
 
     /// Errors to show under the field (empty until validated).
@@ -74,9 +78,10 @@ public struct ComponentContext {
     /// Two-way binding for a value prop.
     ///
     /// A `$bindItem` prop writes to its item wherever the item is when the binding is used, so a
-    /// binding kept across a reorder still edits its own item. A binding whose instance ended (its
-    /// item removed, even if an item with the same key came back) reads its prop's resolved value
-    /// and writes nothing, and then neither validates nor dispatches `change`.
+    /// binding kept across a reorder still edits its own item. A binding of any kind (`$bindState`,
+    /// `$bindItem` or unbound) whose instance's lifetime ended (its item removed, even if an item
+    /// with the same key came back; its element removed) writes nothing, and then neither validates
+    /// nor dispatches `change`; it reads its prop's resolved value (a `$bindState` one, state).
     /// - Parameters:
     ///   - emitsChange: dispatch the element's `change` event after each write.
     ///   - finishesEditing: treat each write as the end of editing (validates
@@ -102,6 +107,7 @@ public struct ComponentContext {
                 return pointer().map { session.store.value(at: $0) } ?? props[prop]
             },
             set: { newValue in
+                guard lifetime.isLive else { return }
                 if let local {
                     guard local.set(newValue ?? .null, for: prop) else { return }
                 } else if let pointer = pointer() {
@@ -117,7 +123,9 @@ public struct ComponentContext {
 
     /// Dispatches the element's bindings for `event` (e.g. `"press"`, `"submit"`). Inside a
     /// `repeat`, `$item` and `$index` params resolve at each binding, after its confirmation,
-    /// against where this instance's item is then; nothing is dispatched once the instance ended.
+    /// against where this instance's item is then; nothing is dispatched once the instance's
+    /// lifetime ended, inside a repeat or not.
+
     public func emit(_ event: String, datum: JSONValue? = nil) {
         guard element.on[event] != nil else { return }
         let session = session

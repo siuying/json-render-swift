@@ -15,6 +15,8 @@ public struct Spec: Sendable, Hashable {
     public let elements: [String: Element]
     /// Initial state (`spec.state`), if present.
     public let state: JSONValue?
+    /// Whether some element declares `repeat`.
+    let hasRepeats: Bool
 
     /// Shared by copies of this value and by nothing else, so "is this the same spec" is one
     /// pointer comparison (see ``isIdentical(to:)``).
@@ -25,10 +27,15 @@ public struct Spec: Sendable, Hashable {
         self.json = json
         root = json["root"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
         var elements: [String: Element] = [:]
+        var hasRepeats = false
         for (key, value) in json["elements"]?.objectValue ?? [:] {
-            if let element = Element(json: value) { elements[key] = element }
+            if let element = Element(json: value) {
+                elements[key] = element
+                hasRepeats = hasRepeats || element.repeat != nil
+            }
         }
         self.elements = elements
+        self.hasRepeats = hasRepeats
         if let state = json["state"], state.objectValue != nil {
             self.state = state
         } else {

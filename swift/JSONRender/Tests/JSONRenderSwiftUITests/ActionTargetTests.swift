@@ -73,35 +73,47 @@ struct ActionTargetTests {
 
     // MARK: Host handlers and follow-ups
 
+    /// The follow-up that mutates carries its own confirmation, and the item moves both while the
+    /// handler runs and while that confirmation is open: it removes the originating row.
     @Test func followUpsResolveAfterTheHandlerReturns() async throws {
         let gate = Gate()
         let session = FormSession(spec: Item.todos(abc, rowChildren: ["button": button([
             "action": "wait",
-            "onSuccess": ["action": "removeState", "params": ["statePath": "/todos", "index": ["$index": true]]],
+            "onSuccess": [
+                "action": "removeState", "params": ["statePath": "/todos", "index": ["$index": true]],
+                "confirm": ["title": "Delete?", "message": ""],
+            ],
         ])]))
         session.actions.register("wait") { _, _ in await withCheckedContinuation { gate.continuations.append($0) } }
         try context(session, "b", "button").emit("press")
         #expect(await eventually { gate.continuations.count == 1 })
         session.store.set(.array([abc[2], abc[0], abc[1]]), at: "/todos")
         gate.continuations.removeFirst().resume()
+        #expect(await eventually { session.confirmation != nil })
+        session.store.set(.array([abc[1], abc[2], abc[0]]), at: "/todos")
+        session.resolveConfirmation(true)
         #expect(await eventually { titles(session).count == 2 })
         #expect(titles(session) == ["C", "A"])
     }
 
-    /// `[removeState, save]`: `save` gets the removed item's data, not the data of the item that
-    /// took its index; an item pointer (top-level `$item`) no longer resolves.
+    /// `[removeState, save]` with the removal confirmed after the item moved: the removal acts on
+    /// the item where it is then, and `save` gets the removed item's data and that index, not the
+    /// data of the item that took its index; an item pointer (top-level `$item`) no longer resolves.
     @Test func actionsAfterTheItemIsGoneGetItsLastData() async throws {
         let session = FormSession(spec: Item.todos(abc, rowChildren: ["button": button([
-            ["action": "removeState", "params": ["statePath": "/todos", "index": ["$index": true]]],
+            removeWithConfirm,
             ["action": "save", "params": ["row": ["id": ["$item": "id"], "title": ["$item": "title"]], "pointer": ["$item": "title"],
                                           "index": ["$index": true]]],
         ])]))
         var saved: [JSONValue] = []
         session.actions.register("save") { params, _ in saved.append(.object(params)) }
         try context(session, "b", "button").emit("press")
+        #expect(await eventually { session.confirmation != nil })
+        session.store.set(.array([abc[1], abc[2], abc[0]]), at: "/todos")
+        session.resolveConfirmation(true)
         #expect(await eventually { saved.count == 1 })
-        #expect(titles(session) == ["A", "C"])
-        #expect(saved.first == ["row": ["id": "b", "title": "B"], "index": 1])
+        #expect(titles(session) == ["C", "A"])
+        #expect(saved.first == ["row": ["id": "b", "title": "B"], "index": 0])
     }
 
     @Test func positionalMutationsAfterTheItemIsGoneAreRefused() async throws {

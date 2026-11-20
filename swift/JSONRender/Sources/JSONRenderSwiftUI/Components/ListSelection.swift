@@ -4,8 +4,16 @@ import Observation
 @MainActor
 @Observable
 final class ListSelectionMemory {
-    var tapped: InstancePath?
+    /// The tapped row's lifetime: a later row at the same path is not the row the user tapped.
+    var tapped: InstanceLifetime?
+
+    /// The tapped row's path while its lifetime lives.
+    var tappedPath: InstancePath? {
+        guard let tapped, tapped.isLive else { return nil }
+        return tapped.path
+    }
 }
+
 
 extension FormSession {
     /// The one row of the `List` at `list` that `value` selects, among its visible rows (its

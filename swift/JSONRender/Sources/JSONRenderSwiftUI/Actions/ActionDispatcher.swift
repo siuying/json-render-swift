@@ -56,9 +56,9 @@ public final class ActionDispatcher {
     /// suspension). Returns `false` when the chain halted or became stale.
     /// - Parameter origin: the repeat item the chain acts for. Its `$item`, `$index` and item
     ///   pointers resolve at each binding after the binding's confirmation (and each follow-up
-    ///   after the handler before it returned), against where the item is then; once the item is
-    ///   gone, against its last value, and state built-ins that address it by position halt the
-    ///   chain instead of acting on whatever item took its place.
+    ///   after the handler before it returned), against where the item is then; once its lifetime
+    ///   ended, against its last value, and state built-ins whose destination depends on the item
+    ///   halt the chain instead of acting on whatever item took its place.
     @discardableResult
     func run(
         _ bindings: [ActionBinding], datum: JSONValue? = nil, origin: ActionOrigin? = nil,
@@ -92,9 +92,9 @@ public final class ActionDispatcher {
         }
         if let origin {
             let target = origin.target()
-            if target.isDetached, Self.stateBuiltIns.contains(binding.action), binding.addressesItemPosition {
+            if target.isDetached, binding.destinationDependsOnItem {
                 Logger.jsonRender.warning(
-                    "\(binding.action, privacy: .public) addresses a repeat item that is gone; the chain stops"
+                    "\(binding.action, privacy: .public) writes where a repeat item that is gone was; the chain stops"
                 )
                 return false
             }
@@ -103,7 +103,6 @@ public final class ActionDispatcher {
 
         do {
             let outcome = try await execute(binding.action, params: params)
-            if Self.stateBuiltIns.contains(binding.action) { origin?.refresh() }
             guard outcome == .completed, isCurrent() else { return false }
             if let onSuccess = binding.onSuccess {
                 return await runFollowUp(onSuccess, error: nil, origin: origin, while: isCurrent)
@@ -118,9 +117,6 @@ public final class ActionDispatcher {
             return await runFollowUp(onError, error: error, origin: origin, while: isCurrent)
         }
     }
-
-    /// The built-ins that write state synchronously.
-    private static let stateBuiltIns: Set<String> = ["setState", "pushState", "removeState", "resetForm"]
 
     private func resolve(_ params: [String: JSONValue], datum: JSONValue?, scope: RepeatScope?) -> [String: JSONValue] {
         let state = session.store.peek(at: "") ?? .object([:])

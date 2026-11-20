@@ -1,30 +1,57 @@
 import Observation
 
-/// The lifetime of one planned element instance: from when its ``InstancePath`` enters the
-/// ``RenderPlan`` until a re-plan drops it (its repeat item removed, its element removed or cut
-/// off, a new root). A path that leaves the plan and comes back (an item removed and re-added with
-/// the same key) is a new lifetime.
+/// The lifetime of one planned element instance, and the token everything that acts for the
+/// instance later holds.
 ///
-/// Everything that acts for an instance after it rendered holds its lifetime rather than its path:
-/// unbound input values live in it, a `$bindItem` binding writes only while it is live, blur
-/// validation is dropped once it ended, and an event's action chain resolves its item against it
-/// (``ActionOrigin``). So a retained binding, a late callback or a running chain can never act on
-/// a later instance at the same path.
+/// A lifetime is the instance *for one item*: it starts when a view (or the session) first asks for
+/// a planned ``InstancePath`` and records which logical repeat items the instance renders in
+/// (``ItemAnchor``: each item's array by its logical location, the array's key field and the
+/// item's identity). It ends, for good, as soon as the session can no longer tie the instance to
+/// those items with certainty:
+/// - its path leaves the plan (item removed, element removed or cut off, a new root);
+/// - a re-plan gives the path another lineage: the repeat re-pointed at another array or key
+///   field, an enclosing item that is another item now;
+/// - an item on its path that is or ever was ambiguous during the lifetime (identified by position,
+///   by a key another planned item shares, or in an array the plan only partly looked at) may have
+///   moved: its array lost items, or an item at or before it changed other than by a write inside
+///   it (``ItemPosition``). An item that turns ambiguous in a change that may have moved it ends
+///   too: the occurrence it is identified by may now be another item's.
+///
+/// A path whose lifetime ended gets a new lifetime with a new ``id`` (ids are never reused).
+/// Unbound input values live in the lifetime; bindings of every kind, events, blur validation,
+/// validation records, action chains, watcher and container chains act through it and stop once it
+/// ended, so a retained handle, a late callback or a running chain never acts on another item.
 @MainActor
 @Observable
 final class InstanceLifetime {
+    private static var nextID: UInt64 = 0
+
+    /// Unique per lifetime: never reused, so a retained token can't match a later lifetime.
+    @ObservationIgnored let id: UInt64
     @ObservationIgnored let path: InstancePath
+    /// The logical items the instance renders in, outermost first.
+    @ObservationIgnored let identity: [ItemAnchor.Identity]
+    /// Where each item on the instance's logical path is (``ItemAnchor/positions``, flattened).
+    @ObservationIgnored private(set) var positions: [ItemPosition]
+    /// Per position: whether that item was ever ambiguous during this lifetime.
+    @ObservationIgnored private(set) var wasAmbiguous: [Bool]
     /// Values of the instance's unbound input props. Observed separately, so typing in one unbound
     /// field does not re-render the others.
     private(set) var props: [String: JSONValue] = [:]
-    /// `false` once the instance left the plan: reads find nothing and writes are dropped.
+    /// `false` once the lifetime ended: reads find nothing and writes are dropped. Observed by the
+    /// views that render the instance, so they pick up a new lifetime.
     private(set) var isLive = true
-    /// Inside a repeat, where the instance's item was and its value just before the instance
+    /// Inside a repeat, where the instance's item was and its value just before the lifetime
     /// ended; `nil` while live and outside a repeat.
     @ObservationIgnored private(set) var lastScope: RepeatScope?
 
-    init(path: InstancePath) {
+    init(path: InstancePath, lineage: [ItemAnchor] = []) {
+        Self.nextID &+= 1
+        id = Self.nextID
         self.path = path
+        identity = lineage.map(\.identity)
+        positions = lineage.flatMap(\.positions)
+        wasAmbiguous = positions.map(\.isAmbiguous)
     }
 
     /// A lifetime that has already ended (for an instance that is not planned).
@@ -38,7 +65,7 @@ final class InstanceLifetime {
         isLive ? props[prop] : nil
     }
 
-    /// Writes an unbound value; returns `false` (writing nothing) once the instance ended.
+    /// Writes an unbound value; returns `false` (writing nothing) once the lifetime ended.
     @discardableResult
     func set(_ value: JSONValue, for prop: String) -> Bool {
         guard isLive else { return false }
@@ -46,7 +73,32 @@ final class InstanceLifetime {
         return true
     }
 
-    /// Ends the instance; views still showing it re-render and pick up a new lifetime.
+    /// Whether the instance, as a new plan has it (`lineage`), still renders this lifetime's items:
+    /// the same logical items; every item that is or ever was ambiguous at the same index; and none
+    /// that just turned ambiguous in an array `moved` (first possibly moved index, by array) at or
+    /// before it. Records the new positions when it does.
+    fileprivate func adopt(_ lineage: [ItemAnchor], moved: [String: Int]) -> Bool {
+        guard lineage.count == identity.count, zip(lineage, identity).allSatisfy({ $0.identity == $1 }) else { return false }
+        let next = lineage.flatMap(\.positions)
+        guard next.count == positions.count else { return false }
+        var ambiguous = wasAmbiguous
+        for index in next.indices {
+            let old = positions[index]
+            if next[index].isAmbiguous, !ambiguous[index], let first = moved[old.array], first <= old.index { return false }
+            ambiguous[index] = ambiguous[index] || next[index].isAmbiguous
+            if ambiguous[index], next[index].index != old.index { return false }
+        }
+        positions = next
+        wasAmbiguous = ambiguous
+        return true
+    }
+
+    /// The positions of items that are or were ambiguous: a move there ends the lifetime.
+    fileprivate var sensitivePositions: some Sequence<ItemPosition> {
+        zip(positions, wasAmbiguous).lazy.filter(\.1).map(\.0)
+    }
+
+    /// Ends the lifetime; views still showing it re-render and pick up a new one.
     fileprivate func end(lastScope: RepeatScope?) {
         self.lastScope = lastScope
         isLive = false
@@ -54,46 +106,117 @@ final class InstanceLifetime {
     }
 }
 
-/// The lifetimes of the planned instances the views have asked for, keyed by ``InstancePath``,
+/// The live lifetimes of planned instances, by ``InstancePath`` and by ``InstanceLifetime/id``,
 /// with their unbound input values (props without `$bindState`).
 ///
 /// Keeping values out of the views means a rebuilt view finds its value again: when a style
 /// modifier is added or removed, when a subtree moves, or when a container recreates the rows
-/// it shows. The session ends the lifetimes of instances that leave the ``RenderPlan`` (removed
-/// from the spec, cut off by the render limits, or of a removed repeat item) and all of them when
-/// a new root is loaded. Hidden elements keep theirs, as their bound values in state are kept.
+/// it shows. The session ends lifetimes as described in ``InstanceLifetime``. Hidden elements keep
+/// theirs, as their bound values in state are kept.
 @MainActor
 final class LocalValueStore {
     private var instances: [InstancePath: InstanceLifetime] = [:]
+    private var byID: [UInt64: InstanceLifetime] = [:]
+    /// Per array pointer, the highest index of an item on a live lifetime's logical path: a change
+    /// that rewrites such an array is checked item by item up to it (``itemsMoved(_:lastScope:)``).
+    private(set) var watchedArrays: [String: Int] = [:]
+    /// Arrays whose items may have moved since the last revalidation, with the first index that
+    /// may have.
+    private var moved: [String: Int] = [:]
+    #if DEBUG
+    /// Lifetimes and array items that revalidation and change checks looked at (instrumentation for
+    /// the scaling tests).
+    var lifetimeChecks = 0
+    #endif
 
-    /// The lifetime of the instance at `path`, created on first use (reading through it observes
-    /// the instance's values from the first read, so its first write re-renders). The session
-    /// asks only for planned instances (``FormSession/lifetime(at:)``).
-    func lifetime(at path: InstancePath) -> InstanceLifetime {
+    /// The live lifetime at `path`, if one started.
+    func existing(at path: InstancePath) -> InstanceLifetime? {
+        instances[path]
+    }
+
+    /// The live lifetime at `path`, starting one for an instance rendering in `lineage` when none is
+    /// live. Reading through it observes the instance's values from the first read, so its first
+    /// write re-renders.
+    func lifetime(at path: InstancePath, lineage: @autoclosure () -> [ItemAnchor]) -> InstanceLifetime {
         if let lifetime = instances[path] { return lifetime }
-        let lifetime = InstanceLifetime(path: path)
+        let lifetime = InstanceLifetime(path: path, lineage: lineage())
         instances[path] = lifetime
+        byID[lifetime.id] = lifetime
+        for position in lifetime.positions {
+            watchedArrays[position.array] = max(watchedArrays[position.array] ?? -1, position.index)
+        }
         return lifetime
     }
 
-    /// The value written to `prop` of the instance at `path`, if any (observed).
+    /// The lifetime with token `id`, while it lives.
+    func live(_ id: UInt64) -> InstanceLifetime? {
+        byID[id]
+    }
+
+    /// The value written to `prop` of the live instance at `path`, if any.
     func value(_ prop: String, at path: InstancePath) -> JSONValue? {
-        lifetime(at: path).value(prop)
+        instances[path]?.value(prop)
     }
 
-    func set(_ value: JSONValue, for prop: String, at path: InstancePath) {
-        lifetime(at: path).set(value, for: prop)
-    }
-
-    /// Ends the lifetimes `shouldRemove` returns `true` for, recording where each one's item last
-    /// was (`lastScope`).
-    func removeAll(where shouldRemove: (InstancePath) -> Bool, lastScope: (InstancePath) -> RepeatScope? = { _ in nil }) {
-        for (path, lifetime) in instances where shouldRemove(path) {
+    /// Ends the lifetimes `shouldEnd` returns `true` for, recording where each one's item last was
+    /// (`lastScope`); returns their ids.
+    @discardableResult
+    func end(where shouldEnd: (InstanceLifetime) -> Bool, lastScope: (InstancePath) -> RepeatScope? = { _ in nil }) -> [UInt64] {
+        var ended: [UInt64] = []
+        for (path, lifetime) in instances {
+            #if DEBUG
+            lifetimeChecks += 1
+            #endif
+            guard shouldEnd(lifetime) else { continue }
             lifetime.end(lastScope: lastScope(path))
             instances[path] = nil
+            byID[lifetime.id] = nil
+            ended.append(lifetime.id)
+        }
+        if !ended.isEmpty { indexWatchedArrays() }
+        return ended
+    }
+
+    /// Ends every lifetime whose instance `lineage` no longer has (`nil`: not planned) or renders
+    /// other items in, and records the new positions of the others; returns the ended ids.
+    func revalidate(lineage: (InstancePath) -> [ItemAnchor]?, lastScope: (InstancePath) -> RepeatScope?) -> [UInt64] {
+        let moved = moved
+        self.moved = [:]
+        let ended = end(where: { lifetime in
+            guard let lineage = lineage(lifetime.path) else { return true }
+            return !lifetime.adopt(lineage, moved: moved)
+        }, lastScope: lastScope)
+        indexWatchedArrays()
+        return ended
+    }
+
+    /// A state change may have moved the items of `moved` (array → first index that may have
+    /// moved): ends the lifetimes with an item that is or was ambiguous there, and remembers the
+    /// move for the next revalidation. Returns the ended ids.
+    func itemsMoved(_ moved: [String: Int], lastScope: (InstancePath) -> RepeatScope?) -> [UInt64] {
+        self.moved.merge(moved, uniquingKeysWith: min)
+        return end(where: { lifetime in
+            lifetime.sensitivePositions.contains { position in moved[position.array].map { $0 <= position.index } ?? false }
+        }, lastScope: lastScope)
+    }
+
+    /// A merge replaced the live items of `replaced` (array → keys, `nil` for keyless items) with
+    /// the seed's: ends the lifetimes with an item there. Returns the ended ids.
+    func itemsReplaced(_ replaced: [String: Set<String?>], lastScope: (InstancePath) -> RepeatScope?) -> [UInt64] {
+        end(where: { lifetime in
+            lifetime.positions.contains { replaced[$0.array]?.contains($0.key) ?? false }
+        }, lastScope: lastScope)
+    }
+
+    private func indexWatchedArrays() {
+        watchedArrays = [:]
+        for lifetime in instances.values {
+            for position in lifetime.positions {
+                watchedArrays[position.array] = max(watchedArrays[position.array] ?? -1, position.index)
+            }
         }
     }
 
-    /// Instances with a lifetime (for tests and diagnostics).
+    /// Live lifetimes (for tests and diagnostics).
     var count: Int { instances.count }
 }

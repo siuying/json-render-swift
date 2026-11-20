@@ -6,11 +6,12 @@ extension FormSession {
     /// Fires `watch` bindings of mounted (visible, within ``renderLimits``) watchers whose
     /// watched value changed, in render order.
     ///
-    /// A watcher is an element, once per repeat item it renders in (an element shared by several
-    /// parents is one watcher). Each runs one chain at a time (a newer change cancels the older
-    /// chain); its `$item` / `$index` params resolve, at each binding, against where its item is
-    /// then; and the chain stops once no instance of it mounts (the element or its item is
-    /// removed or hidden) or a new root is loaded.
+    /// A watcher is an element, once per logical repeat item it renders in (an element shared by
+    /// several parents, or placed under two repeats that reach the same array, is one watcher).
+    /// Each runs one chain at a time (a newer change cancels the older chain), holding the lifetime
+    /// of the instance it started from; its `$item` / `$index` params resolve, at each binding,
+    /// against where its item is then; and the chain stops once that lifetime ends, no instance of
+    /// it mounts (the element or its item is removed or hidden), or a new root is loaded.
     ///
     /// Only the plan's watched pointers are compared and only the instances of watchers of
     /// elements watching a changed one are checked; each element's triggered bindings are worked
@@ -43,24 +44,27 @@ extension FormSession {
             watcherDispatchSteps += element.watch.count
             #endif
         }
-        for (_, watcher) in due.sorted(by: { $0.instance < $1.instance }) {
-            startWatcher(watcher, bindings: triggered[watcher.key] ?? [])
+        for (instance, watcher) in due.sorted(by: { $0.instance < $1.instance }) {
+            // A watcher in a repeat item acts for the item its first mounted instance renders now.
+            let lifetime = watcher.items.isEmpty ? nil : lifetime(at: plan.path(to: instance))
+            startWatcher(watcher, for: lifetime, bindings: triggered[watcher.key] ?? [])
         }
         #if DEBUG
         watcherMountChecks += mounts.evaluated
         #endif
     }
 
-    private func startWatcher(_ watcher: RenderPlan.WatcherID, bindings: [ActionBinding]) {
+    private func startWatcher(_ watcher: RenderPlan.WatcherID, for lifetime: InstanceLifetime?, bindings: [ActionBinding]) {
         watchTasks[watcher]?.task.cancel()
         let id = UUID()
         let generation = generation
+        let origin = lifetime.map { origin(for: $0) }
         let task = Task { [weak self] in
             guard let self else { return }
             await actions.run(
                 bindings,
-                origin: watcher.items.isEmpty ? nil : origin(for: watcher),
-                while: { self.isWatcherCurrent(watcher, generation: generation) }
+                origin: origin,
+                while: { lifetime?.isLive != false && self.isWatcherCurrent(watcher, generation: generation) }
             )
             if watchTasks[watcher]?.id == id { watchTasks[watcher] = nil }
         }
@@ -78,17 +82,6 @@ extension FormSession {
         defer { watcherMountChecks += mounts.evaluated }
         #endif
         return mounts.firstMounted(watcher) != nil
-    }
-
-    /// The origin of a watcher's chain: its item, where it is now. Every instance of a watcher
-    /// renders the same logical item (``RenderPlan/WatcherID``), so any planned one locates it;
-    /// whether one still mounts is the chain's currentness check.
-    private func origin(for watcher: RenderPlan.WatcherID) -> ActionOrigin {
-        ActionOrigin(store: store, locate: { [weak self] in
-            guard let self, let instance = renderPlan.watcherInstances[watcher]?.first,
-                  let scope = renderPlan.instances[instance].scope else { return nil }
-            return ActionOrigin.Location(scope: scope, isAmbiguous: renderPlan.hasAmbiguousIdentity(instance))
-        })
     }
 
     func cancelWatchers(where shouldCancel: (RenderPlan.WatcherID) -> Bool) {
@@ -128,10 +121,10 @@ extension FormSession {
     }
 
     /// A container's last visible row appeared (`last`, its full path, inside the container or one
-    /// of its sections): runs its `endReached` bindings, once per distinct last row and row count,
-    /// superseding a run still in progress. Nothing runs while the container, or any container
-    /// between it and the row, has children cut off by the render limits: more items could not
-    /// show.
+    /// of its sections): runs its `endReached` bindings, once per distinct last row and row count
+    /// (per container lifetime), superseding a run still in progress. Nothing runs while the
+    /// container, or any container between it and the row, has children cut off by the render
+    /// limits: more items could not show.
     func containerEndReached(key: String, container lifetime: InstanceLifetime, last: InstancePath, count: Int) {
         let path = lifetime.path
         guard lifetime.isLive, last.count > path.count else { return }
@@ -139,7 +132,7 @@ extension FormSession {
             let ancestor = InstancePath(scope: last.scope, steps: Array(last.steps.prefix(depth)))
             if planNode(at: ancestor)?.isCut != false { return }
         }
-        let token = EndReachedToken(last: last, count: count)
+        let token = EndReachedToken(container: lifetime.id, last: last, count: count)
         guard endReachedTokens[path] != token else { return }
         endReachedTokens[path] = token
         runContainerEvent("endReached", key: key, container: lifetime)
@@ -155,6 +148,9 @@ extension FormSession {
 
 /// What `endReached` last ran for, per container.
 struct EndReachedToken: Hashable {
+    /// The container's lifetime (a new lifetime at the same path starts afresh).
+    let container: UInt64
+
     /// The full path of the last row (so a row in another section is another end).
     let last: InstancePath
     let count: Int

@@ -86,6 +86,11 @@ public final class FormSession {
     /// The lifetimes of planned instances, with their unbound input values (see
     /// ``InstanceLifetime``).
     @ObservationIgnored let localValues = LocalValueStore()
+    /// The repeat declarations of every spec since the root loaded (``RepeatDeclarations``): what
+    /// streamed state merges by.
+    @ObservationIgnored private(set) var repeatDeclarations = RepeatDeclarations()
+    /// Set while a spec update replaces the state: the update re-plans once afterwards.
+    @ObservationIgnored private var replacingSpecState = false
 
     /// The state the form resets to (`spec.state` of the current spec).
     public private(set) var initialState: JSONValue
@@ -140,6 +145,7 @@ public final class FormSession {
         planningLimits = renderLimits
         let seed = spec?.state ?? .object([:])
         initialState = seed
+        if let spec { repeatDeclarations.declare(spec) }
         store = StateStore(initialState: seed)
         store.addObserver { [weak self] change in self?.stateDidChange(change) }
         // Planned now, so views never build the plan during an update.
@@ -153,48 +159,51 @@ public final class FormSession {
     private func specDidChange(from oldSpec: Spec?) {
         let previousPlan = renderPlanCache
         let previousState = store.peek(at: "") ?? .object([:])
-        renderPlanCache = nil
         let newSeed = spec?.state ?? .object([:])
         if spec?.root != oldSpec?.root {
+            repeatDeclarations = RepeatDeclarations()
+            if let spec { repeatDeclarations.declare(spec) }
+            renderPlanCache = nil
             generation += 1
             cancelWatchers { _ in true }
             cancelContainerChains { _ in true }
             endReachedTokens = [:]
             initialState = newSeed
             validation.reset()
-            validation.removeInstances { _ in true }
-            localValues.removeAll(where: { _ in true }, lastScope: { Self.lastScope(at: $0, in: previousPlan, state: previousState) })
+            validation.removeRecords { key in
+                if case .pointer = key { return false }
+                return true
+            }
+            localValues.end(where: { _ in true }, lastScope: { Self.lastScope(at: $0, in: previousPlan, state: previousState) })
             seeding { store.replace(with: newSeed) }
             rebuildPlan()
             return
         }
+        if let spec { repeatDeclarations.declare(spec) }
         if newSeed != initialState {
+            var work = 0
+            var replaced: [String: Set<String?>] = [:]
             let merged = StateMerge.merge(
                 current: store.peek(at: "") ?? .object([:]), oldSeed: initialState, newSeed: newSeed,
-                keyedArrays: Self.keyedArrays(in: previousPlan)
+                declarations: repeatDeclarations, work: &work, replaced: &replaced
             )
+            endLifetimesOfReplacedItems(replaced)
             initialState = newSeed
+            // The previous plan stays current until the re-plan below, so lifetimes whose items the
+            // merge moved end with their items' last positions.
+            replacingSpecState = true
             seeding { store.replace(with: merged) }
+            replacingSpecState = false
         }
         planDidChange(previous: previousPlan, previousState: previousState)
     }
 
-    /// The state arrays the plan expands with a `repeat.key`, so streamed state merges their
-    /// items by key (read from the plan, so bounded by the render limits).
-    private static func keyedArrays(in plan: RenderPlan?) -> [String: RepeatConfig] {
-        var arrays: [String: RepeatConfig] = [:]
-        for source in plan?.repeatSources ?? [] where source.config.key != nil {
-            arrays[source.pointer] = source.config
-        }
-        return arrays
-    }
-
     /// Re-plans after the spec (same root), the limits, the child policy or a repeated array
-    /// changed, and reconciles with the new plan: clears the validation state of fields no
-    /// longer planned (removed, rebound, cut off, or of a removed repeat item) and re-runs
-    /// validation for validated fields, whose checks may have changed; drops the local values of
-    /// instances no longer planned; stops watchers and container chains no longer planned.
-    /// Hidden-but-present fields keep their state.
+    /// changed, and reconciles with the new plan: ends the lifetimes the new plan doesn't tie to
+    /// their items (``InstanceLifetime``); clears the validation state of fields no longer planned
+    /// (removed, rebound, cut off, or of a removed repeat item) and re-runs validation for
+    /// validated fields, whose checks may have changed; stops watchers and container chains no
+    /// longer planned. Hidden-but-present fields keep their state.
     /// - Parameters:
     ///   - previous: the plan before the change (the current one when `nil`), and
     ///   - previousState: the state it was made with, so ending lifetimes record where their item was.
@@ -203,28 +212,28 @@ public final class FormSession {
         let previousState = previousState ?? store.peek(at: "") ?? .object([:])
         let plan = rebuildPlan()
         guard let spec else { return }
-        localValues.removeAll(
-            where: { plan.instance(at: $0) == nil },
-            lastScope: { Self.lastScope(at: $0, in: previous, state: previousState) }
-        )
+        reconcileLifetimes(previous: previous, previousState: previousState)
         cancelWatchers { watcher in
             spec.elements[watcher.key]?.watch.isEmpty != false || plan.watcherInstances[watcher] == nil
         }
         cancelContainerChains { plan.instance(at: $0) == nil }
         endReachedTokens = endReachedTokens.filter { plan.instance(at: $0.key) != nil }
         var mounts = MountResolver(plan: plan, spec: spec, state: store.peek(at: "") ?? .object([:]))
-        let declared = Set(FormField.fields(mounts: &mounts, includeHidden: true).map(\.validationKey))
+        let declared = Set(issuedFields(mounts: &mounts, includeHidden: true).map(\.validationKey))
         for key in validation.keysWithState where !declared.contains(key) {
             validation.reset(key)
         }
-        validation.removeInstances { !declared.contains(.instance($0)) }
-        for field in FormField.fields(mounts: &mounts) where validation.field(for: field).validated {
+        validation.removeRecords { key in
+            if case .pointer = key { return false }
+            return !declared.contains(key)
+        }
+        for field in issuedFields(mounts: &mounts) where validation.field(for: field).validated {
             validate(field)
         }
     }
 
     /// Where the repeat item of the instance at `path` was in `plan`, with its value in `state`.
-    private static func lastScope(at path: InstancePath, in plan: RenderPlan?, state: JSONValue) -> RepeatScope? {
+    static func lastScope(at path: InstancePath, in plan: RenderPlan?, state: JSONValue) -> RepeatScope? {
         guard let plan, let instance = plan.instance(at: path), let scope = plan.instances[instance].scope else { return nil }
         return RepeatScope(item: state.value(at: scope.basePath), index: scope.index, basePath: scope.basePath)
     }
@@ -243,13 +252,27 @@ public final class FormSession {
     /// currently visible and within ``renderLimits``: one per element outside a repeat, one per
     /// instance inside one. Lazy containers don't change it: every planned row counts, whether or
     /// not its view has been created.
+    ///
+    /// Each field holds the lifetime of the instance it was issued for (``InstanceLifetime``): a
+    /// field kept after that lifetime ended (its item removed, moved while ambiguous, its element
+    /// removed) validates and marks nothing, even when a new instance renders at the same place.
     public var visibleFields: [FormField] {
         guard var mounts = mountResolver() else { return [] }
-        return FormField.fields(mounts: &mounts)
+        return issuedFields(mounts: &mounts)
+    }
+
+    /// The fields among `mounts`' plan (``FormField/fields(mounts:includeHidden:)``), each holding
+    /// the lifetime of its instance (outside a repeat, of the field's first instance).
+    private func issuedFields(mounts: inout MountResolver, includeHidden: Bool = false) -> [FormField] {
+        let plan = mounts.plan
+        return FormField.fields(mounts: &mounts, includeHidden: includeHidden) { instance in
+            self.lifetime(at: plan.path(to: instance)).id
+        }
     }
 
     /// Runs validation for one field and records the result. A repeated field is validated
-    /// where its item is now; a field whose item is gone passes without recording anything.
+    /// where its item is now; a field whose instance's lifetime ended passes without recording
+    /// anything.
     @discardableResult
     public func validate(_ field: FormField) -> ValidationResult {
         guard let field = current(field) else { return .passed }
@@ -266,14 +289,18 @@ public final class FormSession {
         return result
     }
 
-    /// A repeated field as planned now (its item may have moved); `nil` when its instance is no
-    /// longer planned. Fields outside a repeat are returned as they are.
+    /// The field as its instance is planned now (a repeated field's item may have moved); `nil`
+    /// once the lifetime it was issued for ended. A field the host built (no lifetime) outside a
+    /// repeat is returned as it is.
     private func current(_ field: FormField) -> FormField? {
-        guard let instance = field.instance else { return field }
-        guard let spec, let element = spec.elements[field.key], case .some(let itemScope) = itemScope(at: instance) else {
-            return nil
-        }
-        return FormField(key: field.key, element: element, instance: instance, itemScope: itemScope)
+        guard let token = field.lifetime else { return field.instance == nil ? field : nil }
+        guard let lifetime = localValues.live(token) else { return nil }
+        guard field.instance != nil else { return field }
+        guard let spec, let element = spec.elements[field.key], case .some(let itemScope?) = itemScope(at: lifetime.path),
+              var current = FormField(key: field.key, element: element, instance: lifetime.path, itemScope: itemScope)
+        else { return nil }
+        current.lifetime = token
+        return current
     }
 
     /// Validates every visible field within ``renderLimits``; returns `true` when all pass
@@ -315,7 +342,10 @@ public final class FormSession {
     /// repeated array) re-plans first, so validation and watchers see the new items.
     private func stateDidChange(_ change: StateStore.Change) {
         guard spec != nil else { return }
-        if changeAffectsRepeats(change) { planDidChange(previous: renderPlanCache, previousState: change.oldState) }
+        endLifetimesOfMovedItems(change)
+        if !replacingSpecState, changeAffectsRepeats(change) {
+            planDidChange(previous: renderPlanCache, previousState: change.oldState)
+        }
         if !suppressFieldValidation {
             for field in visibleFields {
                 let valueChanged = change.oldState.value(at: field.path) != change.newState.value(at: field.path)
@@ -347,19 +377,20 @@ public final class FormSession {
         await actions.dispatch(bindings, datum: datum)
     }
 
-    /// Dispatches `elementKey`'s bindings for `event` for the instance `origin` (the element's
-    /// own, or a `List` row's). Inside a repeat, `$item` and `$index` params resolve at each
-    /// binding, after its confirmation, against where the instance's item is then; once the item is
-    /// gone, against its last value and index, and state built-ins addressing it by position stop
-    /// the chain (``ActionOrigin``). An event from an instance that already left the plan (a
-    /// retained row, a late callback) dispatches nothing.
+    /// Dispatches `elementKey`'s bindings for `event` for the instance whose lifetime is `origin`
+    /// (the element's own, or a `List` row's). An event of a lifetime that ended (a retained view, a
+    /// late callback) dispatches nothing, inside a repeat or not. Outside a repeat the bindings run
+    /// as a plain chain (params resolve before the confirmation, as in core). Inside one, `$item`
+    /// and `$index` params resolve at each binding, after its confirmation, against where the
+    /// instance's item is then; once the lifetime ended, against the item's last value and index,
+    /// and state built-ins whose destination depends on the item stop the chain (``ActionOrigin``).
     func emit(_ event: String, from elementKey: String, origin lifetime: InstanceLifetime, datum: JSONValue? = nil) async {
         guard let bindings = spec?.elements[elementKey]?.on[event] else { return }
-        guard !lifetime.path.items.isEmpty else { return await actions.dispatch(bindings, datum: datum) }
         guard lifetime.isLive else {
-            Logger.jsonRender.info("\(event, privacy: .public) from \(lifetime.path.description, privacy: .public) after it left the plan: ignored")
+            Logger.jsonRender.info("\(event, privacy: .public) from \(lifetime.path.description, privacy: .public) after its lifetime ended: ignored")
             return
         }
+        guard !lifetime.path.items.isEmpty else { return await actions.dispatch(bindings, datum: datum) }
         await actions.run(bindings, datum: datum, origin: origin(for: lifetime), while: { true })
     }
 
