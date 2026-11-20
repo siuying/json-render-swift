@@ -21,6 +21,9 @@ import OSLog
 /// `repeat` expands) the stream changes: such a list takes the streamed version, and the unsaved
 /// edits, drafts, errors and running chains of its rows are reset. A list the stream leaves
 /// alone stays exactly as the user and the app left it.
+///
+/// One session renders a whole app in the screen catalog (tabs, stacks, a sidebar, sheets), with
+/// navigation kept in its state; ``JSONRenderSession`` names it for that use.
 @MainActor
 @Observable
 public final class FormSession {
@@ -488,3 +491,6 @@ public final class FormSession {
         pending.continuation?.resume(returning: confirmed)
     }
 }
+
+/// The session of a rendered spec, form or app: another name for ``FormSession``.
+public typealias JSONRenderSession = FormSession

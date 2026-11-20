@@ -65,18 +65,19 @@ extension FormSession {
         return allValid
     }
 
-    /// Whether the `Tab` instance `tab` is its `TabView`'s selected tab: the one whose value equals
-    /// the tab view's `selection` (bound or unbound), else the first tab. A `Tab` outside a
-    /// `TabView` counts as selected.
+    /// Whether the `Tab` instance `tab` is its `TabView`'s selected tab, as the tab view shows it:
+    /// the tab whose value equals the tab view's `selection` (bound or unbound), else (nothing
+    /// selected, or a value no tab has) the first tab. A `Tab` outside a `TabView` counts as selected.
     func isSelectedTab(_ tab: Int, in plan: RenderPlan, spec: Spec, state: JSONValue) -> Bool {
         guard let parent = plan.instances[tab].parent, let tabView = spec.elements[plan.instances[parent].key],
-              tabView.type == NavigationElements.tabView, let element = spec.elements[plan.instances[tab].key] else { return true }
-        let value = NavigationElements.tabValue(key: plan.instances[tab].key, element: element)
-        guard let selection = tabSelection(parent, element: tabView, in: plan, state: state) else {
-            // Nothing selected: the first tab shows.
-            return plan.children[parent].first { spec.elements[plan.instances[$0].key]?.type == NavigationElements.tab } == tab
+              tabView.type == NavigationElements.tabView else { return true }
+        let tabs = plan.children[parent].filter { spec.elements[plan.instances[$0].key]?.type == NavigationElements.tab }
+        let value = { (instance: Int) in
+            JS.toString(NavigationElements.tabValue(key: plan.instances[instance].key, element: spec.elements[plan.instances[instance].key]!))
         }
-        return JS.toString(selection) == JS.toString(value)
+        let selection = tabSelection(parent, element: tabView, in: plan, state: state).map(JS.toString)
+        let selected = tabs.first { value($0) == selection } ?? tabs.first
+        return selected == tab
     }
 
     /// A `TabView` instance's selection: its bound value, its unbound value, or its literal prop.

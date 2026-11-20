@@ -72,9 +72,9 @@ struct ListRows {
     /// Called when the last visible row appears, with that row's lifetime as of the render that
     /// made it the end (``FormSession/containerEndReached(key:container:row:)``).
     var lastRowAppeared: (@MainActor (_ row: InstanceLifetime) -> Void)?
-    /// In a sidebar: the native selection, rows tagged with their selection value instead of
-    /// being buttons.
-    var nativeSelection: Binding<JSONValue?>?
+    /// In a sidebar: the native selection, rows tagged with their selection value's JSON text
+    /// (``nativeTag(_:)``) instead of being buttons.
+    var nativeSelection: Binding<String?>?
 
     /// The value a row stores in `selection`: its item's repeat key value, its index when the
     /// item has no key, or its element key outside a repeat.
@@ -119,13 +119,20 @@ struct ListRows {
         dispatch("delete", row: row)
     }
 
+    /// A row's tag in a native selection: its selection value as JSON text (macOS lists select by
+    /// plain tags such as strings, not by `JSONValue`s).
+    static func nativeTag(_ value: JSONValue) -> String {
+        value.jsonString()
+    }
+
     /// The native selection of a sidebar list: reads `selection` (`null` as none) and, when the
     /// platform selects a row, writes its value and dispatches `press` for that row.
-    func nativeSelection(writing selection: Binding<JSONValue?>) -> Binding<JSONValue?> {
+    func nativeSelection(writing selection: Binding<JSONValue?>) -> Binding<String?> {
         let list = self
         return Binding(
-            get: { selection.wrappedValue.flatMap { $0 == .null ? nil : $0 } },
-            set: { value in
+            get: { selection.wrappedValue.flatMap { $0 == .null ? nil : Self.nativeTag($0) } },
+            set: { tag in
+                let value = tag.flatMap { try? JSONValue(jsonString: $0) }
                 selection.wrappedValue = value ?? .null
                 // The selected row's press, as a tap on it dispatches it.
                 let session = list.list.session
@@ -179,7 +186,6 @@ struct ListRowModifier: ViewModifier {
         if rows.nativeSelection != nil {
             content
                 .environment(\.jsonRenderListRowIsSelected, selected)
-                .tag(Optional(value))
                 .modifier(DeleteSwipe(rows: rows, row: row))
         } else {
             tappableRow(content, row: row, value: value, selected: selected)

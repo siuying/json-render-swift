@@ -16,6 +16,10 @@ struct ListChildren: View {
     private struct Entry: Identifiable {
         let child: PlannedChild
         let id: InstancePath
+        /// In a natively selecting list: the row's identity there, its selection tag (macOS lists
+        /// select by the identity of the `ForEach` element), or its path when another row has the
+        /// same value.
+        var nativeID = ""
     }
 
     var body: some View {
@@ -25,7 +29,7 @@ struct ListChildren: View {
                 key: $0.key, item: $0.item, scope: $0.scope, itemFilter: $0.itemFilter, parent: parent, readsItem: false
             ) != nil
         }
-        let entries = visible.map { Entry(child: $0, id: parent.appending($0.key, item: $0.item)) }
+        let entries = entries(of: visible)
         let isSection = { (child: PlannedChild) in session.spec?.elements[child.key]?.type == "Section" }
         // `endReached` follows the last item row (rows from a repeat; a loading or footer row
         // doesn't count): here, or in the last Section that has item rows; and only while every
@@ -55,6 +59,11 @@ struct ListChildren: View {
                     row(child, isLast: complete && child.id == last?.id)
                 }
             }
+        } else if rows.nativeSelection != nil {
+            ForEach(entries, id: \.nativeID) { entry in
+                row(entry.child, isLast: complete && entry.child.id == last?.id)
+                    .tag(Optional(entry.nativeID))
+            }
         } else {
             ForEach(entries) { entry in
                 row(entry.child, isLast: complete && entry.child.id == last?.id)
@@ -62,6 +71,21 @@ struct ListChildren: View {
         }
     }
 
+
+    /// The visible children as entries; in a natively selecting list, with their native ids.
+    private func entries(of visible: [PlannedChild]) -> [Entry] {
+        var entries = visible.map { Entry(child: $0, id: parent.appending($0.key, item: $0.item)) }
+        guard rows.nativeSelection != nil else { return entries }
+        let tags = entries.map {
+            ListRows.nativeTag(rows.selectionValue(key: $0.child.key, item: $0.child.item, parent: parent, scope: $0.child.scope))
+        }
+        var counts: [String: Int] = [:]
+        for tag in tags { counts[tag, default: 0] += 1 }
+        for index in entries.indices {
+            entries[index].nativeID = counts[tags[index]] == 1 ? tags[index] : "path:\(entries[index].id)"
+        }
+        return entries
+    }
 
     private func row(_ child: PlannedChild, isLast: Bool) -> some View {
         let isLast = isLast && !node.isCut
