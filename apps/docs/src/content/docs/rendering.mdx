@@ -60,7 +60,7 @@ None of these steps throws. Malformed props, wrong types and dangling keys degra
 | `Section` | `Section` | `header` and `footer` become text in the section header and footer. |
 | `VStack` | `VStack` | `alignment` `leading`, `center` (default) or `trailing`; `spacing` in points. |
 | `HStack` | `HStack` | `alignment` `top`, `center` (default) or `bottom`; `spacing` in points. |
-| `Text` | `Text` | `style` maps to the matching `Font` text style; `color` to `.primary`, `.secondary`, `.tint` (`accent`) or a system color. Without `color` the text uses the surrounding foreground style (primary by default). |
+| `Text` | `Text` | `style` maps to the matching `Font` text style; `color` to `.primary`, `.secondary`, `.tint` (`accent`) or a system color. Without `color` the text is `.primary`. |
 | `LabeledContent` | `LabeledContent` | `label` and `value` as strings. |
 | `Divider` | `Divider` | No props. |
 | `TextField` | `TextField` | `label` shows as a caption above the field (form rows hide `TextField` labels); `placeholder` is the prompt. `multiline` uses a vertical axis with 3+ lines, or `1...lineLimit`. Focus loss counts as blur. Return emits `submit`. |
