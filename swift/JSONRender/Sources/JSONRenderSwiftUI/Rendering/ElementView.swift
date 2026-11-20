@@ -89,9 +89,9 @@ public struct ElementChildren: View {
     @Environment(\.jsonRenderListRows) private var listRows
     /// The path of the element whose children these are.
     let parent: InstancePath
-    /// Called when the last visible row appears, with its path, the path of the container it is
-    /// in and the number of planned rows (see ``endReached(_:)``).
-    var lastChildAppeared: (@MainActor (_ last: InstancePath, _ count: Int) -> Void)?
+    /// Called when the last visible row appears, with that row's lifetime as of the render that
+    /// made it the end (see ``endReached(_:)``).
+    var lastChildAppeared: (@MainActor (_ row: InstanceLifetime) -> Void)?
 
     @Environment(FormSession.self) private var session
 
@@ -110,10 +110,13 @@ public struct ElementChildren: View {
                     let last = session.lastVisibleRow(of: node, parent: parent)?.id
                     let complete = session.collectionIsComplete(parent)
                     ForEach(node.children) { child in
+                        let isLast = complete && child.id == last
+                        // The end row's lifetime as of this render: a callback from a row that has
+                        // since been retired or stopped being the end runs nothing.
+                        let row = isLast ? session.lifetime(at: parent.appending(child.key, item: child.item)) : nil
                         ElementView(child: child, parent: parent)
-                            .modifier(EndReachedTrigger(isLast: complete && child.id == last) {
-
-                                lastChildAppeared(parent.appending(child.key, item: child.item), node.rowCount)
+                            .modifier(EndReachedTrigger(isLast: isLast) {
+                                if let row { lastChildAppeared(row) }
                             })
                     }
                 } else {
@@ -134,7 +137,7 @@ public struct ElementChildren: View {
 
 /// Runs `reached` when its row is the end of its container while on screen: when it appears as
 /// the end, or becomes the end while shown (a later row hidden or removed). The session decides
-/// whether that end is new (``FormSession/containerEndReached(key:container:last:count:)``).
+/// whether that end is new (``FormSession/containerEndReached(key:container:row:)``).
 struct EndReachedTrigger: ViewModifier {
     let isLast: Bool
     let reached: @MainActor () -> Void

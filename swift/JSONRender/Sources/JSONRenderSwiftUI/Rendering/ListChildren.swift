@@ -41,7 +41,6 @@ struct ListChildren: View {
             }
             : nil
         let last = endsHere ? itemRows.last ?? (lastSection == nil ? visible.last : nil) : nil
-        let count = itemRows.isEmpty ? visible.count : itemRows.count
         if visible.contains(where: isSection) {
             ForEach(entries) { entry in
                 let child = entry.child
@@ -52,21 +51,25 @@ struct ListChildren: View {
                             complete: complete
                         ))
                 } else {
-                    row(child, isLast: complete && child.id == last?.id, count: count)
+                    row(child, isLast: complete && child.id == last?.id)
                 }
             }
         } else {
             ForEach(entries) { entry in
-                row(entry.child, isLast: complete && entry.child.id == last?.id, count: count)
+                row(entry.child, isLast: complete && entry.child.id == last?.id)
             }
         }
     }
 
 
-    private func row(_ child: PlannedChild, isLast: Bool, count: Int) -> some View {
-        ListRow(child: child, parent: parent, rows: rows)
-            .modifier(EndReachedTrigger(isLast: isLast && !node.isCut) {
-                rows.lastRowAppeared?(parent.appending(child.key, item: child.item), count)
+    private func row(_ child: PlannedChild, isLast: Bool) -> some View {
+        let isLast = isLast && !node.isCut
+        // The end row's lifetime as of this render: a callback from a row that has since been
+        // retired or stopped being the end runs nothing.
+        let row = isLast ? session.lifetime(at: parent.appending(child.key, item: child.item)) : nil
+        return ListRow(child: child, parent: parent, rows: rows)
+            .modifier(EndReachedTrigger(isLast: isLast) {
+                if let row { rows.lastRowAppeared?(row) }
             })
     }
 }

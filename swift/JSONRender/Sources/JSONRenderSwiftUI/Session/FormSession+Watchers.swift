@@ -137,22 +137,55 @@ extension FormSession {
         return true
     }
 
-    /// A container's last visible row appeared (`last`, its full path, inside the container or one
-    /// of its sections): runs its `endReached` bindings, once per distinct last row and row count
-    /// (per container lifetime), superseding a run still in progress. Nothing runs while the
-    /// collection is incomplete (``collectionIsComplete(_:)``) or any container between it and the
-    /// row has children cut off: more items could not show.
-    func containerEndReached(key: String, container lifetime: InstanceLifetime, last: InstancePath, count: Int) {
+    /// A container's last visible row appeared (`row`: that row's lifetime as the view rendering it
+    /// had it, inside the container or one of its sections): runs its `endReached` bindings, once
+    /// per distinct end (per container lifetime, end row lifetime and row count), superseding a run
+    /// still in progress. Nothing runs for a row whose lifetime ended or that is not the
+    /// container's end now (``endRow(of:)``: a late callback from a retired or superseded row), or
+    /// while the collection is incomplete (``collectionIsComplete(_:)``) or any container between
+    /// it and the row has children cut off: more items could not show.
+    func containerEndReached(key: String, container lifetime: InstanceLifetime, row: InstanceLifetime) {
         let path = lifetime.path
-        guard lifetime.isLive, last.count > path.count, collectionIsComplete(path) else { return }
+        let last = row.path
+        guard lifetime.isLive, row.isLive, last.count > path.count, collectionIsComplete(path),
+              let end = endRow(of: path), end.path == last else { return }
         for depth in path.count..<last.count {
             let ancestor = InstancePath(scope: last.scope, steps: Array(last.steps.prefix(depth)))
             if planNode(at: ancestor)?.isCut != false { return }
         }
-        let token = EndReachedToken(container: lifetime.id, last: last, count: count)
+        let token = EndReachedToken(container: lifetime.id, row: row.id, count: end.count)
         guard endReachedTokens[path] != token else { return }
         endReachedTokens[path] = token
         runContainerEvent("endReached", key: key, container: lifetime)
+    }
+
+    /// The row whose appearance runs the collection's `endReached` now, with the row count it is
+    /// the end of: the last visible repeat item row (else the last visible row); in a `List`, the
+    /// list's own last visible item row, else the last visible item row of its last `Section` that
+    /// has one (counting that section's item rows), else its last visible row that is not a
+    /// `Section`. Mirrors what the collection views render as the end.
+    func endRow(of container: InstancePath) -> (path: InstancePath, count: Int)? {
+        guard let node = planNode(at: container), let key = container.steps.last?.key else { return nil }
+        guard spec?.elements[key]?.type == "List" else {
+            return lastVisibleRow(of: node, parent: container).map { (container.appending($0.key, item: $0.item), node.rowCount) }
+        }
+        return listEnd(of: node, parent: container)
+    }
+
+    private func listEnd(of node: PlanNode, parent: InstancePath) -> (path: InstancePath, count: Int)? {
+        let isSection = { (child: PlannedChild) in self.spec?.elements[child.key]?.type == "Section" }
+        let visible = node.children.filter {
+            visibleInstance(key: $0.key, item: $0.item, scope: $0.scope, itemFilter: $0.itemFilter, parent: parent, readsItem: false) != nil
+        }
+        let itemRows = visible.filter { $0.item != nil && !isSection($0) }
+        if let last = itemRows.last { return (parent.appending(last.key, item: last.item), itemRows.count) }
+        for section in visible.reversed() where isSection(section) {
+            let path = parent.appending(section.key, item: section.item)
+            guard let sectionNode = planNode(at: path), lastVisibleRow(of: sectionNode, parent: path)?.item != nil else { continue }
+            return listEnd(of: sectionNode, parent: path)
+        }
+        guard let last = visible.last, !isSection(last) else { return nil }
+        return (parent.appending(last.key, item: last.item), visible.count)
     }
 
     func cancelContainerChains(where shouldCancel: (InstancePath) -> Bool) {
@@ -167,9 +200,9 @@ extension FormSession {
 struct EndReachedToken: Hashable {
     /// The container's lifetime (a new lifetime at the same path starts afresh).
     let container: UInt64
-
-    /// The full path of the last row (so a row in another section is another end).
-    let last: InstancePath
+    /// The end row's lifetime: another lifetime at the same path (another item, or the same item
+    /// after its lifetime ended) is another end.
+    let row: UInt64
     let count: Int
 }
 

@@ -55,7 +55,9 @@ struct ListRows {
     /// Whether every row of the list is planned (``FormSession/collectionIsComplete(_:)``), as the
     /// list worked it out for its sections.
     var endIsComplete = true
-    var lastRowAppeared: (@MainActor (_ last: InstancePath, _ count: Int) -> Void)?
+    /// Called when the last visible row appears, with that row's lifetime as of the render that
+    /// made it the end (``FormSession/containerEndReached(key:container:row:)``).
+    var lastRowAppeared: (@MainActor (_ row: InstanceLifetime) -> Void)?
 
     /// The value a row stores in `selection`: its item's repeat key value, its index when the
     /// item has no key, or its element key outside a repeat.
@@ -177,8 +179,8 @@ extension ListComponent {
         if element.on["endReached"] != nil {
             let context = context
             rows.endReachedContainer = context.path
-            rows.lastRowAppeared = { last, count in
-                context.session.containerEndReached(key: context.key, container: context.lifetime, last: last, count: count)
+            rows.lastRowAppeared = { row in
+                context.session.containerEndReached(key: context.key, container: context.lifetime, row: row)
             }
         }
         return rows
@@ -317,8 +319,8 @@ extension ElementChildren {
         let session = container.session
         let key = container.key
         let lifetime = container.lifetime
-        copy.lastChildAppeared = { last, count in
-            session.containerEndReached(key: key, container: lifetime, last: last, count: count)
+        copy.lastChildAppeared = { row in
+            session.containerEndReached(key: key, container: lifetime, row: row)
         }
         return copy
     }

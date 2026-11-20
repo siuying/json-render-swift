@@ -157,4 +157,58 @@ struct IdentityRoundThreeTests {
         #expect(session.store.peek(at: "/groups/0/rows/0/seen") == true, "g2's own watcher marks g2's row")
         #expect(session.store.peek(at: "/groups/0/rows/0/id") == "q")
     }
+
+    // MARK: D. endReached
+
+    private func feed(key: String?, items: JSONValue) -> Spec {
+        var config: [String: JSONValue] = ["statePath": "/items"]
+        if let key { config["key"] = .string(key) }
+        return screenSpec([
+            "root": ["type": "ScrollView", "children": ["list"]],
+            "list": ["type": "LazyVStack", "on": ["endReached": ["action": "loadMore"]], "repeat": .object(config), "children": ["row"]],
+            "row": ["type": "Text", "props": ["content": ["$item": "title"]]],
+        ], state: ["items": items])
+    }
+
+    private func feedRow(_ item: ItemIdentity) -> InstancePath {
+        InstancePath(scope: .main, steps: [.init(key: "root"), .init(key: "list"), .init(key: "row", item: item)])
+    }
+
+    /// A row that is no longer the end (a stale view's callback), or whose lifetime ended, runs
+    /// nothing; the current end does.
+    @Test func endReachedRunsOnlyForTheCurrentEndRow() async {
+        let session = FormSession(spec: feed(key: "id", items: [["id": "a", "title": "A"], ["id": "b", "title": "B"]]))
+        var loads = 0
+        session.actions.register("loadMore") { _, _ in loads += 1 }
+        let container = session.lifetime(at: ["root", "list"])
+        let b = session.lifetime(at: feedRow(.key("b", occurrence: 0)))
+        session.store.set([["id": "a", "title": "A"], ["id": "b", "title": "B"], ["id": "c", "title": "C"]], at: "/items")
+        session.containerEndReached(key: "list", container: container, row: b)
+        await settle()
+        #expect(loads == 0, "b is not the end any more")
+        let c = session.lifetime(at: feedRow(.key("c", occurrence: 0)))
+        session.store.set([["id": "a", "title": "A"], ["id": "b", "title": "B"]], at: "/items")
+        session.containerEndReached(key: "list", container: container, row: c)
+        await settle()
+        #expect(loads == 0, "c was removed")
+        session.containerEndReached(key: "list", container: container, row: session.lifetime(at: feedRow(.key("b", occurrence: 0))))
+        #expect(await eventually { loads == 1 })
+    }
+
+    /// Two lifetimes of the end row at the same path and count (a keyless last row replaced by
+    /// another item) are two ends.
+    @Test func anotherLifetimeAtTheSameEndReArmsEndReached() async {
+        let session = FormSession(spec: feed(key: nil, items: [["title": "X"], ["title": "Y"]]))
+        var loads = 0
+        session.actions.register("loadMore") { _, _ in loads += 1 }
+        let container = session.lifetime(at: ["root", "list"])
+        session.containerEndReached(key: "list", container: container, row: session.lifetime(at: feedRow(.index(1))))
+        #expect(await eventually { loads == 1 })
+        session.containerEndReached(key: "list", container: container, row: session.lifetime(at: feedRow(.index(1))))
+        await settle()
+        #expect(loads == 1, "the same end runs once")
+        session.store.set([["title": "X"], ["title": "Z"]], at: "/items")
+        session.containerEndReached(key: "list", container: container, row: session.lifetime(at: feedRow(.index(1))))
+        #expect(await eventually { loads == 2 }, "Z is another end than Y")
+    }
 }
