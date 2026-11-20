@@ -20,6 +20,7 @@ import {
   styleModifierProps,
 } from "../../../../packages/swift/src/screen-style";
 import { pdfFormComponentDefinitions } from "../../../../packages/swift/src/pdf-forms";
+import { screenActionDefinitions } from "../../../../packages/swift/src/screen-navigation";
 
 type ZodLike = { _zod: { def: Record<string, unknown> & { type: string } } };
 
@@ -181,6 +182,15 @@ export const actions: ActionInfo[] = Object.entries(actionDefinitions).map(([nam
   description: def.description,
   params: rows(def.params),
 }));
+
+/** The actions only the screen catalog has (navigation), and its scoped `submit`. */
+export const screenActions: ActionInfo[] = Object.entries(screenActionDefinitions)
+  .filter(([name]) => !(name in actionDefinitions) || name === "submit")
+  .map(([name, def]) => ({
+    name,
+    description: def.description,
+    params: rows(def.params),
+  }));
 
 export const checkTypes = builtInCheckTypes.map((type) => ({
   type,

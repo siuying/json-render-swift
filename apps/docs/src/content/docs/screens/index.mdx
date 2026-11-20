@@ -1,6 +1,6 @@
 ---
 title: Screens
-description: The swiftui-screen catalog generates general SwiftUI screens (dashboards, details, profiles, lists, feeds, galleries, onboarding, settings) from layout, collection, display and action components, styled with a fixed set of tokens.
+description: The swiftui-screen catalog generates general SwiftUI screens (dashboards, details, profiles, lists, feeds, galleries, onboarding, settings) and whole apps of them (tabs, stack navigation, a sidebar, sheets), styled with a fixed set of tokens.
 ---
 
 import { Aside } from "@astrojs/starlight/components";
@@ -8,7 +8,7 @@ import ComponentTable from "../../../components/ComponentTable.astro";
 import Screenshot from "../../../components/Screenshot.astro";
 import Screenshots from "../../../components/Screenshots.astro";
 
-The `swiftui-screen` catalog generates whole SwiftUI screens rather than forms: dashboards, detail and summary pages, profiles, onboarding, settings and empty states. A screen is laid out from stacks, scroll views, grids and cards, shows text, Markdown, symbols, bundled images, badges and progress, and runs the same actions as a form. Every forms and chart component is part of it too, so a screen can hold inputs, a `Form` or a chart.
+The `swiftui-screen` catalog generates whole SwiftUI screens rather than forms: dashboards, detail and summary pages, profiles, onboarding, settings and empty states. A screen is laid out from stacks, scroll views, grids and cards, shows text, Markdown, symbols, bundled images, badges and progress, and runs the same actions as a form. Every forms and chart component is part of it too, so a screen can hold inputs, a `Form` or a chart. Screens combine into apps: a `TabView`, a `NavigationStack` that pushes screens, a `NavigationSplitView` with a sidebar, and `Sheet`s, all in one spec with navigation kept in state ([Apps and Navigation](/json-render-swift/screens/navigation/)).
 
 <Screenshots>
   <Screenshot name="screen-dashboard.png" alt="A dashboard: a large title, a 2 by 2 grid of stat cards, a bar chart in a card and an expanded list of recent activity" caption="fixtures/screens/dashboard.json" width={260} />
@@ -87,7 +87,7 @@ struct GeneratedScreen: View {
 }
 ```
 
-The root can be any component. Most screens use a `ScrollView` with one `VStack`; data-entry screens use a `Form` with `Section`s as the root, exactly like the forms catalog; list screens use a `List`.
+The root can be any component. Most screens use a `ScrollView` with one `VStack`; data-entry screens use a `Form` with `Section`s as the root, exactly like the forms catalog; list screens use a `List`. An app's root is a `TabView`, a `NavigationStack` or a `NavigationSplitView`.
 
 ## Components
 
@@ -111,6 +111,7 @@ Generated specs can be large or deliberately hostile. `JSONRenderView` renders a
 
 ## Next
 
+- [Apps and Navigation](/json-render-swift/screens/navigation/): stacks, tabs, a sidebar, sheets, toolbars and scoped submits.
 - [Screen components](/json-render-swift/screens/components/): props and rendering of each component.
 - [Styling](/json-render-swift/screens/styling/): tokens, modifier props and themes.
 - [Generating screens](/json-render-swift/guides/generating-screens/): prompts, edits and validation.

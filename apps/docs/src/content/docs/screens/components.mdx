@@ -1,11 +1,65 @@
 ---
 title: Screen Components
-description: Props, events and rendering of the swiftui-screen components - ScrollView, stacks, Grid, Card, DisclosureGroup, List, lazy stacks, LazyVGrid, Text, Markdown, Label, Icon, Image, Badge, ProgressView and Button.
+description: Props, events and rendering of the swiftui-screen components - NavigationStack, TabView, NavigationSplitView, Sheet, toolbars, ScrollView, stacks, Grid, Card, DisclosureGroup, List, lazy stacks, LazyVGrid, Text, Markdown, Label, Icon, Image, Badge, ProgressView and Button.
 ---
 
 import ComponentTable from "../../../components/ComponentTable.astro";
 
 Each component below is rendered by `ComponentRegistry.screen`. Every component also accepts the [style modifiers](/json-render-swift/screens/styling/) (`padding`, `frame`, `background`, …), which are left out of the tables. Spacing props take a spacing token (`"none"`, `"xs"`, `"sm"`, `"md"`, `"lg"`, `"xl"`) or a number of points.
+
+## App structure
+
+These build apps out of screens; [Apps and Navigation](/json-render-swift/screens/navigation/) shows how they fit together.
+
+### NavigationStack
+
+<ComponentTable catalog="swiftui-screen" name="NavigationStack" />
+
+A SwiftUI `NavigationStack` whose path is the state array `path` binds: entries `{ "id", "route", "params"? }`. Its children are its root screen, except its `NavigationDestination` children, one of which shows per entry, chosen by the entry's `route`. `title` names the root screen; its `ToolbarItem` children go in the root screen's toolbar. The back button and swipe write the shorter path back.
+
+### NavigationDestination
+
+<ComponentTable catalog="swiftui-screen" name="NavigationDestination" />
+
+A screen of the `NavigationStack` it is a child of, pushed once per path entry with its `route`. Inside it, `{ "$item": "params/name" }` reads the entry's params. `title` names it; its `ToolbarItem` children go in its toolbar. What a pushed screen holds is dropped when it is popped.
+
+### NavigationLink
+
+<ComponentTable catalog="swiftui-screen" name="NavigationLink" />
+
+A button that runs its `press` bindings, then pushes `route` with `params` (resolved like action params when it is tapped) onto `stack`, or the nearest stack. Its children are its label, else `label` and `systemImage`. In a `List` row it shows a disclosure chevron on iOS.
+
+### TabView and Tab
+
+<ComponentTable catalog="swiftui-screen" name="TabView" />
+
+<ComponentTable catalog="swiftui-screen" name="Tab" />
+
+A SwiftUI `TabView` (a tab bar on iPhone, the platform's tab style on Mac) over its `Tab` children; other children are ignored. `selection` stores the selected tab's `value` (its element key by default). A tab's `badge` is a count or short text. Every tab keeps its state while another is shown.
+
+### NavigationSplitView
+
+<ComponentTable catalog="swiftui-screen" name="NavigationSplitView" />
+
+A sidebar (its first child) and a detail column (its last); with three children the middle one is a content column. A `List` in the sidebar with `selection` selects natively, and on an iPhone the split view collapses into a stack.
+
+### Sheet
+
+<ComponentTable catalog="swiftui-screen" name="Sheet" />
+
+A modal screen with its own `title` and toolbar, shown while `isPresented` is `true` or `item` is not `null`. Put it as a child of the screen that presents it: it is attached there, not laid out. Dismissing it, by `dismiss`, a swipe or Escape, writes `false` (and `null`) back and drops what it held. `style` `"fullScreenCover"` covers the screen on iOS; `"popover"` points at the sheet's parent. `detents` `["medium", "large"]` make it resizable on iPhone.
+
+### ToolbarItem
+
+<ComponentTable catalog="swiftui-screen" name="ToolbarItem" />
+
+Puts its child, a `Button` or `Menu`, in the toolbar of the screen it is a child of, at `placement` (`"cancellation"` and `"confirmation"` for a sheet's Cancel and Save). It is not laid out where it is listed.
+
+### Menu
+
+<ComponentTable catalog="swiftui-screen" name="Menu" />
+
+A button that shows its child `Button`s and `Divider`s as a menu.
 
 ## Layout
 

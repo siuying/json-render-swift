@@ -3,6 +3,8 @@ title: Actions
 description: Bind component events to actions, the exact behaviour of each built-in action, confirmation dialogs, onSuccess and onError, and host action handlers in Swift.
 ---
 
+import ActionTable from "../../components/ActionTable.astro";
+
 import { Aside } from "@astrojs/starlight/components";
 
 Actions are what a form does: write state, validate and submit, show an alert, or call your app. This page covers the `on` field, the binding format, every built-in action, confirmations, follow-ups and host handlers.
@@ -86,9 +88,9 @@ Params are resolved against the live state when each binding runs, not when the 
 The dispatcher looks up an action name in this order:
 
 1. **State built-ins:** `setState`, `pushState`, `removeState`, `resetForm`. Hosts can't override these.
-2. **`submit`:** validates every visible field. Only when all pass does the host's `submit` handler run.
+2. **`submit`:** validates the visible fields of its scope. Only when all pass does the host's `submit` handler run.
 3. **Host handlers:** registered with `.onJSONRenderAction` or `session.actions.register`.
-4. **Platform built-ins the host may override:** `showAlert`, `openURL`.
+4. **Built-ins the host may override:** `showAlert`, `openURL`, and the screen catalog's navigation actions `push`, `pop`, `popToRoot`, `selectTab`, `present` and `dismiss` (see [Navigation actions](#navigation-actions)).
 5. **Anything else** is logged and ignored.
 
 Unknown actions are logged with `os.Logger` (subsystem `JSONRenderSwiftUI`, category `runtime`) as `No handler registered for action: <name>`. They complete normally: the chain continues and `onSuccess` runs.
@@ -148,7 +150,9 @@ The reset doesn't trigger change-validation, but it does fire [watchers](/json-r
 { "action": "submit", "params": { "data": { "$state": "/form" } } }
 ```
 
-Validates every visible field with `checks` and marks them validated, so their errors show. If any field fails, the chain stops. Otherwise your `submit` handler runs with the resolved params. Without a `submit` handler, the action is logged and completes. See [Validation](/json-render-swift/validation/#submit).
+Validates every visible field with `checks` in its scope and marks them validated, so their errors show. If any field fails, the chain stops. Otherwise your `submit` handler runs with the resolved params. Without a `submit` handler, the action is logged and completes. See [Validation](/json-render-swift/validation/#submit).
+
+The scope is the `Form` around the element that ran the action. In the screen catalog, without a `Form`, it is the screen the element is on: a `Sheet`, a `Tab` or a pushed screen. Fields on another screen, and in a tab that isn't selected, are never validated, so a field the user can't see never blocks a submit. In a plain form that is every field, as before. The screen catalog's `scope` param names the element whose fields to validate instead. See [Submitting one screen](/json-render-swift/screens/navigation/#submitting-one-screen).
 
 ### `showAlert`
 
@@ -168,6 +172,14 @@ Opens `url` with the SwiftUI `openURL` environment action of the `JSONRenderView
 
 Register a handler named `showAlert` or `openURL` to replace the built-in behaviour, for example to open links in an in-app browser.
 
+### Navigation actions
+
+The [screen catalog](/json-render-swift/screens/navigation/) adds actions that move through an app. Each is a validated write to the navigation state the spec binds (a stack's `path`, a tab view's `selection`, a sheet's `isPresented` or `item`), so it is replayable and observable like any state write. Without a named target, each acts on the stack, tab view or sheet nearest to the element that ran it.
+
+<ActionTable catalog="swiftui-screen" />
+
+An action that can't act (an unknown route or tab, no stack or sheet, a full path) throws a `NavigationError`: the binding's `onError` runs, or the chain stops. Register a handler under one of these names to intercept it: it gets the params with the target resolved (`stack`, `tabView` or `sheet`), and can veto the navigation by returning, or perform it with `try session.navigate(name, params: params)`.
+
 ## Chains and halting
 
 A chain is the bindings of one event (or one [watcher](/json-render-swift/watchers/)), run one at a time. Each binding waits for the previous one, including its host handler and follow-ups. The chain stops when:
@@ -175,7 +187,7 @@ A chain is the bindings of one event (or one [watcher](/json-render-swift/watche
 - `submit` fails validation,
 - the user cancels a confirmation, or
 - a host handler throws and the binding has no `onError`. The error is logged, or
-- the chain belongs to a repeat item that something other than the chain removed or replaced meanwhile (see [Lists and repeat](/json-render-swift/guides/lists-and-repeat/)).
+- the chain belongs to a repeat item that something other than the chain removed or replaced meanwhile (see [Lists and repeat](/json-render-swift/guides/lists-and-repeat/)), or to a screen or sheet that something other than the chain popped or dismissed (see [Apps and Navigation](/json-render-swift/screens/navigation/)).
 
 When a binding has an `onError`, the error counts as handled: the `onError` follow-up runs and the chain continues, unless the follow-up is itself an action that halts.
 

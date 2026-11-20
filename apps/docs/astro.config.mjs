@@ -94,6 +94,7 @@ export default defineConfig({
           label: "Screens",
           items: [
             { label: "Overview", slug: "screens" },
+            "screens/navigation",
             "screens/components",
             "screens/styling",
           ],
