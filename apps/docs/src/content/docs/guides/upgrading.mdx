@@ -1,0 +1,141 @@
+---
+title: Upgrading Forms Hosts
+description: What an app that renders forms notices when it updates to the release with screens, lists and navigation, what stays the same, and a checklist for the update.
+---
+
+This page is for apps that render forms: specs generated with the `swiftui` catalog, shown by `JSONRenderView` with `ComponentRegistry.standard`. The release that adds the [screen catalog](/json-render-swift/screens/), `repeat` lists and navigation keeps the forms catalog, its prompt and the API you call. The runtime underneath now bounds how much of a spec it renders, plans each element instance once for rendering, validation and `watch`, and refuses some hostile input.
+
+Most forms render and behave exactly as before. The differences below show up only with specs that nest more than 16 levels, list fields under components that don't render children, use `repeat`, bind a navigation action name, or write far past the end of an array. A few affect custom components and state observers.
+
+## What stays the same
+
+- **The forms catalog.** The same components, props, events, actions and check types. `validateSpec` and `autoFixSpec` report the same issues for a forms spec: the new checks (a `repeat` path with a non-canonical index, navigation warnings) apply only to catalogs that declare `repeat` or `NavigationStack`.
+- **The system prompt.** The forms prompt is byte for byte the same, so generation doesn't change.
+- **The spec format** and the [JSONL stream](/json-render-swift/streaming/). `SpecStreamCompiler` is unchanged.
+- **The public API.** Nothing was removed, renamed or deprecated. New parameters have defaults, so existing calls compile: `FormSession(spec:validators:renderLimits:)`, `register(_:acceptsChildren:content:)`, `.jsonRenderComponent(_:acceptsChildren:content:)`, and `Validation.run(..., scope:)`. `FieldValidation.path` is now a read-only `var` instead of a `let`.
+- **Session behaviour.** These scenarios produce the same results as the previous release, checked by tests that replay them through the public API:
+  - `change`, `blur` and `submit` validation, including cross-field checks, `requiredIf` and hidden fields;
+  - every visible field that has been validated is re-checked on each state change, plus `validateOn: "change"` fields whose value changed;
+  - `submit` in a spec without navigation validates every visible field, including fields beside the `Form` (a `Form` is not a boundary); a throwing handler runs `onError`;
+  - `resetForm`, with and without `statePath`;
+  - same-root streamed updates merge new state without overwriting what the user entered;
+  - assigning a spec equal to the current one does nothing (it is now a constant-time check);
+  - writing the value a pointer already holds notifies nobody;
+  - `watch` bindings, confirmations, `onSuccess` and `onError` follow-ups, and `session.perform(_:params:)`;
+  - a `FormField` kept from `visibleFields` still validates and marks its pointer after a spec with a new root loads, and `FormField(key:element:)` equals the session's field for the same element.
+- **PDF.** `PDFRenderer` and the PDF catalog are unchanged, apart from the `repeat` path rule under [`repeat` renders](#repeat-renders-in-jsonrenderview).
+
+## What changed
+
+### Render limits
+
+Before, the SwiftUI renderer and the session walked the whole element graph: only reference cycles and keys listed twice in one `children` array were skipped. Now every `FormSession` has `RenderLimits`, and rendering, validation, `submit` and `watch` all stop at the same place:
+
+| Limit | Default | What it bounds |
+|---|---|---|
+| `maxDepth` | 16 | Levels that render, the root included. |
+| `maxElements` | 10,000 | Rendered element instances, and separately child references that render nothing (missing, cyclic or repeated keys). |
+| `maxNestedFrames` | 8 | Applied `frame` modifiers along one path. Only the screen registry applies `frame`, so forms never reach it. |
+
+Past a limit, the remaining children of each affected parent are replaced by one placeholder: a caption in DEBUG builds, nothing in release builds. A warning is logged under the `JSONRenderSwiftUI` subsystem, and `session.isRenderTruncated` is `true`. An element that is cut off doesn't render, isn't validated (so a required field there never blocks `submit`), and its `watch` doesn't fire.
+
+Typical forms nest 3 to 6 levels and never reach the limits. If yours nest deeper, raise them:
+
+```swift
+let session = FormSession(spec: spec, renderLimits: RenderLimits(maxDepth: 32))
+// or later:
+session.renderLimits.maxDepth = 32
+```
+
+Values below 1 are raised to 1, so the limits can't be switched off. See [Render limits](/json-render-swift/rendering/#render-limits).
+
+### Children of components that don't render children
+
+Before, every child reference counted for validation and `watch`, whether or not its parent drew it. A `TextField` listed under a `Text` wasn't drawn, but it was validated (a required one blocked `submit`) and its `watch` fired.
+
+Now an element's children are part of the form only when its component renders children. Built-in components follow their catalog definition: `Form`, `Section`, `VStack` and `HStack` render children; inputs, `Text`, `LabeledContent`, `Divider`, `Button` and the charts don't. A component you register renders children unless you pass `acceptsChildren: false`. A type the view's registry has no renderer for renders a placeholder and none of its children. Children that aren't rendered aren't validated, aren't watched, and don't count towards the limits. `validateSpec` doesn't report children listed under such a component, so check your fixtures for them.
+
+Until a `JSONRenderView` for the session has appeared, the session only excludes the built-in childless types, so `validateAll()` called before the form is shown can still include fields under an unknown type. See [Children](/json-render-swift/guides/custom-components/#children).
+
+### `repeat` renders in JSONRenderView
+
+The forms prompt doesn't teach `repeat` and the forms validator ignores the field, so generated forms don't use it. A spec that has it anyway renders differently. Before, the SwiftUI renderer ignored `repeat`: an element's children rendered once, and `$item` resolved to nothing. Now `JSONRenderView` renders the children once per item of the state array, also with `ComponentRegistry.standard`:
+
+```json
+{
+  "root": "form",
+  "elements": {
+    "form": { "type": "Form", "props": { "title": "Guests" }, "children": ["guests"] },
+    "guests": {
+      "type": "VStack",
+      "props": { "alignment": "leading" },
+      "repeat": { "statePath": "/guests", "key": "id" },
+      "children": ["guest"]
+    },
+    "guest": { "type": "Text", "props": { "content": "Guest" }, "children": [] }
+  },
+  "state": { "guests": [{ "id": "a" }, { "id": "b" }, { "id": "c" }] }
+}
+```
+
+This renders three `Guest` lines where the previous release rendered one. A field inside a `repeat` becomes one field per item, each validated on its own, and a `watch` inside one runs per item. When a same-root streamed update changes an array that a `repeat` renders, the streamed array replaces the live one (edits to its items are dropped) instead of being merged by index. Arrays no `repeat` renders merge as before.
+
+A `statePath` with an index written non-canonically, such as `/groups/01/rows`, renders nothing. This also applies to `repeat` in PDF specs, which the previous release rendered; the TypeScript validator reports it as `invalid_repeat` for catalogs that declare `repeat`. See [Lists and repeat](/json-render-swift/screens/lists/).
+
+### Navigation action names
+
+`push`, `pop`, `popToRoot`, `selectTab`, `present` and `dismiss` are now built-in actions. Before, a binding to one of these names with no host handler logged `No handler registered for action` and completed: the chain went on and `onSuccess` ran. Now the action looks for a `NavigationStack`, `TabView` or `Sheet`. A forms spec has none, so the action throws a `NavigationError` (for example `dismiss: no Sheet "editor"`): the binding's `onError` runs with that message in `$error.message`, or, without `onError`, the chain stops and the failure is logged.
+
+A handler you register under one of these names still runs first and gets the same params as before. The forms validator reports these names as `unknown_action` unless you pass them in `hostActions`. See [Navigation actions](/json-render-swift/actions/#navigation-actions).
+
+### `submit` reads a `scope` param
+
+Before, `submit` passed every param through to your handler and validated every visible field. Now a `scope` param that names a rendered element limits validation to the visible fields inside that element. A `scope` that names nothing rendered logs a warning and validates as before. Your handler still receives `scope` among the params. The forms catalog doesn't define `scope`, so this matters only if your specs or handlers already used a param with that name.
+
+### State writes
+
+`StateStore.set(_:at:)`, `update(_:)` and `JSONPointer.setting(_:at:in:)` now refuse some writes instead of applying them:
+
+- an index more than 10,000 items past an array's end (before, the array was padded with `null` up to any index, such as `/items/4294967294`);
+- the root pointer, `""` or `"/"` (before, either wrote a member named `""` at the top of the state).
+
+A refused write leaves the state unchanged, is left out of `Change.pointers`, and notifies no one when nothing else in the batch changed.
+
+Array index tokens too large for `Int`, such as `/items/18446744073709551617`, now read nothing. Before, they could wrap around to a small index (that one read item 1) or trap. See [Writes](/json-render-swift/api/swift/state-store/#writes).
+
+### State observers run after the session
+
+Before, the session reconciled with a state change as one of the store's observers, in no fixed order, so an observer you added with `store.addObserver` could run before validation caught up with the change. Now the session always reconciles first (validation, `watch`, the lists its `repeat`s render), and your observers then run in the order you registered them. See [Change observers](/json-render-swift/api/swift/state-store/#change-observers).
+
+### Values of unbound inputs
+
+An input whose value prop has no `$bindState` keeps what the user types. Before, that value lived in the element's SwiftUI view state, so it was lost whenever SwiftUI recreated the view, for example when the `JSONRenderView` left the screen and came back. Now the session keeps it for the element instance: it survives the view being rebuilt or hidden, and is dropped when the element leaves the spec, is cut off by the limits, or a spec with a new root loads. See [Values of unbound inputs](/json-render-swift/rendering/#values-of-unbound-inputs).
+
+### Custom components
+
+- A `ComponentContext` belongs to one element instance. Once that instance has ended (its element removed from the spec, cut off by the limits, or a new root loaded), a binding from its `binding(_:emitsChange:finishesEditing:)` writes nothing, `emit(_:datum:)` dispatches nothing and `didFinishEditing()` does nothing. Before, a binding kept past that point, for example in a `Task`, still wrote to its state pointer.
+- `context.children` is empty for a component registered with `acceptsChildren: false`.
+- The session plans children with the registry of the `JSONRenderView`. A renderer you add with `.jsonRenderComponent` or `.jsonRenderRegistry` inside the rendered tree (on a component's content) still draws there, but its children render only if the view's registry renders them. Apply both modifiers to the `JSONRenderView` or an ancestor.
+
+### JSONRenderView structure
+
+`JSONRenderView` now places the root element in a `ZStack` aligned top-leading, next to a zero-size, accessibility-hidden view it uses to register its registry with the session. Before, the root was in a `Group`. Nothing new is drawn, but if you place `JSONRenderView` directly inside your own `List` or `Form`, or inspect its view hierarchy in tests, check the result.
+
+### New public names
+
+The module adds `JSONRenderSession` (another name for `FormSession`), `RenderLimits`, `NavigationError`, `JSONRenderTheme`, `TokenValues`, `SpacingToken`, `CornerRadiusToken`, `ColorToken` and `JSONRenderURLPolicy`, the view modifiers `jsonRenderTheme(_:)`, `jsonRenderURLPolicy(_:)` and `jsonRenderImageBundle(_:)`, `ComponentRegistry.screen` and `JSONRenderBridge.Catalog.screen`. Your own types keep precedence in your module; qualify a name with `JSONRenderSwiftUI.` only where another imported module declares the same one. `JSONRenderBridge.Catalog.allCases` now lists three catalogs.
+
+## Opting in to screens
+
+Forms keep working with no changes. To render general screens and whole apps (scroll views, cards, lists, tabs, stacks and sheets) from the same session type, generate with the `swiftui-screen` catalog and render with `.jsonRenderRegistry(.screen)`. Start with [Screens](/json-render-swift/screens/) and [Your first screen](/json-render-swift/screens/first-screen/).
+
+## Checklist
+
+1. Update the package, build, and run your tests. Existing code compiles unchanged.
+2. If your specs can nest more than 16 levels, set `renderLimits` when you create the session, and check `session.isRenderTruncated` (or the logged warning) while testing.
+3. Look for fields or `watch` bindings listed under components that don't render children, such as `Text` or `Button`: they are no longer validated or watched.
+4. Search your specs and handlers for the action names `push`, `pop`, `popToRoot`, `selectTab`, `present` and `dismiss`, and register a handler for any you rely on.
+5. Search for a `submit` param named `scope`.
+6. If a state observer read validation or other session state, it now always sees them after the change; remove any workaround for the old order.
+7. In custom components, don't rely on a binding or `emit` from a `ComponentContext` after its element has gone. Register leaf components with `acceptsChildren: false`, and apply registry modifiers on or above `JSONRenderView`.
+8. If you embed `JSONRenderView` in your own `List` or `Form`, or snapshot its view hierarchy, check the layout.
