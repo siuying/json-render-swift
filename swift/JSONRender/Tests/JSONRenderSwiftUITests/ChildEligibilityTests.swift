@@ -148,4 +148,72 @@ struct ChildEligibilityTests {
         #expect(session.visibleFields.isEmpty, "the leaf registry's Panel renders no children")
         #expect(session.validateAll())
     }
+
+    // MARK: Membership
+
+    /// Stands in for a view's registration (its identity is the view's).
+    private final class View {}
+
+    /// `root → X → Y → field`. Registry `a` renders Y's children but not X's; `b` renders X's but
+    /// not Y's. Neither view can show the field, so neither does the session.
+    @Test func aFieldIsPlannedOnlyWhereOneViewsRegistryReachesItsWholePath() async {
+        let spec = screenSpec([
+            "root": ["type": "VStack", "children": ["x"]],
+            "x": ["type": "X", "children": ["y"]],
+            "y": ["type": "Y", "children": ["field"]],
+            "field": HostileSpecs.requiredField(watching: "field"),
+        ])
+        let a = ComponentRegistry.screen.registering("X", acceptsChildren: false) { _ in Text("X") }
+            .registering("Y") { context in VStack { context.children } }
+        let b = ComponentRegistry.screen.registering("X") { context in VStack { context.children } }
+            .registering("Y", acceptsChildren: false) { _ in Text("Y") }
+        let session = FormSession(spec: spec)
+        var pings: [String] = []
+        session.actions.register("ping") { params, _ in pings.append(params["from"]?.stringValue ?? "") }
+        let viewA = View(), viewB = View()
+        session.commit(a.childPolicy, for: ObjectIdentifier(viewA))
+        session.commit(b.childPolicy, for: ObjectIdentifier(viewB))
+        #expect(session.renderPlan.instancesByKey["y"]?.count == 1, "b reaches y")
+        #expect(session.renderPlan.instancesByKey["field"] == nil, "no single registry reaches the field")
+        #expect(session.visibleFields.isEmpty)
+        #expect(session.validateAll(), "a field no view can show does not block submit")
+        session.store.set(true, at: "/trigger")
+        for _ in 0..<50 { await Task.yield() }
+        #expect(pings.isEmpty, "nor does it watch")
+
+        // Rendered with both registries, no view draws it either.
+        let hostA = ScreenHosting.host(session, registry: a)
+        defer { hostA.close() }
+        let hostB = ScreenHosting.host(session, registry: b)
+        defer { hostB.close() }
+        #expect(session.visibleFields.isEmpty)
+        #expect(session.validateAll())
+    }
+
+    /// Commit and withdrawal change membership before they return: what only a withdrawn view
+    /// reached stops being validated and its values are evicted, synchronously; the last view
+    /// leaving keeps the membership.
+    @Test func membershipChangesWhenAViewCommitsOrWithdraws() {
+        let session = FormSession(spec: panelWithField)
+        let containerView = View(), leafView = View()
+        session.commit(leaf.childPolicy, for: ObjectIdentifier(leafView))
+        #expect(session.visibleFields.isEmpty)
+        session.commit(container.childPolicy, for: ObjectIdentifier(containerView))
+        #expect(session.visibleFields.map(\.key) == ["field"], "a commit adds what the view reaches at once")
+        session.localValues.set("typed", for: "value", at: ["root", "field"])
+        #expect(!session.validateAll())
+
+        session.withdrawPolicy(for: ObjectIdentifier(containerView))
+        #expect(session.visibleFields.isEmpty, "a withdrawal removes what only that view reached at once")
+        #expect(session.validateAll())
+        #expect(session.validation.field("/name").errors.isEmpty)
+        #expect(session.localValues.value("value", at: ["root", "field"]) == nil, "and evicts its values")
+
+        session.commit(container.childPolicy, for: ObjectIdentifier(containerView))
+        session.localValues.set("kept", for: "value", at: ["root", "field"])
+        session.withdrawPolicy(for: ObjectIdentifier(leafView))
+        session.withdrawPolicy(for: ObjectIdentifier(containerView))
+        #expect(session.visibleFields.map(\.key) == ["field"], "the last view leaving keeps the membership")
+        #expect(session.localValues.value("value", at: ["root", "field"]) == "kept")
+    }
 }

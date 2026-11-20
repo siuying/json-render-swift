@@ -48,7 +48,10 @@ public struct ComponentContext {
     /// for children the session does not plan (so nothing renders that validation, `submit` and
     /// `watch` don't cover).
     public var children: ElementChildren {
-        let renders = rendersChildren && session.childPolicy.rendersChildren(element.type)
+        // The plan is exact per path (a node exists only where a policy reaches); this check
+        // keeps a container whose type no live policy renders from listing its keys at all.
+        let type = element.type
+        let renders = rendersChildren && session.childPolicies.contains { $0.rendersChildren(type) }
         return ElementChildren(keys: renders ? element.children : [], parent: path)
     }
 

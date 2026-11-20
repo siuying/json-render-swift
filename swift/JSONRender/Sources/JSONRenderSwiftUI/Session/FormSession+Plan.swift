@@ -45,7 +45,7 @@ extension FormSession {
     // MARK: Plan
 
     /// Which parts of the spec render within ``renderLimits``, with the session's
-    /// ``childPolicy`` and the current state of the arrays it repeats. Rebuilt eagerly whenever
+    /// committed child policies and the current state of the arrays it repeats. Rebuilt eagerly whenever
     /// one of them changes (a state change only when it inserts, removes or moves a planned
     /// item), never while views update; reading it observes nothing (containers observe their
     /// ``PlanNode``).
@@ -56,7 +56,7 @@ extension FormSession {
     /// The plan with other limits than ``renderLimits`` (not cached; for diagnostics and tests).
     func renderPlan(limits: RenderLimits) -> RenderPlan {
         guard limits != planningLimits else { return renderPlan }
-        return RenderPlan(spec: spec, state: store.peek(at: "") ?? .object([:]), limits: limits, childPolicy: planningPolicy)
+        return RenderPlan(spec: spec, state: store.peek(at: "") ?? .object([:]), limits: limits, childPolicies: planningPolicies)
     }
 
     /// Builds the plan from the current spec, limits, policy and state, and updates the
@@ -66,7 +66,7 @@ extension FormSession {
         let spec = storedSpecValue
         // Unobserved copies: views never depend on the plan as a whole.
         let plan = RenderPlan(
-            spec: spec, state: store.peek(at: "") ?? .object([:]), limits: planningLimits, childPolicy: planningPolicy
+            spec: spec, state: store.peek(at: "") ?? .object([:]), limits: planningLimits, childPolicies: planningPolicies
         )
         renderPlanCache = plan
         planRevision &+= 1
@@ -86,16 +86,14 @@ extension FormSession {
     /// Updates the node of every planned container (an instance whose element lists children
     /// its component renders), so only containers whose children changed re-render.
     private func refreshNodes(_ plan: RenderPlan, spec: Spec?) {
-        guard let spec else {
+        guard spec != nil else {
             for node in planNodes.values { node.update(children: [], isCut: false) }
             planNodes = [:]
             return
         }
         let paths = plan.allPaths()
         var live: Set<InstancePath> = []
-        for (index, instance) in plan.instances.enumerated() {
-            guard let element = spec.elements[instance.key], !element.children.isEmpty,
-                  plan.childPolicy.rendersChildren(element.type) else { continue }
+        for index in plan.containers {
             let children = plan.children[index].map { child in
                 let planned = plan.instances[child]
                 return PlannedChild(key: planned.key, item: planned.item, scope: planned.scope, itemFilter: plan.itemFilter(of: child))
@@ -164,32 +162,29 @@ extension FormSession {
 
     // MARK: Child policy
 
-    /// Records the child policy of the registry a view renders with and, when the session's
-    /// policy changes, re-plans and reconciles validation, unbound values and watchers with that
-    /// plan right away. Called by ``JSONRenderView`` outside view updates, whenever its registry
-    /// changes, so every committed policy is reconciled with its own plan.
+    /// Records the child policy of the registry a view renders with. When the set of committed
+    /// policies changes, the session re-plans and reconciles validation, unbound values, watchers
+    /// and container chains with the new membership before returning. Called by
+    /// ``JSONRenderView`` outside view updates, whenever its registry changes.
     func commit(_ policy: ChildPolicy, for view: ObjectIdentifier) {
         committedPolicies[view] = policy
         reconcileCommittedPolicies()
     }
 
-    /// Forgets the policy of a view that is gone. Views leaving in one update are one change:
-    /// the session reconciles once they all left, with the views that remain (keeping its
-    /// policy when none do), so the policy of a view about to leave too never evicts values.
+    /// Forgets the policy of a view that is gone, and reconciles with the views that remain before
+    /// returning: what only the withdrawn view could render leaves the plan (and stops being
+    /// validated, watched and kept) at once. When no view remains, the membership is kept, so
+    /// values survive the last view going away and coming back.
     func withdrawPolicy(for view: ObjectIdentifier) {
-        guard committedPolicies.removeValue(forKey: view) != nil, !pendingRemovalReconcile else { return }
-        pendingRemovalReconcile = true
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            pendingRemovalReconcile = false
-            reconcileCommittedPolicies()
-        }
+        guard committedPolicies.removeValue(forKey: view) != nil, !committedPolicies.isEmpty else { return }
+        reconcileCommittedPolicies()
     }
 
     private func reconcileCommittedPolicies() {
-        guard let effective = ChildPolicy.union(committedPolicies.values), effective != planningPolicy else { return }
-        planningPolicy = effective
-        childPolicy = effective
+        let effective = Set(committedPolicies.values)
+        guard !effective.isEmpty, effective != Set(planningPolicies) else { return }
+        planningPolicies = Array(effective)
+        childPolicies = planningPolicies
         planDidChange()
     }
 }

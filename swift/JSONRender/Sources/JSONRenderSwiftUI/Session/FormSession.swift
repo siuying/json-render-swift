@@ -70,18 +70,18 @@ public final class FormSession {
             planDidChange()
         }
     }
-    /// ``renderLimits`` and ``childPolicy`` as the plan uses them, unobserved.
+    /// ``renderLimits`` and ``childPolicies`` as the plan uses them, unobserved.
     @ObservationIgnored var planningLimits: RenderLimits
-    @ObservationIgnored var planningPolicy: ChildPolicy = .builtIn
+    @ObservationIgnored var planningPolicies: [ChildPolicy] = [.builtIn]
 
-    /// Which component types render their children: the ``ChildPolicy/union(_:)`` of the
-    /// policies the live ``JSONRenderView``s committed (see ``commit(_:for:)``), ``ChildPolicy/builtIn``
-    /// before any did. When the last view goes away the policy stays, so values are kept for a
-    /// view shown again. Read by the ``RenderPlan``.
-    var childPolicy: ChildPolicy = .builtIn
+    /// The distinct policies of the live ``JSONRenderView``s (see ``commit(_:for:)``),
+    /// ``ChildPolicy/builtIn`` before any committed. When the last view goes away they stay, so
+    /// values are kept for a view shown again. The plan holds an instance when one of them
+    /// reaches it along its whole path (``RenderPlan``); observed by containers, so they re-render
+    /// when the set changes.
+    var childPolicies: [ChildPolicy] = [.builtIn]
     /// The policy each live view committed, by view.
     @ObservationIgnored var committedPolicies: [ObjectIdentifier: ChildPolicy] = [:]
-    @ObservationIgnored var pendingRemovalReconcile = false
 
     /// Values of unbound input props, per element instance.
     @ObservationIgnored let localValues = LocalValueStore()

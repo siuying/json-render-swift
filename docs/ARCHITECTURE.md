@@ -217,11 +217,15 @@ element's `children` only when its component renders them (`ChildPolicy`, from t
 `acceptsChildren`, host components as registered with `acceptsChildren:`, default `true`, unregistered types never).
 Each `JSONRenderView` commits its registry's policy to the session from `onChange(initial:)`/`onAppear` (never during
 `body`) through a registration object it holds in `@State`, and withdraws it in `onDisappear` (deinit is the
-backstop); the session plans with the union of the policies of its shown views, reconciles synchronously on every
-commit, and coalesces views leaving in one update into one reconcile against the views that remain (keeping the
-policy when none remain, so values survive a view being shown again). Before any view commits it uses the built-in
-childless types. A component renders its children only where both its registry and the session's policy do, so
-nothing renders that the plan does not cover; a registry overridden below the root changes renderers, not planning.
+backstop). Reachability is exact per registry: the walk carries, per instance, the committed policies that reach it
+(all of them at the root); a child is reached by those of its parent's policies that render the parent's type, and an
+instance is planned when at least one policy reaches it along its whole path. So with two views whose registries
+disagree (`X` a leaf in one, `Y` a leaf in the other), `X → Y → field` plans no field. Commit and withdrawal both
+re-plan and reconcile (validation, values, watchers, container chains) before they return; a withdrawal leaves what
+only that view reached out at once, except that the last view leaving keeps the membership, so values survive a view
+being shown again. Before any view commits the session uses the built-in childless types. A component renders its
+children only where its registry does and the plan has a node for its path, so nothing renders that the plan does not
+cover; a registry overridden below the root changes renderers, not planning.
 
 The plan lists each instance's planned children and marks instances whose children were cut off. The session keeps
 one `@Observable` `PlanNode` per container instance path; `ElementChildren` renders its node's children (plus a

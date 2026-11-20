@@ -8,9 +8,13 @@ import OSLog
 /// The walk is iterative and visits each element instance (an element once per place it
 /// appears, and the children of a `repeat` element once per item) in pre-order, stopping at
 /// `maxElements` instances or `maxElements` child references that render nothing. It descends
-/// only into the children of components that render them (``ChildPolicy``). For each instance it
-/// lists the child instances that render; instances whose children were cut off by a limit are
-/// marked, so the renderer draws a placeholder after them.
+/// only into the children of components that render them, per ``ChildPolicy``: each instance
+/// carries the policies that reach it (the root is reached by all of them), and a child is reached
+/// by those of its parent's policies that render the parent's type. An instance is planned when at
+/// least one policy reaches it along its whole path, so with several views on one session (each
+/// committing its registry's policy) the plan holds exactly what at least one of them can render.
+/// For each instance it lists the child instances that render; instances whose children were cut
+/// off by a limit are marked, so the renderer draws a placeholder after them.
 ///
 /// The walk also indexes what the session looks up on every state change, so that work grows
 /// with the number of fields, watchers and repeated arrays, not with the size of the spec: the
@@ -82,11 +86,15 @@ struct RenderPlan: Equatable {
     }
 
     let limits: RenderLimits
-    let childPolicy: ChildPolicy
+    /// The policies of the views the plan is for (distinct; at least one).
+    let childPolicies: [ChildPolicy]
     /// Rendered instances in pre-order (the root first; a parent precedes its children).
     private(set) var instances: [Instance] = []
     /// Child instances of each instance, in render order (parallel to ``instances``).
     private(set) var children: [[Int]] = []
+    /// Instances whose children some policy that reaches them renders (and that list children):
+    /// the containers the renderer draws children for.
+    private(set) var containers: Set<Int> = []
     /// Instances some of whose children or repeat items were cut off by the limits.
     private(set) var cut: Set<Int> = []
     /// For the instances on the path to the last visited reference (outside a repeat): how many
@@ -118,8 +126,14 @@ struct RenderPlan: Equatable {
     var elementCount: Int { instances.count }
 
     init(spec: Spec?, state: JSONValue = .object([:]), limits: RenderLimits, childPolicy: ChildPolicy = .builtIn) {
+        self.init(spec: spec, state: state, limits: limits, childPolicies: [childPolicy])
+    }
+
+    /// The plan for views rendering with `childPolicies` (an instance is planned when one of them
+    /// reaches it); ``ChildPolicy/builtIn`` when empty.
+    init(spec: Spec?, state: JSONValue = .object([:]), limits: RenderLimits, childPolicies: [ChildPolicy]) {
         self.limits = limits
-        self.childPolicy = childPolicy
+        self.childPolicies = childPolicies.isEmpty ? [.builtIn] : childPolicies
         guard let spec, let root = spec.root, spec.elements[root] != nil else { return }
         var walk = Walk(spec: spec, state: state)
         walk.run(root: root, into: &self)
@@ -150,6 +164,8 @@ struct RenderPlan: Equatable {
         struct Frame {
             let instance: Int
             let children: [String]
+            /// Indices (in ``RenderPlan/childPolicies``) of the policies that reach the children.
+            var reach: [Int] = []
             var next = 0
             /// Keys already visited in this children list (per item): a repeated key renders once.
             var seen: Set<String> = []
@@ -166,7 +182,8 @@ struct RenderPlan: Equatable {
         mutating func run(root: String, into plan: inout RenderPlan) {
             let limits = plan.limits
             var onPath: Set<String> = [root]
-            var stack = [frame(for: plan.add(root, parent: nil, item: nil, scope: nil, spec: spec), plan: &plan)]
+            let all = Array(plan.childPolicies.indices)
+            var stack = [frame(for: plan.add(root, parent: nil, item: nil, scope: nil, spec: spec), reach: all, plan: &plan)]
             while var top = stack.popLast() {
                 // Move to the next item once the children of the current one are done.
                 if top.next == top.children.count, var expansion = top.expansion, expansion.item + 1 < expansion.items.count {
@@ -226,24 +243,29 @@ struct RenderPlan: Equatable {
                 stack.append(top)
                 onPath.insert(child)
                 let instance = plan.add(child, parent: top.instance, item: item, scope: scope, spec: spec)
-                stack.append(frame(for: instance, plan: &plan))
+                stack.append(frame(for: instance, reach: top.reach, plan: &plan))
             }
         }
 
-        /// The frame of a newly added instance: its children, expanded per item for `repeat`.
-        private func frame(for instance: Int, plan: inout RenderPlan) -> Frame {
+        /// The frame of a newly added instance reached by the policies `reach`: its children (for
+        /// those of the policies that render its type), expanded per item for `repeat`.
+        private func frame(for instance: Int, reach: [Int], plan: inout RenderPlan) -> Frame {
             let added = plan.instances[instance]
-            guard let element = spec.elements[added.key], plan.childPolicy.rendersChildren(element.type),
-                  !element.children.isEmpty else {
+            guard let element = spec.elements[added.key], !element.children.isEmpty else {
                 return Frame(instance: instance, children: [])
             }
+            let policies = plan.childPolicies
+            let renders = { (index: Int) in policies[index].rendersChildren(element.type) }
+            let childReach = reach.allSatisfy(renders) ? reach : reach.filter(renders)
+            guard !childReach.isEmpty else { return Frame(instance: instance, children: []) }
+            plan.containers.insert(instance)
             guard let config = element.repeat else {
-                return Frame(instance: instance, children: element.children)
+                return Frame(instance: instance, children: element.children, reach: childReach)
             }
             // `$item` paths resolve against the enclosing item; outside one they render nothing.
             let scope = added.scope.map { RepeatScope(item: nil, index: $0.index, basePath: $0.basePath) }
             guard let pointer = config.resolvedStatePath(in: scope) else {
-                return Frame(instance: instance, children: [])
+                return Frame(instance: instance, children: [], reach: childReach)
             }
             if added.scope == nil, let filter = Visibility.splitRepeat(element.visible).itemFilter {
                 plan.itemFilters[instance] = filter
@@ -252,7 +274,10 @@ struct RenderPlan: Equatable {
             let expansion = Expansion(pointer: pointer, items: items ?? [], config: config)
             plan.repeatSources.append(RepeatSource(container: instance, pointer: pointer, config: config, count: items?.count, items: []))
             // `next == children.count` makes the walk start the first item.
-            return Frame(instance: instance, children: element.children, next: element.children.count, expansion: expansion)
+            return Frame(
+                instance: instance, children: element.children, reach: childReach, next: element.children.count,
+                expansion: expansion
+            )
         }
 
         /// Records which items a finished (or cut) repeat frame planned.
