@@ -29,6 +29,12 @@ public final class StateStore {
 
     @ObservationIgnored private var storage: JSONValue
     @ObservationIgnored private var slots: [String: Slot] = [:]
+    /// The observed pointers, to find the slots a write can change (``PointerIndex``).
+    @ObservationIgnored private var slotIndex = PointerIndex<String>()
+    #if DEBUG
+    /// Observed slots re-read after writes (instrumentation for the scaling tests).
+    @ObservationIgnored var slotsRefreshed = 0
+    #endif
     @ObservationIgnored private var observers: [UUID: @MainActor (Change) -> Void] = [:]
 
     public init(initialState: JSONValue = .object([:])) {
@@ -92,10 +98,15 @@ public final class StateStore {
     private func commit(_ next: JSONValue, changed pointers: [String]) {
         let old = storage
         withMutation(keyPath: \.state) { storage = next }
-        // Re-read every observed pointer rather than matching pointer text: writes such as
-        // `/items/-` (append) or `/items/00` (alias of `/items/0`) affect locations whose
-        // pointers do not overlap textually. Unchanged slots are not invalidated.
-        for (pointer, slot) in slots {
+        // Re-read the observed pointers the writes can affect: at, above or below a written
+        // location, comparing tokens as the indices they read (``PointerIndex``), so `/items/-`
+        // (append) and `/items/00` (alias of `/items/0`) reach `/items/0`. Unchanged slots are
+        // not invalidated.
+        for pointer in slotIndex.related(to: pointers) {
+            guard let slot = slots[pointer] else { continue }
+            #if DEBUG
+            slotsRefreshed += 1
+            #endif
             let value = next.value(at: pointer)
             if slot.value != value { slot.value = value }
         }
@@ -107,6 +118,7 @@ public final class StateStore {
         if let slot = slots[pointer] { return slot }
         let slot = Slot(value: storage.value(at: pointer))
         slots[pointer] = slot
+        slotIndex.insert(pointer, at: pointer)
         return slot
     }
 

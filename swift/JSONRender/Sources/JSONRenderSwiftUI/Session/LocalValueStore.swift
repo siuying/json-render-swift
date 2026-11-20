@@ -129,6 +129,8 @@ final class LocalValueStore {
 
     /// The arrays on live lifetimes' logical paths, by canonical pointer.
     private(set) var watchedArrays: [String: WatchedArray] = [:]
+    /// ``watchedArrays``' pointers, to find the ones a write can affect (``PointerIndex``).
+    private(set) var watchedIndex = PointerIndex<String>()
     /// Arrays whose items may have moved since the last revalidation, with the first index that
     /// may have.
     private var moved: [String: Int] = [:]
@@ -136,6 +138,9 @@ final class LocalValueStore {
     /// Lifetimes and array items that revalidation and change checks looked at (instrumentation for
     /// the scaling tests).
     var lifetimeChecks = 0
+    /// Watched arrays a state change compared with its writes (instrumentation for the scaling
+    /// tests).
+    var arraysConsidered = 0
     #endif
 
     /// The live lifetime at `path`, if one started.
@@ -228,6 +233,7 @@ final class LocalValueStore {
 
     private func indexWatchedArrays() {
         watchedArrays = [:]
+        watchedIndex = PointerIndex()
         for lifetime in instances.values { watch(lifetime) }
     }
 
@@ -237,6 +243,7 @@ final class LocalValueStore {
                 if position.index > known.last { watchedArrays[position.array]?.last = position.index }
             } else {
                 watchedArrays[position.array] = WatchedArray(last: position.index, enclosing: Array(lifetime.positions[..<offset]))
+                watchedIndex.insert(position.array, at: position.array)
             }
         }
     }

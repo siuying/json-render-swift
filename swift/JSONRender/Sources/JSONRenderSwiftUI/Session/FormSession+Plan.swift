@@ -125,8 +125,14 @@ extension FormSession {
     func changeAffectsRepeats(_ change: StateStore.Change) -> Bool {
         guard let plan = renderPlanCache, !plan.repeatSources.isEmpty else { return false }
         // Canonical like the sources: `/groups/0foo` writes the item `/groups/0`.
-        let written = change.pointers.map { PointerPath(JSONPointer.canonical($0, in: change.newState)) }
-        for source in plan.repeatSources {
+        let canonical = change.pointers.map { JSONPointer.canonical($0, in: change.newState) }
+        let written = canonical.map(PointerPath.init)
+        // Only the sources at, above or below a written location.
+        for index in repeatSourceIndex(of: plan).related(to: canonical) {
+            let source = plan.repeatSources[index]
+            #if DEBUG
+            repeatSourcesConsidered += 1
+            #endif
             let sourcePath = PointerPath(source.pointer)
             for pointer in written {
                 switch pointer.relation(to: sourcePath) {
@@ -143,6 +149,15 @@ extension FormSession {
             }
         }
         return false
+    }
+
+    /// The plan's repeat sources by pointer (built once per plan).
+    private func repeatSourceIndex(of plan: RenderPlan) -> PointerIndex<Int> {
+        if let cached = repeatSourceIndexCache, cached.revision == planRevision { return cached.index }
+        var index = PointerIndex<Int>()
+        for (offset, source) in plan.repeatSources.enumerated() { index.insert(offset, at: source.pointer) }
+        repeatSourceIndexCache = (planRevision, index)
+        return index
     }
 
     private func repeatSourceChanged(_ source: RenderPlan.RepeatSource, state: JSONValue) -> Bool {

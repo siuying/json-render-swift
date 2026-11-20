@@ -76,6 +76,11 @@ public final class ValidationStore {
         return field
     }
 
+    /// Whether the field keyed by `key` has been validated since its last reset.
+    func isValidated(_ key: FieldValidation.Key) -> Bool {
+        fields[key]?.validated == true
+    }
+
     /// Keys of the fields that carry any state (touched, validated or a result).
     var keysWithState: [FieldValidation.Key] {
         fields.compactMap { $0.value.touched || $0.value.validated || $0.value.result != nil ? $0.key : nil }

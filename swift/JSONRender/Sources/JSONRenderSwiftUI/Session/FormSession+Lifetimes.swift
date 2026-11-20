@@ -58,11 +58,17 @@ extension FormSession {
     func endLifetimesOfMovedItems(_ change: StateStore.Change) {
         let watched = localValues.watchedArrays
         guard !watched.isEmpty else { return }
-        let written = change.pointers.map { PointerPath(JSONPointer.canonical($0, in: change.oldState)) }
+        let canonical = change.pointers.map { JSONPointer.canonical($0, in: change.oldState) }
+        let written = canonical.map(PointerPath.init)
         var moved: [String: Int] = [:]
         var slots: [String: Set<Int>] = [:]
         var keys = KeyIndex(state: change.newState)
-        for (array, watch) in watched {
+        // Only the arrays at, above or below a written location.
+        for array in localValues.watchedIndex.related(to: canonical) {
+            guard let watch = watched[array] else { continue }
+            #if DEBUG
+            localValues.arraysConsidered += 1
+            #endif
             if let first = firstMovedItem(of: array, watch: watch, written: written, change: change, keys: &keys) { moved[array] = first }
             let location = PointerPath(array)
             for pointer in written {

@@ -29,7 +29,18 @@ public final class FormSession {
     @ObservationIgnored public private(set) lazy var actions = ActionDispatcher(session: self)
 
     /// Custom validation functions available to `checks` (built-ins take precedence).
-    @ObservationIgnored public var validators: [String: ValidationFunction]
+    @ObservationIgnored public var validators: [String: ValidationFunction] {
+        didSet { validatorsChanged = true }
+    }
+    /// Set when ``validators`` changed: the next state change looks at every validated field.
+    @ObservationIgnored var validatorsChanged = false
+    /// The current plan's fields by bound pointer (``FieldIndex``).
+    @ObservationIgnored var fieldIndexCache: FieldIndex?
+    /// What each validation record's last result read (``runValidation(_:)``), by pointer.
+    @ObservationIgnored var validationDependencies = PointerIndex<FieldValidation.Key>()
+    @ObservationIgnored var validationDependencyNodes: [FieldValidation.Key: [Int]] = [:]
+    /// Validated fields whose dependencies changed while they were hidden: validated once they show.
+    @ObservationIgnored var hiddenStaleFields: Set<FieldValidation.Key> = []
 
     /// The spec being rendered. May be partial while streaming.
     ///
@@ -121,6 +132,8 @@ public final class FormSession {
     /// The last child each container ran `endReached` for.
     @ObservationIgnored var endReachedTokens: [InstancePath: EndReachedToken] = [:]
     @ObservationIgnored var renderPlanCache: RenderPlan?
+    /// ``RenderPlan/repeatSources`` by pointer, for the plan of ``planRevision``.
+    @ObservationIgnored var repeatSourceIndexCache: (revision: Int, index: PointerIndex<Int>)?
     /// Planned children of each container instance (see ``PlanNode``).
     @ObservationIgnored var planNodes: [InstancePath: PlanNode] = [:]
     /// Incremented on every re-plan (observed by containers not planned yet).
@@ -134,6 +147,15 @@ public final class FormSession {
     /// Watchers and watch entries watcher dispatch looked at (instrumentation for the scaling
     /// tests, DEBUG builds only).
     @ObservationIgnored var watcherDispatchSteps = 0
+    /// Repeat sources a state change compared with its writes (instrumentation for the scaling
+    /// tests, DEBUG builds only).
+    @ObservationIgnored var repeatSourcesConsidered = 0
+    /// Fields a state change looked at for validation (instrumentation for the scaling tests,
+    /// DEBUG builds only).
+    @ObservationIgnored var fieldsConsidered = 0
+    /// Plan instances whose visibility change validation evaluated (instrumentation for the
+    /// scaling tests, DEBUG builds only).
+    @ObservationIgnored var fieldMountChecks = 0
     #endif
 
     public init(
@@ -177,6 +199,7 @@ public final class FormSession {
                 return true
             }
             localValues.end(where: { _ in true }, lastScope: { Self.lastScope(at: $0, in: previousPlan, state: previousState) })
+            pruneValidationDependencies(keeping: [])
             seeding { store.replace(with: newSeed) }
             rebuildPlan()
             return
@@ -228,6 +251,7 @@ public final class FormSession {
             if case .pointer = key { return false }
             return !declared.contains(key)
         }
+        pruneValidationDependencies(keeping: declared)
         for field in issuedFields(mounts: &mounts) where validation.field(for: field).validated {
             validate(field)
         }
@@ -277,15 +301,7 @@ public final class FormSession {
     @discardableResult
     public func validate(_ field: FormField) -> ValidationResult {
         guard let field = current(field) else { return .passed }
-        let state = store.peek(at: "") ?? .object([:])
-        let result = Validation.run(
-            field.config,
-            value: state.value(at: field.path),
-            state: state,
-            customFunctions: validators,
-            valuePointer: field.path,
-            scope: field.itemScope?.repeatScope(in: state)
-        )
+        let result = runValidation(field)
         validation.field(for: field).record(result)
         return result
     }
@@ -347,14 +363,7 @@ public final class FormSession {
         if !replacingSpecState, changeAffectsRepeats(change) {
             planDidChange(previous: renderPlanCache, previousState: change.oldState)
         }
-        if !suppressFieldValidation {
-            for field in visibleFields {
-                let valueChanged = change.oldState.value(at: field.path) != change.newState.value(at: field.path)
-                if validation.field(for: field).validated || (field.validateOn == .change && valueChanged) {
-                    validate(field)
-                }
-            }
-        }
+        if !suppressFieldValidation { validateAfterChange(change) }
         if !suppressWatchers { fireWatchers(change) }
     }
 
