@@ -130,7 +130,8 @@ extension FormSession {
     /// checks that item's key only; typing in a row never re-plans.
     func changeAffectsRepeats(_ change: StateStore.Change) -> Bool {
         guard let plan = renderPlanCache, !plan.repeatSources.isEmpty else { return false }
-        let written = change.pointers.map(PointerPath.init)
+        // Canonical like the sources: `/groups/0foo` writes the item `/groups/0`.
+        let written = change.pointers.map { PointerPath(JSONPointer.canonical($0, in: change.newState)) }
         for source in plan.repeatSources {
             let sourcePath = PointerPath(source.pointer)
             for pointer in written {

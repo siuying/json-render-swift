@@ -116,6 +116,35 @@ public enum JSONPointer {
         return canonical
     }
 
+    /// The pointer of the location `pointer` reads in `state`, as far as `state` goes: an array
+    /// token becomes the index `getByPath` reads (`/a/01`, `/a/1foo` → `/a/1`); object keys and
+    /// tokens past the end of the document are kept as written. Two pointers with the same
+    /// canonical form read the same location.
+    static func canonical(_ pointer: String, in state: JSONValue) -> String {
+        if pointer.isEmpty || pointer == "/" { return "" }
+        var current: JSONValue? = state
+        var tokens: [String] = []
+        for token in segments(pointer) {
+            switch current {
+            case .array(let items)?:
+                guard let index = JS.parseInt(token), index >= 0 else {
+                    tokens.append(token)
+                    current = nil
+                    continue
+                }
+                tokens.append(String(index))
+                current = items.indices.contains(index) ? items[index] : nil
+            case .object(let members)?:
+                tokens.append(token)
+                current = members[token]
+            default:
+                tokens.append(token)
+                current = nil
+            }
+        }
+        return self.pointer(tokens)
+    }
+
     /// Whether two pointers read the same container from `state` (core reference equality).
     static func referencesSameContainer(_ lhs: String?, _ rhs: String?, in state: some StateReading) -> Bool {
         guard let lhs, let rhs, let location = location(of: lhs, in: state) else { return false }

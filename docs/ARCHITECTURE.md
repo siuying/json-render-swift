@@ -269,7 +269,9 @@ Each item's children carry an `ItemScope` (index, base path); the item value is 
 the container part gates it, the item part filters items, evaluated like visibility (filtered items stay planned).
 
 A state change re-plans only when it changes a planned item's identity or an expanded array's length: a write
-inside item `k` (`/todos/k/...`) checks item `k`'s key only, so typing never re-plans. Semantics that follow the
+inside item `k` (`/todos/k/...`) checks item `k`'s key only, so typing never re-plans. Source pointers are kept
+canonical (`JSONPointer.canonical`: an array token becomes the index `getByPath` reads, so `/groups/0foo/rows` is
+`/groups/0/rows`), and written pointers are canonicalised the same way before they are compared. Semantics that follow the
 item: unbound values; validation (a field inside a repeat is keyed by its `InstancePath`, `FormField.instance`;
 `ValidationStore.field(for:)`; records leave with the item); `$bindItem` bindings resolve the item's pointer at
 read/write time (dropped once the item is gone); event and watcher chains resolve `$item`/`$index` per binding

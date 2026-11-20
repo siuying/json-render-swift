@@ -69,7 +69,8 @@ struct RenderPlan: Equatable {
     struct RepeatSource: Equatable {
         /// The `repeat` element's instance.
         let container: Int
-        /// The resolved array pointer.
+        /// The resolved array pointer, canonical in the state the plan was made with
+        /// (``JSONPointer/canonical(_:in:)``).
         let pointer: String
         /// How the element identifies its items.
         let config: RepeatConfig
@@ -264,7 +265,8 @@ struct RenderPlan: Equatable {
             }
             // `$item` paths resolve against the enclosing item; outside one they render nothing.
             let scope = added.scope.map { RepeatScope(item: nil, index: $0.index, basePath: $0.basePath) }
-            guard let pointer = config.resolvedStatePath(in: scope) else {
+            // Canonical, so a state change matches it whatever alias of the location it writes.
+            guard let pointer = config.resolvedStatePath(in: scope).map({ JSONPointer.canonical($0, in: state) }) else {
                 return Frame(instance: instance, children: [], reach: childReach)
             }
             if added.scope == nil, let filter = Visibility.splitRepeat(element.visible).itemFilter {
