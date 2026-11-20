@@ -1,0 +1,159 @@
+import XCTest
+
+/// Real input on JSON-rendered navigation: a sheet (its content, a field in it, a confirmation from
+/// it, swiping it away), the tab bar, a navigation link and the back button, and a sidebar on a
+/// compact width. Each test launches the app with a screen spec (`JSONRENDER_SCREEN_FIXTURE`) whose
+/// texts show the state the test checks.
+final class NavigationUITests: XCTestCase {
+    override func setUp() {
+        continueAfterFailure = false
+    }
+
+    @MainActor
+    private func launch(_ spec: [String: Any]) throws -> XCUIApplication {
+        let app = XCUIApplication()
+        let data = try JSONSerialization.data(withJSONObject: spec)
+        app.launchEnvironment["JSONRENDER_SCREEN_FIXTURE"] = String(decoding: data, as: UTF8.self)
+        app.launch()
+        return app
+    }
+
+    private func text(_ content: String) -> [String: Any] {
+        ["type": "Text", "props": ["content": ["$template": content]], "children": []]
+    }
+
+    @MainActor
+    private func screenshot(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    @MainActor
+    private func waitFor(_ element: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(
+            element.waitForExistence(timeout: 10),
+            "\(element) not found among: " + app.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " | "),
+            file: file, line: line
+        )
+    }
+
+    /// The sheet's content shows; a field in it takes typing; its button's confirmation is shown and
+    /// confirming runs the action; swiping the sheet away writes `isPresented` back.
+    @MainActor
+    func testSheetContentInputConfirmationAndSwipeToDismiss() throws {
+        let app = try launch([
+            "root": "root",
+            "elements": [
+                "root": ["type": "VStack", "children": ["status", "open", "sheet"]],
+                "status": text("root: sheet=${/ui/sheet} name=${/form/name} confirmed=${/confirmed}"),
+                "open": ["type": "Button", "props": ["label": "Open sheet"], "on": ["press": ["action": "present", "params": ["sheet": "sheet"]]], "children": []],
+                "sheet": ["type": "Sheet", "props": ["isPresented": ["$bindState": "/ui/sheet"], "title": "Edit"], "children": ["sheetStatus", "badge", "name", "confirm"]],
+                "sheetStatus": text("sheet: name=${/form/name} confirmed=${/confirmed}"),
+                "badge": ["type": "Badge", "props": ["label": "Screen badge"], "children": []],
+                "name": ["type": "TextField", "props": ["label": "Name", "placeholder": "Your name", "value": ["$bindState": "/form/name"]], "children": []],
+                "confirm": ["type": "Button", "props": ["label": "Confirm it"], "on": ["press": [
+                    "action": "setState", "params": ["statePath": "/confirmed", "value": true],
+                    "confirm": ["title": "Sure?", "message": "Really confirm"],
+                ]], "children": []],
+            ],
+            "state": ["ui": ["sheet": false], "form": ["name": ""], "confirmed": false],
+        ])
+        waitFor(app.staticTexts["root: sheet=false name= confirmed=false"], in: app)
+        app.buttons["Open sheet"].tap()
+
+        // The sheet's content, with a screen-only component (the screen registry reaches it).
+        waitFor(app.staticTexts["sheet: name= confirmed=false"], in: app)
+        waitFor(app.staticTexts["Screen badge"], in: app)
+        screenshot("sheet-content")
+
+        let field = app.textFields["Your name"].exists ? app.textFields["Your name"] : app.textFields.firstMatch
+        field.tap()
+        field.typeText("Ada")
+        waitFor(app.staticTexts["sheet: name=Ada confirmed=false"], in: app)
+
+        app.buttons["Confirm it"].tap()
+        let alert = app.alerts["Sure?"]
+        waitFor(alert, in: app)
+        screenshot("sheet-confirmation")
+        alert.buttons["Confirm"].tap()
+        waitFor(app.staticTexts["sheet: name=Ada confirmed=true"], in: app)
+
+        // Swipe the sheet away (the first swipe may only dismiss the keyboard).
+        let grabber = app.staticTexts["sheet: name=Ada confirmed=true"]
+        for _ in 0..<3 where grabber.exists {
+            app.navigationBars["Edit"].exists
+                ? app.navigationBars["Edit"].swipeDown(velocity: .fast)
+                : grabber.swipeDown(velocity: .fast)
+        }
+        waitFor(app.staticTexts["root: sheet=false name=Ada confirmed=true"], in: app)
+        screenshot("sheet-dismissed")
+    }
+
+    /// Tapping a tab in the tab bar shows it and writes the selection.
+    @MainActor
+    func testTabBarTapSelectsATab() throws {
+        let app = try launch([
+            "root": "tabs",
+            "elements": [
+                "tabs": ["type": "TabView", "props": ["selection": ["$bindState": "/nav/tab"]], "children": ["one", "two"]],
+                "one": ["type": "Tab", "props": ["title": "One", "systemImage": "1.circle", "value": "one"], "children": ["oneText"]],
+                "oneText": text("first tab, selection=${/nav/tab}"),
+                "two": ["type": "Tab", "props": ["title": "Two", "systemImage": "2.circle", "value": "two"], "children": ["twoText"]],
+                "twoText": text("second tab, selection=${/nav/tab}"),
+            ],
+            "state": ["nav": ["tab": "one"]],
+        ])
+        waitFor(app.staticTexts["first tab, selection=one"], in: app)
+        app.tabBars.buttons["Two"].tap()
+        waitFor(app.staticTexts["second tab, selection=two"], in: app)
+        app.tabBars.buttons["One"].tap()
+        waitFor(app.staticTexts["first tab, selection=one"], in: app)
+    }
+
+    /// Tapping a navigation link row pushes its route with the row's params; the back button pops it.
+    @MainActor
+    func testLinkTapPushesAndBackPops() throws {
+        let app = try launch([
+            "root": "stack",
+            "elements": [
+                "stack": ["type": "NavigationStack", "props": ["path": ["$bindState": "/nav/path"], "title": "People"], "children": ["home", "detail"]],
+                "home": ["type": "VStack", "children": ["homeStatus", "rows"]],
+                "homeStatus": text("entries=${/nav/path/0/params/id}|"),
+                "rows": ["type": "VStack", "repeat": ["statePath": "/items", "key": "id"], "children": ["link"]],
+                "link": ["type": "NavigationLink", "props": ["route": "detail", "label": ["$item": "name"], "params": ["id": ["$item": "id"]]], "children": []],
+                "detail": ["type": "NavigationDestination", "props": ["route": "detail", "title": "Detail"], "children": ["detailText"]],
+                "detailText": text("detail of ${params/id}"),
+            ],
+            "state": ["nav": ["path": []], "items": [["id": "a", "name": "Alpha"], ["id": "b", "name": "Beta"]]],
+        ])
+        waitFor(app.staticTexts["entries=|"], in: app)
+        app.buttons["Beta"].tap()
+        waitFor(app.staticTexts["detail of b"], in: app)
+        app.navigationBars["Detail"].buttons.element(boundBy: 0).tap()
+        waitFor(app.staticTexts["entries=|"], in: app)
+    }
+
+    /// On an iPhone the split view collapses into a stack: selecting a sidebar row shows the detail
+    /// for it.
+    @MainActor
+    func testSidebarSelectionOpensTheDetailOnACompactWidth() throws {
+        let app = try launch([
+            "root": "split",
+            "elements": [
+                "split": ["type": "NavigationSplitView", "children": ["sidebar", "detail"]],
+                "sidebar": ["type": "List", "props": ["selection": ["$bindState": "/ui/selectedId"]], "repeat": ["statePath": "/contacts", "key": "id"], "children": ["row"]],
+                "row": ["type": "Label", "props": ["title": ["$item": "name"], "systemImage": "person.crop.circle"], "children": []],
+                "detail": ["type": "VStack", "children": ["detailText"]],
+                "detailText": text("detail for ${/ui/selectedId}"),
+            ],
+            "state": ["ui": ["selectedId": NSNull()], "contacts": [["id": "c1", "name": "Ada Park"], ["id": "c2", "name": "Ben Ortiz"]]],
+        ])
+        let row = app.staticTexts["Ben Ortiz"]
+        waitFor(row, in: app)
+        row.tap()
+        waitFor(app.staticTexts["detail for c2"], in: app)
+        screenshot("sidebar-detail")
+    }
+}

@@ -213,6 +213,7 @@ FormDemo/
   App/
     FormDemoApp.swift          wires AppSettings + both clients (picked per provider) into AppModel
     LaunchOptions.swift        -mode / -example / -pdf-example / -replay / -tab / ...
+    ScreenFixtureView.swift    UI tests only: renders the screen spec in JSONRENDER_SCREEN_FIXTURE
   Models/
     AppModel.swift             selected mode + one GenerationController per mode
     GenerationKind.swift       form | document: catalog, prompt rules, host actions, examples, copy
@@ -373,3 +374,9 @@ the same code path with `ReplayStream` as the text source.
   - Template labels drop a trailing value placeholder.
   - The summary spec passes PDF validation and renders the title, labels and "Page 1 of 1".
   - The controller attaches the summary and marks `-submit` sheets as not validated.
+
+`FormDemoUITests` drives the app with real input. `NavigationUITests` launches it with a screen spec in
+the `JSONRENDER_SCREEN_FIXTURE` environment variable (a JSON document); the app then shows only that
+spec, rendered with the screen components, instead of its usual UI. The tests open a sheet, type in it,
+confirm a dialog from it and swipe it away; tap the tab bar; tap a navigation link and the back
+button; and select a sidebar row on an iPhone, where the split view collapses into a stack.

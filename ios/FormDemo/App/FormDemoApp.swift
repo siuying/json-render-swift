@@ -27,9 +27,13 @@ struct FormDemoApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView(launchOptions: launchOptions)
-                .environment(settings)
-                .environment(model)
+            if let fixture = ScreenFixtureView.current {
+                ScreenFixtureView(spec: fixture)
+            } else {
+                RootView(launchOptions: launchOptions)
+                    .environment(settings)
+                    .environment(model)
+            }
         }
     }
 }
