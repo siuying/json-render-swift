@@ -30,9 +30,13 @@ public struct JSONRenderView: View {
         }
         .environment(session)
         // Committed after the update, never during `body`; the session reconciles at once.
+        // Withdrawn when the view disappears (and at the latest when its state is released),
+        // committed again when it reappears.
         .onChange(of: ChildPolicyRegistration.Key(session: ObjectIdentifier(session), policy: registry.childPolicy), initial: true) {
             registration.commit(registry.childPolicy, to: session)
         }
+        .onAppear { registration.commit(registry.childPolicy, to: session) }
+        .onDisappear { registration.withdraw() }
         .alert(
             session.alert?.title ?? "",
             isPresented: Binding(
@@ -75,8 +79,8 @@ public struct JSONRenderView: View {
     }
 }
 
-/// A view's registration of its registry's ``ChildPolicy`` with the session it renders, for
-/// the view's lifetime: the session plans with the policies of its live views, so it plans
+/// A view's registration of its registry's ``ChildPolicy`` with the session it renders, while
+/// the view is shown: the session plans with the policies of its shown views, so it plans
 /// exactly what they can render.
 @MainActor
 final class ChildPolicyRegistration {
@@ -93,6 +97,11 @@ final class ChildPolicyRegistration {
         }
         self.session = session
         session.commit(policy, for: ObjectIdentifier(self))
+    }
+
+    func withdraw() {
+        session?.withdrawPolicy(for: ObjectIdentifier(self))
+        session = nil
     }
 
     isolated deinit {

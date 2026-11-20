@@ -32,14 +32,19 @@ struct FixtureSnapshots {
         let frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         #if canImport(UIKit)
         let controller = UIHostingController(rootView: root)
-        let window = UIWindow(frame: frame)
+        // A window in the runner's scene renders; a scene-less one stays blank.
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: frame)
+        window.frame = frame
         window.rootViewController = controller
         window.isHidden = false
         controller.view.frame = frame
         RunLoop.main.run(until: Date().addingTimeInterval(0.5))
         controller.view.layoutIfNeeded()
-        let image = UIGraphicsImageRenderer(bounds: frame).image { _ in
-            controller.view.drawHierarchy(in: frame, afterScreenUpdates: true)
+        let image = UIGraphicsImageRenderer(bounds: frame).image { context in
+            if !controller.view.drawHierarchy(in: frame, afterScreenUpdates: true) {
+                controller.view.layer.render(in: context.cgContext)
+            }
         }
         try #require(image.pngData()).write(to: url)
         window.isHidden = true

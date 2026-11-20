@@ -101,8 +101,16 @@ enum ScreenHosting {
             var pending: [UIView] = [controller.view]
             while let candidate = pending.popLast() {
                 if let scrollView = candidate as? UIScrollView {
-                    let maxY = max(0, scrollView.contentSize.height - scrollView.bounds.height)
-                    scrollView.setContentOffset(CGPoint(x: 0, y: maxY * fraction), animated: false)
+                    // Lists estimate their content size; scroll until the offset settles.
+                    var previous = CGFloat.nan
+                    for _ in 0..<20 {
+                        let maxY = max(0, scrollView.contentSize.height - scrollView.bounds.height)
+                        let target = maxY * fraction
+                        if target == previous { break }
+                        previous = target
+                        scrollView.setContentOffset(CGPoint(x: 0, y: target), animated: false)
+                        layout()
+                    }
                     break
                 }
                 pending.insert(contentsOf: candidate.subviews, at: 0)
@@ -129,6 +137,9 @@ enum ScreenHosting {
             #if canImport(UIKit)
             controller.rootView = AnyView(EmptyView())
             controller.view.layoutIfNeeded()
+            // UIKit hosting finishes removing views on the next run-loop pass.
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            controller.view.layoutIfNeeded()
             window.isHidden = true
             #else
             view.rootView = AnyView(EmptyView())
@@ -150,11 +161,17 @@ enum ScreenHosting {
         controller.view.frame = frame
         controller.view.layoutIfNeeded()
         _ = controller.sizeThatFits(in: frame.size)
+        // UIKit hosting runs onChange(initial:) / onAppear actions on the next run-loop pass.
+        RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        controller.view.layoutIfNeeded()
         if settle > 0 {
             RunLoop.main.run(until: Date().addingTimeInterval(settle))
             controller.view.layoutIfNeeded()
         }
         controller.rootView = AnyView(EmptyView())
+        controller.view.layoutIfNeeded()
+        // UIKit hosting finishes removing views on the next run-loop pass.
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         controller.view.layoutIfNeeded()
         window.isHidden = true
         #else
