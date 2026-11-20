@@ -231,10 +231,19 @@ final class LocalValueStore {
     /// them (or in an array inside one). Returns the ended ids.
     func itemsUnder(_ pointers: [String], lastScope: (InstancePath) -> RepeatScope?) -> [UInt64] {
         let pointers = Set(pointers)
-        return end(where: { lifetime in
-            lifetime.positions.contains { position in
-                pointers.contains(position.array) || pointers.contains { position.array.hasPrefix($0 + "/") }
+        // Each position's array and the arrays and objects it is inside of (its pointer's
+        // prefixes), so the cost doesn't grow with the number of pointers.
+        let isUnder = { (array: String) -> Bool in
+            if pointers.contains(array) { return true }
+            var prefix = array[...]
+            while let slash = prefix.lastIndex(of: "/") {
+                prefix = prefix[..<slash]
+                if pointers.contains(String(prefix)) { return true }
             }
+            return false
+        }
+        return end(where: { lifetime in
+            lifetime.positions.contains { isUnder($0.array) }
         }, lastScope: lastScope)
     }
 

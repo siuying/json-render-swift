@@ -13,9 +13,10 @@
 ///
 /// The walk follows every child reference from the root (the plan's limits don't apply), visiting
 /// each element once per enclosing repeat array, and never nests a `repeat` element inside itself
-/// (a cycle renders nothing). A graph that would take more than ``maxVisits`` visits is not worked
-/// out: ``isComplete`` is then `false` and every array counts as repeated and streamed over
-/// (``StateMerge``), so a merge never pairs items positionally in an array a repeat may expand.
+/// (a cycle renders nothing). A graph that would take more than ``maxVisits`` visits, or a
+/// `statePath` of more than ``maxPointerTokens`` tokens, is not worked out: ``isComplete`` is then
+/// `false` and every array counts as repeated and streamed over (``StateMerge``), so a merge never
+/// pairs items positionally in an array a repeat may expand.
 struct RepeatDeclarations: Sendable {
     /// One node of the location trie.
     struct Node: Sendable {
@@ -28,6 +29,8 @@ struct RepeatDeclarations: Sendable {
     }
 
     static let maxVisits = 200_000
+    /// The most tokens a `statePath` (absolute, or relative to its item) may have.
+    static let maxPointerTokens = 64
 
     private(set) var nodes: [Node] = [Node()]
     private(set) var isComplete = true
@@ -37,8 +40,13 @@ struct RepeatDeclarations: Sendable {
     /// The arrays at `pointers` (from the state root, as literal tokens); for tests and callers
     /// that know the locations.
     init(arrays pointers: [String]) {
-        for pointer in pointers {
-            let node = insert(tokens: Self.tokens(pointer), from: 0)
+        self.init(tokens: pointers.map(Self.tokens))
+    }
+
+    /// The arrays at `locations` (tokens from the state root).
+    init(tokens locations: [[String]]) {
+        for tokens in locations {
+            let node = insert(tokens: tokens, from: 0)
             nodes[node].isRepeated = true
         }
     }
@@ -83,12 +91,22 @@ struct RepeatDeclarations: Sendable {
                 var relative = enclosing.relativeRepeats
                 switch config.statePath {
                 case .string(let pointer):
-                    node = insert(tokens: Self.tokens(pointer), from: 0)
+                    let tokens = Self.tokens(pointer)
+                    guard tokens.count <= Self.maxPointerTokens else {
+                        isComplete = false
+                        return
+                    }
+                    node = insert(tokens: tokens, from: 0)
                 case .object:
                     guard case .string(let itemPath)? = config.statePath["$item"], let array = enclosing.array,
                           !relative.contains(visit.key) else { continue }
+                    let tokens = Self.tokens(itemPath)
+                    guard tokens.count <= Self.maxPointerTokens else {
+                        isComplete = false
+                        return
+                    }
                     relative.append(visit.key)
-                    node = insert(tokens: Self.tokens(itemPath), from: anyItem(of: array))
+                    node = insert(tokens: tokens, from: anyItem(of: array))
                 default:
                     node = nil
                 }

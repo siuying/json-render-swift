@@ -169,3 +169,81 @@ extension RoundFiveTests {
         #expect(session.store.peek(at: "/todos") == [RepeatSpecs.item("b", "B")])
     }
 }
+
+extension RoundFiveTests {
+    // MARK: A4
+
+    /// 64,000 sibling lists, half changed by the stream, half edited locally: the list rule visits
+    /// each declaration a bounded number of times.
+    @Test func manySiblingListsMergeInLinearSteps() {
+        let count = 64_000
+        var old: [String: JSONValue] = [:], new: [String: JSONValue] = [:], live: [String: JSONValue] = [:]
+        for index in 0..<count {
+            let key = "l\(index)"
+            old[key] = [1]
+            new[key] = index % 2 == 0 ? [2] : [1]
+            live[key] = index % 2 == 0 ? [1] : [1, 3]
+        }
+        let declarations = RepeatDeclarations(arrays: (0..<count).map { "/l\($0)" })
+        var result: StateMerge.Result?
+        let elapsed = ContinuousClock().measure {
+            result = StateMerge.merge(current: .object(live), oldSeed: .object(old), newSeed: .object(new), declarations: declarations)
+        }
+        guard let result else { return }
+        #expect(result.steps <= 3 * count, "steps \(result.steps)")
+        #expect(result.streamed.count == count / 2)
+        #expect(result.state.value(at: "/l0") == [2] && result.state.value(at: "/l1") == [1, 3])
+        #expect(elapsed < .seconds(5), "\(elapsed)")
+    }
+
+    /// A list declared under the longest pointer the declarations accept: a status-only update
+    /// walks it once.
+    @Test func aDeepListMergesInLinearSteps() {
+        let tokens = (0..<RepeatDeclarations.maxPointerTokens).map { "t\($0)" }
+        let pointer = JSONPointer.pointer(tokens)
+        let old = JSONValue.object(["status": "a"]).setting([1], at: pointer)
+        let new = old.setting("b", at: "/status")
+        let live = old.setting([1, 2], at: pointer)
+        let result = StateMerge.merge(current: live, oldSeed: old, newSeed: new, declarations: RepeatDeclarations(arrays: [pointer]))
+        #expect(result.steps <= 3 * tokens.count, "steps \(result.steps)")
+        #expect(result.streamed.isEmpty)
+        #expect(result.state == live.setting("b", at: "/status"))
+    }
+
+    /// Many lists under one long shared prefix: the prefix is walked once, not once per list.
+    @Test func listsUnderALongPrefixShareItsWalk() {
+        let prefix = JSONPointer.pointer((0..<60).map { "p\($0)" })
+        let count = 20_000
+        var old: JSONValue = [:], new: JSONValue = [:]
+        var lists: [String] = []
+        var members: [String: JSONValue] = [:]
+        for index in 0..<count { members["l\(index)"] = [1] }
+        old = old.setting(.object(members), at: prefix)
+        members["l0"] = [2]
+        new = new.setting(.object(members), at: prefix)
+        for index in 0..<count { lists.append(prefix + "/l\(index)") }
+        let result = StateMerge.merge(current: old, oldSeed: old, newSeed: new, declarations: RepeatDeclarations(arrays: lists))
+        #expect(result.steps <= 3 * (count + 60), "steps \(result.steps)")
+        #expect(result.streamed == [prefix + "/l0"])
+    }
+
+    /// A `statePath` longer than ``RepeatDeclarations/maxPointerTokens`` is not worked out: the
+    /// declarations fall back to streaming every array (fail closed), and the session stays fast.
+    @Test func anOverlongRepeatPointerFallsBackToStreamingEveryArray() {
+        let pointer = JSONPointer.pointer((0..<4_000).map { "t\($0)" })
+        func spec(status: String) -> Spec {
+            screenSpec([
+                "root": ["type": "VStack", "children": ["list"]],
+                "list": ["type": "VStack", "repeat": ["statePath": .string(pointer)], "children": ["row"]],
+                "row": ["type": "Text", "props": ["content": "row"]],
+            ], state: ["status": .string(status), "other": [1]])
+        }
+        let session = FormSession(spec: spec(status: "a"))
+        #expect(!session.repeatDeclarations.isComplete)
+        session.store.set([1, 2], at: "/other")
+        let elapsed = ContinuousClock().measure { session.spec = spec(status: "b") }
+        #expect(session.store.peek(at: "/status") == "b")
+        #expect(session.store.peek(at: "/other") == [1], "every array is streamed over")
+        #expect(elapsed < .seconds(5), "\(elapsed)")
+    }
+}
