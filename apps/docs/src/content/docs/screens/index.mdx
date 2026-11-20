@@ -8,7 +8,7 @@ import ComponentTable from "../../../components/ComponentTable.astro";
 import Screenshot from "../../../components/Screenshot.astro";
 import Screenshots from "../../../components/Screenshots.astro";
 
-The `swiftui-screen` catalog generates whole SwiftUI screens rather than forms: dashboards, detail and summary pages, profiles, onboarding, settings and empty states. A screen is laid out from stacks, scroll views, grids and cards, shows text, Markdown, symbols, bundled images, badges and progress, and runs the same actions as a form. Every forms and chart component is part of it too, so a screen can hold inputs, a `Form` or a chart. Screens combine into apps: a `TabView`, a `NavigationStack` that pushes screens, a `NavigationSplitView` with a sidebar, and `Sheet`s, all in one spec with navigation kept in state ([Apps and Navigation](/json-render-swift/screens/navigation/)).
+The `swiftui-screen` catalog generates whole SwiftUI screens rather than forms: dashboards, detail and summary pages, profiles, onboarding, settings and empty states. A screen is laid out from stacks, scroll views, grids and cards, shows text, Markdown, symbols, bundled images, badges and progress, and runs the same actions as a form. Every forms and chart component is part of it too, so a screen can hold inputs, a `Form` or a chart. Screens combine into apps: a `TabView`, a `NavigationStack` that pushes screens, a `NavigationSplitView` with a sidebar, and `Sheet`s, all in one spec with navigation kept in state ([Navigation and Presentation](/json-render-swift/screens/navigation/)).
 
 <Screenshots>
   <Screenshot name="screen-dashboard.png" alt="A dashboard: a large title, a 2 by 2 grid of stat cards, a bar chart in a card and an expanded list of recent activity" caption="fixtures/screens/dashboard.json" width={260} />
@@ -33,38 +33,18 @@ flowchart LR
 
 The prompt, validation and auto-fix use the `swiftui-screen` catalog in JavaScript; rendering uses `ComponentRegistry.screen`, which knows every screen component and applies the [style modifiers](/json-render-swift/screens/styling/) to each element. Use the two together: a screen spec validated against the forms catalog fails on every screen component, and the standard registry renders no screen components and ignores modifier props.
 
-## Quick start
+## Start here
 
-```swift
-import JSONRenderSwiftUI
+[Build Your First Screen](/json-render-swift/screens/first-screen/) renders a hand-written screen, handles an action, pushes a detail screen and streams a screen from a model, in five steps. The rest of this section:
 
-let bridge = try JSONRenderBridge()
-let instructions = try await bridge.systemPrompt(catalog: .screen)
-let input = try await bridge.buildUserPrompt("A dashboard for today's orders and revenue")
-// Send instructions + input to the model and stream the JSONL into a session:
-let compiler = try await bridge.makeStreamCompiler()
-for try await chunk in modelStream {
-    session.spec = try await compiler.push(chunk).spec
-}
-session.spec = try await compiler.finish()
-let report = try await bridge.validateSpec(session.spec!, catalog: .screen)
-```
-
-```swift
-struct GeneratedScreen: View {
-    let session: FormSession
-
-    var body: some View {
-        NavigationStack {
-            JSONRenderView(session: session)
-                .jsonRenderRegistry(.screen)
-                .onJSONRenderAction("submit") { params, _ in try await api.save(params["data"]) }
-        }
-    }
-}
-```
-
-[Generating screens](/json-render-swift/guides/generating-screens/) covers the prompt, follow-up edits and validation in more detail.
+| Page | Covers |
+|---|---|
+| [Layout and Styling](/json-render-swift/screens/styling/) | Stacks, scroll views, grids and cards; tokens, modifier props and `JSONRenderTheme`; accessibility. |
+| [Lists and Repeat](/json-render-swift/screens/lists/) | `repeat`, `$item` / `$index` / `$bindItem`, keys and identity, selection, swipe to delete, refresh, loading more, and what streaming does to a list. |
+| [Navigation and Presentation](/json-render-swift/screens/navigation/) | Stacks, tabs, a sidebar and sheets, kept in state; routes and params, deep links, back and dismiss, scoped submits. |
+| [Hosting Screens](/json-render-swift/screens/hosting/) | Action handlers, intercepting navigation, the URL policy, render limits and the trust model for generated specs. |
+| [Screen Components](/json-render-swift/screens/components/) | Every component's props, events and rendering. |
+| [Generating Screens](/json-render-swift/guides/generating-screens/) | The screen prompt, follow-up edits and validation. |
 
 ## A small screen
 
@@ -99,7 +79,7 @@ It also includes `Form`, `Section`, every input (`TextField`, `SecureField`, `To
 
 ## Data, actions and validation
 
-Screens use the forms runtime: `$state`, `$bindState`, `$template` and `$cond` [dynamic values](/json-render-swift/data-binding/), `repeat` with `$item`, `$index` and `$bindItem` for lists ([Lists and Repeat](/json-render-swift/guides/lists-and-repeat/)), element-level [visibility](/json-render-swift/visibility/), [actions](/json-render-swift/actions/) (`setState`, `submit`, `openURL`, host actions, …), [watchers](/json-render-swift/watchers/) and [validation](/json-render-swift/validation/) for inputs. Tappable `Card`s and `Button`s emit `press`; `DisclosureGroup` binds `isExpanded` to state; a `List` binds `selection` and emits `press`, `delete`, `refresh` and `endReached`, and the lazy stacks and `LazyVGrid` emit `endReached`.
+Screens use the forms runtime: `$state`, `$bindState`, `$template` and `$cond` [dynamic values](/json-render-swift/data-binding/), `repeat` with `$item`, `$index` and `$bindItem` for lists ([Lists and Repeat](/json-render-swift/screens/lists/)), element-level [visibility](/json-render-swift/visibility/), [actions](/json-render-swift/actions/) (`setState`, `submit`, `openURL`, host actions, …), [watchers](/json-render-swift/watchers/) and [validation](/json-render-swift/validation/) for inputs. Tappable `Card`s and `Button`s emit `press`; `DisclosureGroup` binds `isExpanded` to state; a `List` binds `selection` and emits `press`, `delete`, `refresh` and `endReached`, and the lazy stacks and `LazyVGrid` emit `endReached`.
 
 <Aside type="note" title="Images">
 `Image` shows an SF Symbol or an image bundled with the app, looked up by name in `EnvironmentValues.jsonRenderImageBundle` (the main bundle by default). It never loads URLs or files: names that look like paths or URLs are refused and render a placeholder symbol.
@@ -107,11 +87,10 @@ Screens use the forms runtime: `$state`, `$bindState`, `$template` and `$cond` [
 
 ## Render limits
 
-Generated specs can be large or deliberately hostile. `JSONRenderView` renders at most 16 levels and 10,000 element instances (repeated rows included) by default and draws a placeholder where it stops; see [Rendering](/json-render-swift/rendering/#render-limits).
+Generated specs can be large or deliberately hostile. `JSONRenderView` renders at most 16 levels and 10,000 element instances (repeated rows included) by default and leaves out what is past them; see [Hosting Screens](/json-render-swift/screens/hosting/#render-limits).
 
 ## Next
 
-- [Apps and Navigation](/json-render-swift/screens/navigation/): stacks, tabs, a sidebar, sheets, toolbars and scoped submits.
-- [Screen components](/json-render-swift/screens/components/): props and rendering of each component.
-- [Styling](/json-render-swift/screens/styling/): tokens, modifier props and themes.
-- [Generating screens](/json-render-swift/guides/generating-screens/): prompts, edits and validation.
+- [Build Your First Screen](/json-render-swift/screens/first-screen/)
+- [Navigation and Presentation](/json-render-swift/screens/navigation/): stacks, tabs, a sidebar, sheets, toolbars and scoped submits.
+- [Screen Components](/json-render-swift/screens/components/): props and rendering of each component.

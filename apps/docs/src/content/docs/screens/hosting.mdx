@@ -1,0 +1,167 @@
+---
+title: Hosting Screens
+description: What an app that renders generated screens decides - action handlers, intercepting navigation, the URL policy, render limits and what a cut-off render looks like, the watcher cascade budget, and the trust model for LLM-generated specs.
+---
+
+import { Aside } from "@astrojs/starlight/components";
+
+A generated screen runs inside your app. The spec decides layout, state and which actions buttons run; your app decides what those actions do, where links go, how much a spec may render, and which navigation is allowed. This page collects those decisions.
+
+## Hosting a spec that brings its own navigation
+
+A spec whose root is a `NavigationStack`, `TabView` or `NavigationSplitView` manages its own navigation bar, tab bar or columns. Render it without a `NavigationStack` of your own around it, for example full screen or in a sheet:
+
+```swift
+let root = session.spec?.rootElement?.type
+let bringsNavigation = ["NavigationStack", "TabView", "NavigationSplitView"].contains(root ?? "")
+
+if bringsNavigation {
+    JSONRenderView(session: session).jsonRenderRegistry(.screen)
+} else {
+    NavigationStack {
+        JSONRenderView(session: session).jsonRenderRegistry(.screen)
+    }
+}
+```
+
+A screen without navigation (a `ScrollView`, `List` or `Form` root) uses your stack's navigation bar for its `Form` title and toolbar items, so give it one. The prompt tells the model never to nest a `NavigationStack` inside another stack.
+
+## Action handlers
+
+A button's `on.press` (or any event) names an action. The session resolves it in this order:
+
+1. The state actions `setState`, `pushState`, `removeState` and `resetForm` always run built in.
+2. `submit` validates the visible fields of its screen; only if they all pass does your `submit` handler run.
+3. A handler you registered for the name, with `.onJSONRenderAction(_:perform:)` on the view or `session.actions.register(_:handler:)`. View handlers take precedence.
+4. The overridable built-ins: `showAlert`, `openURL` and the navigation actions.
+5. Any other name is logged and ignored.
+
+```swift
+JSONRenderView(session: session)
+    .jsonRenderRegistry(.screen)
+    .onJSONRenderAction("submit") { params, _ in
+        try await api.save(params["data"] ?? .null)
+    }
+    .onJSONRenderAction("refresh") { _, session in
+        let posts = try await api.posts()
+        session.store.set(.array(posts.map(\.json)), at: "/feed/posts")
+    }
+```
+
+A handler gets the params with every expression resolved and the session, runs on the main actor, and may suspend. Throwing runs the binding's `onError` (or stops its chain). Handlers write their results into state; the screen updates from there. [Actions](/json-render-swift/actions/#host-handlers) has the details, and [Custom Actions and Validators](/json-render-swift/guides/custom-actions-and-validators/) shows how to tell the model about your action names.
+
+For lists, the events to handle are usually `refresh` (pull to refresh) and `endReached` (load the next page); see [Loading more](/json-render-swift/screens/lists/#loading-more).
+
+## Intercepting navigation
+
+Register a handler under `push`, `pop`, `popToRoot`, `selectTab`, `present` or `dismiss` to see every navigation before it happens. The handler gets the params with the target already resolved (`$target`, and the target's element key as `stack`, `tabView` or `sheet`). Return without doing anything to veto it, or perform exactly that navigation with `FormSession.navigate(_:params:)`:
+
+```swift
+JSONRenderView(session: session)
+    .jsonRenderRegistry(.screen)
+    .onJSONRenderAction("push") { params, session in
+        if params["route"]?.stringValue == "admin", !user.isAdmin { return }
+        analytics.log("push", params["route"]?.stringValue ?? "")
+        try session.navigate("push", params: params)
+    }
+```
+
+`navigate` acts on the target the built-in resolved, even after your handler awaited something, and throws a `NavigationError` if that target is gone. The system back button, tab bar taps and swiping a sheet away write navigation state directly and don't go through these actions; observe the state (`session.store.addObserver`) to see them. [Navigation and Presentation](/json-render-swift/screens/navigation/#intercepting-navigation) covers the rest.
+
+## Links and URLs
+
+`Markdown` links are untrusted input, so every tapped link first goes through the `JSONRenderURLPolicy` in the environment. By default only `http`, `https` and `mailto` links are allowed; anything else (`javascript:`, `file:`, `tel:`, app schemes, relative links) does nothing and logs a warning. An allowed link runs the `openURL` action.
+
+```swift
+JSONRenderView(session: session)
+    .jsonRenderRegistry(.screen)
+    // Allow your own scheme too:
+    .jsonRenderURLPolicy(JSONRenderURLPolicy(allowedSchemes: ["https", "myapp"]))
+    // Or decide per URL:
+    .jsonRenderURLPolicy(JSONRenderURLPolicy { url, source in
+        if url.scheme == "myapp" { router.open(url); return .handled }
+        return JSONRenderURLPolicy.standard.decision(for: url, from: source)
+    })
+```
+
+<Aside type="caution" title="The openURL action itself is not filtered">
+The policy applies to `Markdown` links. A `Button` bound to `openURL` passes its `url` param straight to the `openURL` action, which opens any URL that parses, through `FormSession.urlOpener` or else the SwiftUI environment's `openURL`. If generated specs may open links, register an `openURL` handler that checks the URL:
+
+```swift
+.onJSONRenderAction("openURL") { params, _ in
+    guard let url = params["url"]?.stringValue.flatMap(URL.init(string:)),
+          url.scheme == "https" else { return }
+    openURL(url)
+}
+```
+
+Markdown links that the policy allows reach the same handler.
+</Aside>
+
+`Image` never loads a URL or a file: it shows SF Symbols and images bundled with the app, and refuses names shaped like paths or URLs ([Image](/json-render-swift/screens/components/#image)).
+
+## Render limits
+
+A session plans what it renders before SwiftUI sees it, and stops at its `RenderLimits`:
+
+| Limit | Default | What it bounds |
+|---|---|---|
+| `maxDepth` | 16 | Levels that render, the root included. |
+| `maxElements` | 10,000 | Element instances: an element counts once per place it appears, a `repeat` child once per item, a pushed screen once per path entry. |
+| `maxNestedFrames` | 8 | `frame` modifiers along one path from the root. |
+
+Past a limit, the remaining children of each affected parent are replaced by one placeholder. In DEBUG builds it is a caption, "Not rendered: the spec exceeds the render limits", with a warning symbol; in release builds it is empty. Every build logs a warning under the `JSONRenderSwiftUI` subsystem. What is cut off is not validated, doesn't block `submit`, and its `watch` doesn't run.
+
+Check `session.isRenderTruncated` to tell the user, or the model, that the screen was cut:
+
+```swift
+if session.isRenderTruncated {
+    banner = "This screen is too large to show completely."
+}
+```
+
+Lower the limits for untrusted input, or raise them for large trusted specs, when creating the session or later:
+
+```swift
+let session = FormSession(spec: spec, renderLimits: RenderLimits(maxDepth: 12, maxElements: 2_000))
+session.renderLimits.maxElements = 5_000
+```
+
+[Rendering](/json-render-swift/rendering/#render-limits) explains how elements are counted.
+
+## Watcher cascades
+
+A `watch` binding runs actions when a state value changes, and those actions can change state other watchers observe. Every change made while a watcher's chain runs belongs to that chain's cascade, and within one cascade each watcher runs at most 16 times; the next run is skipped and a warning is logged. Two watchers that keep toggling each other's state, or present and dismiss a sheet in turn, stop there. A change from the user, your app or the stream starts a new cascade. See [Watchers](/json-render-swift/watchers/#cascades).
+
+Other built-in bounds: `push` refuses a path that already has 64 entries, and a state write more than 10,000 items past the end of an array (or at a negative index) changes nothing.
+
+## Trust model
+
+A generated spec is data, not code: nothing in it is compiled or evaluated as a program. What it can do is bounded by the catalog and by your handlers.
+
+| A spec can | It cannot |
+|---|---|
+| Use the components of the registry you render it with. An unknown type renders nothing (a caption naming it in DEBUG builds). | Run code, or create views your registry doesn't have. |
+| Read and write any path in its session's state. | Read state of another session, or your app's data, unless you put it in state. |
+| Name any action. | Run an action you didn't register, apart from the built-ins (state writes, `submit` validation, `showAlert`, `openURL`, navigation). |
+| Pass any params to your handlers. | Bypass a check your handler does. |
+| Show SF Symbols and bundled images. | Load an image from a URL or a file. |
+| Open `Markdown` links the URL policy allows. | Open other link schemes from `Markdown`. |
+| Ask for a `confirm` dialog before an action. | Be relied on to ask: a spec may omit `confirm`. |
+| Validate fields with `checks` before `submit`. | Be relied on to validate: the model writes the checks. |
+| Nest, repeat and navigate within the render limits and the cascade budget. | Exhaust memory or the main thread through size or loops. |
+
+What follows for a host:
+
+- Treat action params as untrusted input. Check them in the handler, and validate submitted data on your server as you would any form post.
+- Put confirmations for destructive or paid actions in your handler, not only in the spec.
+- Register an `openURL` handler if generated specs may contain links (see above).
+- State is shared with the model on follow-up prompts when you pass it to `buildUserPrompt(_:currentSpec:state:)`. Leave it out, or remove sensitive values first, if users type things the model shouldn't see.
+- Validate generated specs with `bridge.validateSpec(_:hostActions:catalog:)` and send the issues back to the model, or auto-fix them. The renderer doesn't need a valid spec (it skips what it can't render), so validation is for quality, not safety.
+
+## Next
+
+- [Navigation and Presentation](/json-render-swift/screens/navigation/)
+- [Actions](/json-render-swift/actions/)
+- [Generating Screens](/json-render-swift/guides/generating-screens/)
+- [FormSession](/json-render-swift/api/swift/form-session/)

@@ -125,13 +125,13 @@ Some places take a different syntax:
 
 ### `$computed`
 
-`$computed` (core's registered functions) isn't supported. It resolves to absent, and the validator reports it as an `unsupported_expression` warning in both catalogs. `$item`, `$index` and `$bindItem` are covered in the next section.
+`$computed` (core's registered functions) isn't supported. It resolves to absent, and the validator reports it as an `unsupported_expression` warning in every catalog. `$item`, `$index` and `$bindItem` are covered in the next section.
 
 ## Repeat, `$item` and `$index`
 
 An element with `repeat` renders its children once per item of a state array. Inside, `$item`, `$index` and `$bindItem` read the current item. Use it for data-driven lists: rows of a `List`, a feed, a gallery, an editable to-do list, invoice lines, statement transactions.
 
-`JSONRenderView` renders `repeat` with both registries, and [JSONRenderPDF](/json-render-swift/pdf/) expands it in documents. The screen catalog (`swiftui-screen`) declares it: its prompt teaches it and its validator checks it. The forms catalog (`swiftui`) doesn't: its prompt doesn't mention it and its validator warns about repeat-scope expressions ([validation](#validating-repeat)), but a forms spec that uses it still renders. [Lists and Repeat](/json-render-swift/guides/lists-and-repeat/) covers lists, identity, editing and loading more in screens.
+`JSONRenderView` renders `repeat` with both registries, and [JSONRenderPDF](/json-render-swift/pdf/) expands it in documents. The screen catalog (`swiftui-screen`) declares it: its prompt teaches it and its validator checks it. The forms catalog (`swiftui`) doesn't: its prompt doesn't mention it and its validator warns about repeat-scope expressions ([validation](#validating-repeat)), but a forms spec that uses it still renders. [Lists and Repeat](/json-render-swift/screens/lists/) covers lists, identity, editing and loading more in screens.
 
 ### The repeat field
 
@@ -153,7 +153,7 @@ A repeat element expands like this:
 3. For each item, every key in `children` renders with a repeat scope: the item, its 0-based index, and its absolute pointer (`/accounts/0`, `/accounts/1`, …).
 4. A `{ "$item": … }` statePath with no enclosing repeat renders no items (`JSONRenderView`) or drops the element (PDF).
 
-The element's own `visible` differs between the renderers. In a PDF it is evaluated in the enclosing scope, like any element. In `JSONRenderView`, a repeat element outside any repeat splits its `visible`: the conditions that read `$item` or `$index` filter its items, evaluated per item, and the rest decide whether the element shows at all. Filtered-out items stay planned, so they keep their unbound values; like hidden fields, they aren't validated. See [Filtered lists](/json-render-swift/guides/lists-and-repeat/#filtered-lists).
+The element's own `visible` differs between the renderers. In a PDF it is evaluated in the enclosing scope, like any element. In `JSONRenderView`, a repeat element outside any repeat splits its `visible`: the conditions that read `$item` or `$index` filter its items, evaluated per item, and the rest decide whether the element shows at all. Filtered-out items stay planned, so they keep their unbound values; like hidden fields, they aren't validated. See [Filtered lists](/json-render-swift/screens/lists/#filtered-lists).
 
 ### `$item`
 
@@ -162,6 +162,8 @@ The element's own `visible` differs between the renderers. In a PDF it is evalua
 - The path is a pointer relative to the item: `"date"`, `"meta/owner"`, `"tags/0"`. A leading `/` is accepted.
 - `""` is the whole item, which is what you need for an array of strings.
 - A missing field, a path through `null`, or a field of a string or number item resolves to absent.
+
+{/* spec-check: catalog=pdf */}
 
 ```json
 "txn-date": { "type": "Text", "props": { "text": { "$item": "date" }, "fontSize": 9 }, "children": [] }
@@ -177,7 +179,7 @@ The element's own `visible` differs between the renderers. In a PDF it is evalua
 
 In `JSONRenderView`, `$bindItem` is a two-way binding: an input bound with `{ "$bindItem": "done" }` writes to the item's field, wherever the item is when the edit happens.
 
-In an action param, a top-level `{ "$item": "field" }` resolves to the field's absolute pointer instead of its value (core's `resolveActionParam`), so `setState` and `removeState` can target the item; nested inside an object it resolves to the value. `{ "$index": true }` is the item's position. `JSONRenderView` resolves both when each action of the chain runs (after its `confirm` dialog), against where the item is then (see [Identity](/json-render-swift/guides/lists-and-repeat/#identity)).
+In an action param, a top-level `{ "$item": "field" }` resolves to the field's absolute pointer instead of its value (core's `resolveActionParam`), so `setState` and `removeState` can target the item; nested inside an object it resolves to the value. `{ "$index": true }` is the item's position. `JSONRenderView` resolves both when each action of the chain runs (after its `confirm` dialog), against where the item is then (see [Identity](/json-render-swift/screens/lists/#identity)).
 
 ### Templates in a repeat
 
@@ -197,7 +199,7 @@ A `statePath` of `{ "$item": "transactions" }` is joined to the current item's p
 
 ### Key and identity
 
-`key` names an item field whose value identifies the item. `JSONRenderView` keeps everything that belongs to an item (its rows' views, unbound input values, validation errors, running watcher chains) with the item through inserts, removals and reorders by that key, and merges streamed state arrays by it. [Lists and Repeat](/json-render-swift/guides/lists-and-repeat/#identity) has the exact rules. PDF output doesn't depend on it, since a document is rendered in one pass. `RepeatConfig.identity(of:)` returns the key value as a string, or the index when the item lacks the field or it is `null`.
+`key` names an item field whose value identifies the item. `JSONRenderView` keeps everything that belongs to an item (its rows' views, unbound input values, validation errors, running watcher chains) with the item through inserts, removals and reorders by that key, and merges streamed state arrays by it. [Lists and Repeat](/json-render-swift/screens/lists/#identity) has the exact rules. PDF output doesn't depend on it, since a document is rendered in one pass. `RepeatConfig.identity(of:)` returns the key value as a string, or the index when the item lacks the field or it is `null`.
 
 ### Conditions with `$item` and `$index`
 

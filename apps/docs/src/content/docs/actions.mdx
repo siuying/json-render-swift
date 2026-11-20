@@ -120,7 +120,7 @@ Writes `value` at `statePath`. If `value` is missing or resolves to absent (for 
 
 Appends `value` to the array at `statePath`. A missing or non-array value at `statePath` is treated as `[]`, and a missing `value` appends `null`.
 
-- `"$id"`, or `{ "$id": true }`, anywhere inside `value` becomes a unique string id (`"<milliseconds>-<counter>"`). This follows React Native's `pushState`.
+- `"$id"`, or `{ "$id": true }`, anywhere inside `value` becomes a unique string id (`"<milliseconds>-<counter>"`).
 - `clearStatePath` (optional) is set to `""` in the same state change, which clears an "add item" text field.
 
 ### `removeState`
@@ -174,7 +174,7 @@ Register a handler named `showAlert` or `openURL` to replace the built-in behavi
 
 ### Navigation actions
 
-The [screen catalog](/json-render-swift/screens/navigation/) adds actions that move through an app. Each is a validated write to the navigation state the spec binds (a stack's `path`, a tab view's `selection`, a sheet's `isPresented` or `item`), so it is replayable and observable like any state write. Without a named target, each acts on the stack, tab view or sheet nearest to the element that ran it.
+The [screen catalog](/json-render-swift/screens/navigation/) adds actions that move through an app. Each is a validated write to the navigation state the spec binds (a stack's `path`, a tab view's `selection`, a sheet's `isPresented` or `item`), so it is replayable and observable like any state write. `push`, `pop`, `popToRoot` and `selectTab` act on the stack or tab view they name, else the one nearest to the element that ran them; `present` names its sheet; `dismiss` closes the sheet it names, else the sheet or pushed screen the element is on ([Navigation actions](/json-render-swift/screens/navigation/#navigation-actions)).
 
 <ActionTable catalog="swiftui-screen" />
 
@@ -187,7 +187,7 @@ A chain is the bindings of one event (or one [watcher](/json-render-swift/watche
 - `submit` fails validation,
 - the user cancels a confirmation, or
 - a host handler throws and the binding has no `onError`. The error is logged, or
-- the chain belongs to a repeat item that something other than the chain removed or replaced meanwhile (see [Lists and repeat](/json-render-swift/guides/lists-and-repeat/)), or to a screen or sheet that something other than the chain popped or dismissed (see [Apps and Navigation](/json-render-swift/screens/navigation/)).
+- the chain belongs to a repeat item that something other than the chain removed or replaced meanwhile (see [Lists and repeat](/json-render-swift/screens/lists/)), or to a screen or sheet that something other than the chain popped or dismissed (see [Navigation and Presentation](/json-render-swift/screens/navigation/)).
 
 When a binding has an `onError`, the error counts as handled: the `onError` follow-up runs and the chain continues, unless the follow-up is itself an action that halts.
 

@@ -104,13 +104,13 @@ flowchart LR
 
 ## PDF and forms
 
-| | Forms (`JSONRenderSwiftUI`) | PDF (`JSONRenderPDF`) |
+| | Forms and screens (`JSONRenderSwiftUI`) | PDF (`JSONRenderPDF`) |
 |---|---|---|
-| Catalog | `@json-render/swift`, 15 components, 7 actions | `pdfCatalog`, 14 document components and 6 form components, no actions |
+| Catalog | `catalog` (forms: 19 components, 7 actions) or `screenCatalog` (screens: 45 components, 13 actions) | `pdfCatalog`, 14 document components, 6 form components and 4 charts, no actions |
 | Output | Live SwiftUI views | A static PDF, re-rendered when the spec changes |
 | State | Read and written by inputs (`$bindState`) | Read by the renderer. Values typed into [form fields](/json-render-swift/pdf/forms/) are read back from the saved PDF and written into state by your app. |
 | Events, actions, watchers, validation checks | Yes | None |
-| `repeat`, `$item`, `$index` | Not supported | Supported |
+| `repeat`, `$item`, `$index` | Taught and validated by the screen catalog; rendered by `JSONRenderView` | Supported |
 | Entry point | `FormSession` + `JSONRenderView` | `PDFRenderer` or `JSONRenderPDFView` |
 
 Both use the same `Spec` type, the same expression and visibility runtime, and the same stream compiler.

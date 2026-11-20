@@ -1,6 +1,6 @@
 ---
 title: Generating Screens
-description: Generate SwiftUI screens with the swiftui-screen catalog - the screen system prompt, streaming, follow-up edits, validation, custom rules and render limits.
+description: Generate SwiftUI screens and apps with the swiftui-screen catalog - the screen system prompt and its size, streaming, follow-up edits, validation and auto-fix, custom rules, custom components, and what a model can and can't build.
 ---
 
 import { Aside, Steps } from "@astrojs/starlight/components";
@@ -20,13 +20,17 @@ This guide generates a screen from a request such as "a dashboard for today's or
    )
    ```
 
-   The prompt teaches the JSONL patch format, lists every screen component with its props (the style modifiers are described once, in a STYLE section, instead of on every component), the tokens, dynamic values, validation, visibility and actions, and the screen rules. Custom rules are numbered after the built-in ones. The checked-in sample is <RepoFile path="docs/system-prompt-screen.sample.txt" />.
+   The prompt teaches the JSONL patch format, lists every screen component with its props (the style modifiers are described once, in a STYLE section, instead of on every component), the tokens, dynamic values, `repeat`, validation, visibility, actions and navigation, and 17 screen rules. Custom rules are numbered after the built-in ones. It is 46,271 characters, 11,783 tokens with the `o200k_base` tokenizer, about twice the forms prompt; see [Prompt size](#prompt-size). The checked-in sample is `docs/system-prompt-screen.sample.txt`; its first lines:
+
+   <RepoFile path="docs/system-prompt-screen.sample.txt" lines={12} />
 
    The rules steer the model to:
 
+   - pick the app structure first: no navigation for one screen, a `TabView` for 2–5 sections, a `NavigationStack` to drill down, a `NavigationSplitView` for a collection on iPad or Mac, a `Sheet` for a self-contained task;
+   - seed navigation state (stack paths `[]` under `/nav`, the selected tab, `isPresented: false`) and pass what a pushed screen shows as params;
    - use a `ScrollView` with one padded `VStack` as the root of most screens, and a `Form` as the root of data-entry screens (never nested in a scroll view or stack);
    - lay out with stacks, `Grid`/`GridRow`, `Spacer` and `Card`s, and keep nesting shallow;
-   - show list data with `repeat` and a `key` on a `List`, `LazyVStack`, `LazyVGrid` or `LazyHStack` rather than one element per item, with an empty state and `endReached` for loading more ([Lists and Repeat](/json-render-swift/guides/lists-and-repeat/));
+   - show list data with `repeat` and a `key` on a `List`, `LazyVStack`, `LazyVGrid` or `LazyHStack` rather than one element per item, with an empty state and `endReached` for loading more ([Lists and Repeat](/json-render-swift/screens/lists/));
    - style only with tokens and modifier props, with semantic colours;
    - pick the most specific display component, and prefer SF Symbols over bundled images unless the user names an asset;
    - seed every state path it reads or binds, with data under descriptive roots (`/order`, `/user`), entered values under `/form` and UI state under `/ui`;
@@ -60,6 +64,8 @@ This guide generates a screen from a request such as "a dashboard for today's or
    }
    ```
 
+   Leave out your own `NavigationStack` when the spec's root is a `NavigationStack`, `TabView` or `NavigationSplitView`; [Hosting Screens](/json-render-swift/screens/hosting/#hosting-a-spec-that-brings-its-own-navigation) shows the check.
+
 4. ### Validate and repair
 
    ```swift
@@ -87,6 +93,62 @@ This guide generates a screen from a request such as "a dashboard for today's or
 
 </Steps>
 
+## Prompt size
+
+| Catalog | Characters | Tokens (`o200k_base`) |
+|---|---|---|
+| `.swiftui` (forms) | 22,773 | 5,700 |
+| `.screen` | 46,271 | 11,783 |
+| `.pdf` | 22,619 | 5,545 |
+
+These are the prompts with no custom rules (the checked-in samples); each custom rule adds its own length plus a number. Other models' tokenizers give somewhat different counts. The prompt is the same for every request with the same rules, so a provider's prompt caching applies: send it as the first, unchanged part of the request. When the full app vocabulary isn't needed (no lists, no navigation), the forms catalog is half the size.
+
+## Custom rules
+
+`customRules` are appended to the numbered rules. Use them for what only your app knows:
+
+```swift
+let instructions = try await bridge.systemPrompt(
+    customRules: [
+        "Bind the main stack path to /nav/path and the tab selection to /nav/tab.",
+        "To load more items, use the host action loadMore with params { \"cursor\": string }.",
+        "Use the accent colour only for the primary action.",
+    ],
+    catalog: .screen
+)
+```
+
+- Announce [host actions](/json-render-swift/guides/custom-actions-and-validators/#announce-the-action-to-the-model) and their params; the catalog doesn't list them, and validation reports them as `unknown_action` unless you pass them as `hostActions`.
+- Fix state pointers your app reads or writes (deep links, restoring navigation, prefilled data).
+- Keep product conventions: wording, which sections a screen has, which symbols to use.
+
+## Custom components
+
+Your own component types need two things: a renderer, and the model knowing about them.
+
+```swift
+let registry = ComponentRegistry.screen
+    .registering("Rating", acceptsChildren: false) { context in RatingView(context: context) }
+
+JSONRenderView(session: session).jsonRenderRegistry(registry)
+```
+
+`acceptsChildren` tells the session whether the type renders its element's `children`. With `false`, children listed under a `Rating` are not planned, validated or watched, the same as for the built-in leaves (`Text`, `TextField`, …). In `ComponentRegistry.screen` the style modifiers apply to your type too.
+
+The model learns about types from the catalog. Add the component to the TypeScript catalog in `packages/swift` and rebuild the bridge ([Extending the Catalog](/json-render-swift/guides/extending-the-catalog/)), so the prompt describes it and `validateSpec` accepts it. For the built-in components, a renderer contract generated from the TypeScript catalog (`pnpm gen:contract`) is checked by the Swift tests: every prop, enum value, event and two-way binding the catalog declares must be one the Swift component reads, so the prompt never promises what the renderer doesn't do. Overriding a built-in type (registering your own `Button`) needs no catalog change.
+
+## What a model can and can't build
+
+The catalog is the whole vocabulary. A model can lay out any screen from these components, bind them to state, filter and repeat lists, move between screens, and run actions. It can't:
+
+- draw custom graphics, animations or gestures beyond what the components do (taps, swipes on `List` rows, pull to refresh);
+- load images from the network (`Image` shows SF Symbols and bundled images);
+- fetch data, persist anything, or call APIs: it can only name host actions your app implements, and show what your app writes into state;
+- compute values beyond `$template`, `$cond` and the visibility operators (`$computed` is not supported);
+- nest without limit: specs past the [render limits](/json-render-swift/screens/hosting/#render-limits) are cut off.
+
+Plan the data flow around this: your app loads the data into state (or the model seeds sample data), the spec shows it, and actions come back to your handlers.
+
 ## Forms or screens
 
 Use the forms catalog (`.swiftui`) when the whole result is a form: its prompt insists on a `Form` root with `Section`s, which keeps generated forms consistent. Use the screen catalog when the result is anything else, or a mix, such as a profile with an edit button, a dashboard with a filter `Picker`, or a settings screen with a summary header. The screen catalog contains every forms component, so a data-entry screen can still be a `Form`.
@@ -99,7 +161,7 @@ A session renders, validates and runs `watch` for at most 16 levels and 10,000 e
 let session = FormSession(renderLimits: RenderLimits(maxDepth: 16, maxElements: 2_000))
 ```
 
-See [Rendering](/json-render-swift/rendering/#render-limits).
+When a generated screen is cut off, `session.isRenderTruncated` is `true`; say so to the model ("the screen is too large; simplify it") in the next edit prompt. See [Hosting Screens](/json-render-swift/screens/hosting/#render-limits).
 
 <Aside type="note">
 `Image` loads only SF Symbols and images bundled with the app. The prompt tells the model so, and a name shaped like a path or URL renders a placeholder.
@@ -107,6 +169,7 @@ See [Rendering](/json-render-swift/rendering/#render-limits).
 
 ## Next
 
-- [Screens](/json-render-swift/screens/): the catalog at a glance.
-- [Styling](/json-render-swift/screens/styling/): tokens, modifiers and themes.
+- [Build Your First Screen](/json-render-swift/screens/first-screen/): the same steps as a tutorial.
 - [Prompts and Generation](/json-render-swift/generation/): the prompt machinery shared by every catalog.
+- [Generating with OpenAI](/json-render-swift/guides/openai/): a complete streaming client.
+- [Hosting Screens](/json-render-swift/screens/hosting/): what to decide before showing generated screens.

@@ -23,13 +23,28 @@ The site doesn't copy content that lives elsewhere in the repo. It reads it at b
 
 | Input | Used by |
 |---|---|
-| `packages/swift/src/catalog.ts`, `pdf.ts`, `pdf-forms.ts` | The component, action and check tables (`src/lib/catalog.ts`, `ComponentTable`, `ActionTable`, `CheckTable`) |
-| `fixtures/specs/*`, `fixtures/pdf/*.json(l)` | Spec and stream excerpts (`RepoFile`) |
-| `docs/system-prompt.sample.txt`, `docs/system-prompt-pdf.sample.txt` | Prompt excerpts (`RepoFile`) |
-| `docs/screenshots/*.png`, `docs/screenshots/pdf/*.png` | Demo-app and PDF page images (`Screenshot`), optimised at build time |
+| `packages/swift/src/catalog.ts`, `screen-*.ts`, `charts.ts`, `pdf.ts`, `pdf-forms.ts` | The component reference entries, catalog overview, action, check and style tables (`src/lib/catalog.ts`, `ComponentTable`, `CatalogOverview`, `ActionTable`, `CheckTable`, `StyleTable`) |
+| `fixtures/specs/*`, `fixtures/screens/*.json(l)`, `fixtures/pdf/*.json(l)` | Spec and stream excerpts (`RepoFile`) |
+| `docs/system-prompt*.sample.txt` | Prompt excerpts (`RepoFile`) |
+| `docs/screenshots/*.png`, `docs/screenshots/screens/*.png`, `docs/screenshots/pdf/*.png` | Demo-app, screen fixture and PDF page images (`Screenshot`), optimised at build time |
+
+`CatalogOverview` groups every component of a catalog; the build fails if a component is missing from
+the groups in `src/lib/catalog.ts`, so the overview can't drift from the catalog.
 
 Regenerate those inputs where they're produced (for example `pnpm --filter @json-render/swift gen:prompt`),
 then rebuild the site.
+
+## Checked examples
+
+Every fenced `json` block in the pages is checked by `packages/swift/test/docs-examples.test.ts`, which
+runs in `pnpm test`: it must parse, and spec-shaped examples (whole specs, element excerpts, action
+bindings, JSONL patches) must validate against the catalog of the page (`pdf/**`: PDF, `screens/**`:
+screen, everything else: forms). Put an MDX comment on the line before a fence to change that:
+
+```mdx
+{/* spec-check: catalog=swiftui-screen */}
+{/* spec-check: skip (why) */}
+```
 
 ## Base path and links
 

@@ -1,8 +1,10 @@
 ---
 /**
- * Props table for one catalog component (or every component), generated from
- * packages/swift/src/catalog.ts.
+ * The reference entry of one catalog component (props, two-way bindable props, events,
+ * children and an example element), or a summary of every component, generated from the
+ * catalog definitions in packages/swift/src.
  */
+import { Code } from "@astrojs/starlight/components";
 import { components as formComponents, pdfComponents, pdfFormComponents, screenComponents } from "../lib/catalog";
 
 interface Props {
@@ -13,9 +15,11 @@ interface Props {
    * components), "pdf" (document components) or "pdf-forms" (fillable fields).
    */
   catalog?: "swiftui" | "swiftui-screen" | "pdf" | "pdf-forms";
+  /** Show the example element from the catalog definition (default true). */
+  example?: boolean;
 }
 
-const { name, catalog = "swiftui" } = Astro.props;
+const { name, catalog = "swiftui", example = true } = Astro.props;
 const components =
   catalog === "pdf"
     ? pdfComponents
@@ -29,55 +33,90 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "");
 const anchorBase = catalog === "pdf-forms" ? `${base}/pdf/forms/` : "";
 const component = name ? components.find((c) => c.name === name) : undefined;
 if (name && !component) throw new Error(`Unknown ${catalog} catalog component: ${name}`);
-const showEvents = catalog === "swiftui" || catalog === "swiftui-screen";
+const isSwiftUI = catalog === "swiftui" || catalog === "swiftui-screen";
+/** Compact JSON on one line, with a space after each colon and comma. */
+const inline = (value: unknown): string =>
+  JSON.stringify(value)
+    .replace(/":/g, '": ')
+    .replace(/,(?=["{\[\d-tfn])/g, ", ")
+    .replace(/^\{/, "{ ")
+    .replace(/\}$/, " }");
+const exampleElement =
+  component && example && component.example !== undefined
+    ? `{ "type": ${JSON.stringify(component.name)}, "props": ${inline(component.example)}, "children": [] }`
+    : undefined;
 ---
 
 {
   component ? (
-    <table>
-      <thead>
-        <tr>
-          <th>Prop</th>
-          <th>Type</th>
-          <th>Required</th>
-        </tr>
-      </thead>
-      <tbody>
-        {component.props.length === 0 ? (
+    <>
+      <table>
+        <thead>
           <tr>
-            <td colspan="3">No props.</td>
+            <th>Prop</th>
+            <th>Type</th>
+            <th>Required</th>
+            {isSwiftUI && component.bindable.length > 0 && <th>Two-way</th>}
           </tr>
-        ) : (
-          component.props.map((prop) => (
+        </thead>
+        <tbody>
+          {component.props.length === 0 ? (
             <tr>
-              <td>
-                <code>{prop.name}</code>
-              </td>
-              <td>
-                {prop.values ? (
-                  prop.values.map((v, i) => (
-                    <>
-                      {i > 0 && " "}
-                      <code>{JSON.stringify(v)}</code>
-                    </>
-                  ))
-                ) : (
-                  <code>{prop.type}</code>
-                )}
-              </td>
-              <td>{prop.required ? "Yes" : ""}</td>
+              <td colspan="3">No props.</td>
             </tr>
-          ))
+          ) : (
+            component.props.map((prop) => (
+              <tr>
+                <td>
+                  <code>{prop.name}</code>
+                </td>
+                <td>
+                  {prop.values ? (
+                    prop.values.map((v, i) => (
+                      <>
+                        {i > 0 && " "}
+                        <code>{JSON.stringify(v)}</code>
+                      </>
+                    ))
+                  ) : (
+                    <code>{prop.type}</code>
+                  )}
+                </td>
+                <td>{prop.required ? "Yes" : ""}</td>
+                {isSwiftUI && component.bindable.length > 0 && (
+                  <td>{component.bindable.includes(prop.name) ? <code>$bindState</code> : ""}</td>
+                )}
+              </tr>
+            ))
+          )}
+        </tbody>
+      </table>
+      <p class="jr-component-facts">
+        {isSwiftUI && (
+          <>
+            <strong>Events:</strong>{" "}
+            {component.events.length === 0
+              ? "none"
+              : component.events.map((e, i) => (
+                  <>
+                    {i > 0 && ", "}
+                    <code>{e}</code>
+                  </>
+                ))}
+            {" · "}
+          </>
         )}
-      </tbody>
-    </table>
+        <strong>Children:</strong> {component.acceptsChildren ? "yes" : "none"}
+      </p>
+      {exampleElement && <Code code={exampleElement} lang="json" title={`${component.name} (example)`} />}
+    </>
   ) : (
     <table>
       <thead>
         <tr>
           <th>Component</th>
           <th>Required props</th>
-          {showEvents && <th>Events</th>}
+          {isSwiftUI && <th>Events</th>}
           <th>Children</th>
           <th>Description</th>
         </tr>
@@ -100,7 +139,7 @@ const showEvents = catalog === "swiftui" || catalog === "swiftui-screen";
                   </>
                 ))}
             </td>
-            {showEvents && (
+            {isSwiftUI && (
               <td>
                 {c.events.map((e, i) => (
                   <>
@@ -118,3 +157,9 @@ const showEvents = catalog === "swiftui" || catalog === "swiftui-screen";
     </table>
   )
 }
+
+<style>
+  .jr-component-facts {
+    font-size: var(--sl-text-sm);
+  }
+</style>

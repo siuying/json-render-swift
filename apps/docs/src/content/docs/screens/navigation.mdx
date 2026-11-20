@@ -1,9 +1,10 @@
 ---
-title: Apps and Navigation
-description: Build whole apps from one spec - stack navigation, tabs, a sidebar, sheets and toolbars - with navigation kept in state, scoped submits and streaming that never yanks the user away.
+title: Navigation and Presentation
+description: Build whole apps from one spec - stack navigation, tabs, a sidebar, sheets and toolbars - with navigation kept in state, deep links by writing state, scoped submits and streaming that never yanks the user away.
 ---
 
 import { Aside } from "@astrojs/starlight/components";
+import ActionTable from "../../../components/ActionTable.astro";
 import RepoFile from "../../../components/RepoFile.astro";
 
 The `swiftui-screen` catalog builds whole apps, not only single screens: a `TabView` with a tab per section, a `NavigationStack` per tab that drills down from a list to a detail, a `NavigationSplitView` with a sidebar on iPad and Mac, and `Sheet`s for self-contained tasks. One spec declares every screen, and one `FormSession` renders it.
@@ -42,6 +43,19 @@ flowchart LR
 
 What a screen holds (typed text in unbound fields, validation errors, actions still running) belongs to that screen. It stays while the screen is on the stack, in a tab that isn't shown, or in a sidebar column that is hidden. Views appearing and disappearing never drop it. Only state ends it: popping the screen, dismissing the sheet, removing the tab from the spec, or a streamed update that replaces the stack's path.
 
+| The user or the app | What the screen held |
+|---|---|
+| Switches to another tab and back | Kept: typed text, errors and running actions of every tab. `watch` bindings in hidden tabs keep running. |
+| Pushes another screen on top | Kept on the screen underneath. |
+| Pops a screen (back, swipe, `pop`, `popToRoot`) | Dropped for the popped screens; actions still running from them stop. |
+| Dismisses a sheet (swipe, Escape, `dismiss`) | Dropped; presenting it again starts afresh. |
+| Collapses or hides a split view column | Kept. |
+| Edits a path entry's `params` | Kept: same `id` and `route`, same screen. |
+| Changes a path entry's `route` | Dropped: it is a new screen. |
+| Streams a spec that changes the stack's seed path | Dropped for the replaced screens ([Streaming](#streaming)). |
+
+Values bound to state with `$bindState` live in state, not in the screen, so they survive all of these; only what is not bound (unbound inputs, errors, running chains) belongs to a screen.
+
 ## Stacks
 
 A `NavigationStack` binds `path` to a state array seeded with `[]`. Its children are the root screen, plus one `NavigationDestination` per route:
@@ -62,11 +76,20 @@ A path entry is identified by its `id` and its `route`. Editing an entry's `para
 
 The system's back writes the path only when it was made on the screen that is shown: if the stream or your app replaces the path while a back gesture is on its way, the late gesture writes nothing and the stack shows the new path.
 
-Write the path to deep-link:
+## Deep links
+
+Write the state to deep-link: the stack shows the path, the tab view the selected tab, and the sheet appears.
 
 ```swift
-session.store.set([["id": "t1", "route": "task", "params": ["title": "Book flights"]]], at: "/nav/path")
+// Open the Library tab, push a task, and present the edit sheet, in one change.
+session.store.update([
+    ("/nav/tab", "library"),
+    ("/nav/path", [["id": "t1", "route": "task", "params": ["title": "Book flights"]]]),
+    ("/ui/showEdit", true),
+])
 ```
+
+The pointers are whatever the spec binds (`path`, `selection`, `isPresented`); read them from the spec or agree on them in a [custom rule](/json-render-swift/guides/generating-screens/) ("Bind the stack path to /nav/path"). Because deep links are state writes, the same code restores navigation after relaunch: save the navigation pointers and write them back.
 
 <Aside>
 A path entry needs a unique `id`; `push` generates one. An entry whose route no destination declares (yet, while the spec streams) shows an empty screen. `push` refuses an unknown route, a duplicate `id`, and a path that already has 64 entries.
@@ -102,6 +125,12 @@ A confirmation or alert asked for by a button in a sheet appears over the sheet.
 
 `style` is `"sheet"` (the default), `"fullScreenCover"` (iOS; a sheet elsewhere) or `"popover"`. `detents` `["medium", "large"]` make a half-height sheet on iPhone.
 
+## Navigation actions
+
+<ActionTable catalog="swiftui-screen" />
+
+`push`, `pop` and `popToRoot` act on the stack named by `stack`, else the stack nearest to the element that ran them; `selectTab` on the tab view named by `tabView`, else the nearest. `present` needs the `sheet` to present. `dismiss` closes the sheet named by `sheet`, else the sheet the element is in, else the pushed screen it is on. Each is a write to navigation state, so the result is the same as writing the state yourself, and the system's back button and swipe write the same state. An action whose route, tab or sheet the spec doesn't declare throws a `NavigationError` instead, and validation warns about it (code `navigation`) before anything renders.
+
 ## Titles, toolbars and menus
 
 `title` names a screen: the `NavigationStack`'s root screen, a `NavigationDestination` or a `Sheet` (a `Form`'s own `title` also works). `titleDisplayMode` (`"inline"`, `"large"`) applies on iOS.
@@ -129,7 +158,7 @@ Inside the scope it validates every visible field with `checks`, except fields o
 
 ## Streaming
 
-A stack's path is a list like any [repeated list](/json-render-swift/guides/lists-and-repeat/#streaming): while the stream leaves its seed alone, the user's screens stay exactly as they are. When a streamed update changes the seed path, the stream wins: its screens replace the user's, and what the replaced screens held is dropped. A tab's `selection` and a sheet's `isPresented` merge like other values, so the user's choice is kept unless the stream changes the seed.
+A stack's path is a list like any [repeated list](/json-render-swift/screens/lists/#streaming): while the stream leaves its seed alone, the user's screens stay exactly as they are. When a streamed update changes the seed path, the stream wins: its screens replace the user's, and what the replaced screens held is dropped. A tab's `selection` and a sheet's `isPresented` merge like other values, so the user's choice is kept unless the stream changes the seed.
 
 Partial specs render: a `NavigationLink` whose destination hasn't streamed in is refused when tapped, a path entry without its destination shows an empty screen, and a tab whose content is missing is empty.
 

@@ -9,7 +9,7 @@ Each component below is rendered by `ComponentRegistry.screen`. Every component 
 
 ## App structure
 
-These build apps out of screens; [Apps and Navigation](/json-render-swift/screens/navigation/) shows how they fit together.
+These build apps out of screens; [Navigation and Presentation](/json-render-swift/screens/navigation/) shows how they fit together.
 
 ### NavigationStack
 
@@ -29,13 +29,15 @@ A screen of the `NavigationStack` it is a child of, pushed once per path entry w
 
 A button that runs its `press` bindings, then pushes `route` with `params` (resolved like action params when it is tapped) onto `stack`, or the nearest stack. Its children are its label, else `label` and `systemImage`. In a `List` row it shows a disclosure chevron on iOS.
 
-### TabView and Tab
+### TabView
 
 <ComponentTable catalog="swiftui-screen" name="TabView" />
 
+### Tab
+
 <ComponentTable catalog="swiftui-screen" name="Tab" />
 
-A SwiftUI `TabView` (a tab bar on iPhone, the platform's tab style on Mac) over its `Tab` children; other children are ignored. `selection` stores the selected tab's `value` (its element key by default). A tab's `badge` is a count or short text. Every tab keeps its state while another is shown.
+`TabView` is a SwiftUI `TabView` (a tab bar on iPhone, the platform's tab style on Mac) over its `Tab` children; other children are ignored. `selection` stores the selected tab's `value` (its element key by default). A tab's `badge` is a count or short text. Every tab keeps its state while another is shown.
 
 ### NavigationSplitView
 
@@ -69,13 +71,15 @@ A button that shows its child `Button`s and `Divider`s as a menu.
 
 A SwiftUI `ScrollView`. Its children are stacked along `axis` in a `VStack` (vertical, the default) or a top-aligned `HStack` (horizontal) with `spacing`. Use it as the root of a screen that can be taller than the display, usually with a single `VStack` child; a horizontal one holds a row of `Card`s.
 
-### VStack and HStack
+### VStack
 
 <ComponentTable catalog="swiftui-screen" name="VStack" />
 
+### HStack
+
 <ComponentTable catalog="swiftui-screen" name="HStack" />
 
-SwiftUI stacks. `alignment` places children narrower (or shorter) than the stack. Add `"frame": { "maxWidth": "fill", "alignment": "leading" }` to make a vertical stack span the screen.
+`VStack` and `HStack` are SwiftUI stacks. `alignment` places children narrower (or shorter) than the stack. Add `"frame": { "maxWidth": "fill", "alignment": "leading" }` to make a vertical stack span the screen.
 
 ### ZStack
 
@@ -83,13 +87,15 @@ SwiftUI stacks. `alignment` places children narrower (or shorter) than the stack
 
 Overlays its children, the first at the back, aligned by `alignment` (`"center"` by default). A `Badge` or `Icon` over an `Image` with `"topTrailing"` or `"bottomTrailing"` is the common case.
 
-### Grid and GridRow
+### Grid
 
 <ComponentTable catalog="swiftui-screen" name="Grid" />
 
+### GridRow
+
 <ComponentTable catalog="swiftui-screen" name="GridRow" />
 
-A SwiftUI `Grid`. Each `GridRow` child is one row, and the cells of all rows line up in columns, sized by the widest cell in each column. A child that isn't a `GridRow` spans every column. Use it for a 2×2 block of stat `Card`s or a label/value table:
+`Grid` is a SwiftUI `Grid`. Each `GridRow` child is one row, and the cells of all rows line up in columns, sized by the widest cell in each column. A child that isn't a `GridRow` spans every column. Use it for a 2×2 block of stat `Card`s or a label/value table:
 
 ```json
 { "type": "Grid", "props": { "horizontalSpacing": "md", "verticalSpacing": "md" }, "children": ["row-1", "row-2"] }
@@ -127,17 +133,19 @@ A SwiftUI `DisclosureGroup`: `label` toggles its children. It starts collapsed. 
 
 ### Divider
 
-A thin line: horizontal in a `VStack`, vertical in an `HStack`. No props of its own.
+<ComponentTable catalog="swiftui-screen" name="Divider" />
+
+A thin line: horizontal in a `VStack`, vertical in an `HStack`. It has only the style modifiers.
 
 ## Collections
 
-Collections show the items of a state array. Put [`repeat`](/json-render-swift/guides/lists-and-repeat/) on the collection (or on a `Section` in a `List`) so its children render once per item; [Lists and Repeat](/json-render-swift/guides/lists-and-repeat/) covers identity, editing, empty states and loading more.
+Collections show the items of a state array. Put [`repeat`](/json-render-swift/screens/lists/) on the collection (or on a `Section` in a `List`) so its children render once per item; [Lists and Repeat](/json-render-swift/screens/lists/) covers identity, editing, empty states and loading more.
 
 ### List
 
 <ComponentTable catalog="swiftui-screen" name="List" />
 
-A SwiftUI `List`. It scrolls by itself, so it is a screen's root, never inside a `ScrollView` or stack. Each child is a row, except a `Section`, whose children are rows under its header. Rows are created as they scroll into view. Hidden rows (and items a [filter](/json-render-swift/guides/lists-and-repeat/#filtered-lists) leaves out) take no space.
+A SwiftUI `List`. It scrolls by itself, so it is a screen's root, never inside a `ScrollView` or stack. Each child is a row, except a `Section`, whose children are rows under its header. Rows are created as they scroll into view. Hidden rows (and items a [filter](/json-render-swift/screens/lists/#filtered-lists) leaves out) take no space.
 
 | Feature | How |
 |---|---|
@@ -146,15 +154,17 @@ A SwiftUI `List`. It scrolls by itself, so it is a screen's root, never inside a
 | Selection | Bind `selection` with `$bindState`. Tapping a row stores its value and highlights it with an `accent` tint: the item's `repeat.key` field as it is in state (`7` stays a number), the index for an item without a key, or the element key of a row outside a repeat. At most one visible row is highlighted. Rows whose value equals the stored one exactly come first (`1` does not match `"1"`); only when none does, a row whose value converts to the same text matches (`"7"` selects a row keyed `7`). When several rows match (a row keyed `1` and a row without a key at index 1, or duplicate keys), the row the user tapped stays highlighted, otherwise the first in list order. |
 | Swipe to delete | `on.delete` adds a trailing destructive swipe action (and a "Delete" accessibility action); `$index` is the swiped row's, so `removeState` with `{ "$index": true }` deletes it. |
 | Pull to refresh | `on.refresh`: the refresh indicator stays until the action chain finishes. Also a "Refresh" accessibility action. |
-| Load more | `on.endReached`: see [Loading more](/json-render-swift/guides/lists-and-repeat/#loading-more). |
+| Load more | `on.endReached`: see [Loading more](/json-render-swift/screens/lists/#loading-more). |
 
-### LazyVStack and LazyHStack
+### LazyVStack
 
 <ComponentTable catalog="swiftui-screen" name="LazyVStack" />
 
+### LazyHStack
+
 <ComponentTable catalog="swiftui-screen" name="LazyHStack" />
 
-Stacks that create their children as they scroll into view: a `LazyVStack` inside a vertical `ScrollView` for a feed of `Card`s, a `LazyHStack` inside a horizontal one for a carousel. Outside a scroll view they lay out like `VStack` and `HStack`. `on.endReached` runs when the last item appears.
+`LazyVStack` and `LazyHStack` are stacks that create their children as they scroll into view: a `LazyVStack` inside a vertical `ScrollView` for a feed of `Card`s, a `LazyHStack` inside a horizontal one for a carousel. Outside a scroll view they lay out like `VStack` and `HStack`. `on.endReached` runs when the last item appears.
 
 ### LazyVGrid
 
@@ -250,5 +260,5 @@ The forms `Button` plus `fullWidth`: `true` stretches the label, and the bordere
 
 ## Next
 
-- [Styling](/json-render-swift/screens/styling/): tokens, modifier props and themes.
+- [Layout and Styling](/json-render-swift/screens/styling/): tokens, modifier props and themes.
 - [Generating screens](/json-render-swift/guides/generating-screens/).

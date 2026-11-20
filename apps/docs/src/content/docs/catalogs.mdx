@@ -1,0 +1,69 @@
+---
+title: Catalogs
+description: The three built-in catalogs (swiftui forms, swiftui-screen and pdf), what each one renders, how big its system prompt is, and every component and action in each, generated from the catalog definitions.
+---
+
+import CatalogOverview from "../../components/CatalogOverview.astro";
+
+A catalog is the list of components, actions and validation checks a spec may use. The model only sees what the catalog's system prompt describes, the validator rejects anything else, and the Swift renderer has a view for every component in it. The catalogs are defined in TypeScript in `packages/swift/src` on top of `@json-render/core`, and the Swift package runs them through `JSONRenderBridge`.
+
+Pick one catalog per generation and use it for the prompt, the validation and the renderer:
+
+| Catalog | Use it for | Rendered by |
+|---|---|---|
+| `swiftui` (forms, the default; `.swiftui` in Swift) | Data entry: a `Form` of `Section`s with inputs, checks and a submit button. | `JSONRenderView` with `ComponentRegistry.standard` |
+| `swiftui-screen` (`.screen`) | Anything else on screen: dashboards, detail pages, lists, feeds, settings, onboarding, and whole apps with tabs, stacks, a sidebar and sheets. It contains every forms and chart component too. | `JSONRenderView` with `ComponentRegistry.screen` |
+| `pdf` (`.pdf`) | Paginated documents: invoices, reports, letters, statements, fillable PDF forms. | `PDFRenderer` and `JSONRenderPDFView` |
+
+Each catalog's system prompt describes it to the model:
+
+| Catalog | Prompt characters | Prompt tokens |
+|---|---|---|
+| `swiftui` | 22,773 | 5,700 |
+| `swiftui-screen` | 46,271 | 11,783 |
+| `pdf` | 22,619 | 5,545 |
+
+The prompt sizes are for the prompts with no custom rules, as checked in under `docs/system-prompt*.sample.txt`; tokens are counted with the `o200k_base` tokenizer; other models' tokenizers give somewhat different counts. [Generating with an LLM](/json-render-swift/generation/) covers choosing and prompting.
+
+```swift
+let bridge = try JSONRenderBridge()
+let screenPrompt = try await bridge.systemPrompt(catalog: .screen)
+let report = try await bridge.validateSpec(spec, catalog: .screen)
+```
+
+```swift
+JSONRenderView(session: session)
+    .jsonRenderRegistry(.screen)
+```
+
+## Forms catalog
+
+The default catalog. Its prompt makes the model produce a `Form` root with `Section`s, every input bound to state under `/form`, checks on required fields and a submit button. Full reference: [Forms Catalog](/json-render-swift/catalog/).
+
+<CatalogOverview catalog="swiftui" />
+
+## Screen catalog
+
+Opt in with `.screen` in the bridge and `ComponentRegistry.screen` in the view. Every component also takes the [style modifier props](/json-render-swift/screens/styling/#modifier-props) (`padding`, `frame`, `background`, `cornerRadius`, `foreground`, `opacity` and the accessibility props). Full reference: [Screen Components](/json-render-swift/screens/components/).
+
+<CatalogOverview catalog="swiftui-screen" />
+
+## PDF catalog
+
+Rendered by `JSONRenderPDF`. The PDF catalog has no events or actions: a document is static, apart from its fillable fields. Full reference: [PDF Catalog](/json-render-swift/pdf/catalog/) and [Fillable Forms](/json-render-swift/pdf/forms/).
+
+<CatalogOverview catalog="pdf" />
+
+## Actions
+
+Both SwiftUI catalogs have the seven built-in actions; the screen catalog adds the navigation actions and lets `submit` validate one screen. Your app can handle more action names (see [Custom Actions and Validators](/json-render-swift/guides/custom-actions-and-validators/)).
+
+<CatalogOverview kind="actions" />
+
+The validation checks (`required`, `email`, `minLength`, …) are the same in both SwiftUI catalogs; see [Validation](/json-render-swift/validation/#built-in-checks).
+
+## Next
+
+- [Specs](/json-render-swift/specs/): the format every catalog shares.
+- [Generating with an LLM](/json-render-swift/generation/): prompts, streaming and validation per catalog.
+- [Extending the Catalog](/json-render-swift/guides/extending-the-catalog/): add components, actions and rules.

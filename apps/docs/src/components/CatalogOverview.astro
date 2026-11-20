@@ -1,0 +1,84 @@
+---
+/**
+ * Every component of one catalog, grouped, with a one-line summary and a link to its reference
+ * entry; or (kind="actions") every SwiftUI action. Generated from packages/swift/src, and the
+ * build fails if a component is missing from the groups.
+ */
+import { actionOverview, catalogOverview, type CatalogId } from "../lib/catalog";
+
+interface Props {
+  catalog?: CatalogId;
+  kind?: "components" | "actions";
+}
+
+const { catalog = "swiftui", kind = "components" } = Astro.props;
+const groups = kind === "components" ? catalogOverview(catalog) : [];
+const actions = kind === "actions" ? actionOverview() : [];
+const showEvents = catalog !== "pdf";
+---
+
+{
+  kind === "components" ? (
+    groups.map((group) => (
+      <>
+        <h4>{group.label}</h4>
+        <table>
+          <thead>
+            <tr>
+              <th>Component</th>
+              <th>What it is</th>
+              {showEvents && <th>Events</th>}
+              <th>Children</th>
+            </tr>
+          </thead>
+          <tbody>
+            {group.entries.map((entry) => (
+              <tr>
+                <td>
+                  <a href={entry.href}>
+                    <code>{entry.name}</code>
+                  </a>
+                </td>
+                <td>{entry.summary}</td>
+                {showEvents && (
+                  <td>
+                    {entry.events.map((e, i) => (
+                      <>
+                        {i > 0 && ", "}
+                        <code>{e}</code>
+                      </>
+                    ))}
+                  </td>
+                )}
+                <td>{entry.acceptsChildren ? "Yes" : ""}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </>
+    ))
+  ) : (
+    <table>
+      <thead>
+        <tr>
+          <th>Action</th>
+          <th>What it does</th>
+          <th>Catalogs</th>
+        </tr>
+      </thead>
+      <tbody>
+        {actions.map((action) => (
+          <tr>
+            <td>
+              <a href={action.href}>
+                <code>{action.name}</code>
+              </a>
+            </td>
+            <td>{action.summary}</td>
+            <td>{action.catalogs}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}

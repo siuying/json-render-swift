@@ -20,7 +20,7 @@ Screens show lists of things: messages, posts, photos, tasks. In a spec the item
 | Shape | Spec |
 |---|---|
 | Rows (inbox, contacts, search results, settings-like rows, a master list with selection) | A [`List`](/json-render-swift/screens/components/#list) as the root, with `repeat` on the `List` or on a `Section` in it. |
-| A feed of cards | A `ScrollView` holding a [`LazyVStack`](/json-render-swift/screens/components/#lazyvstack-and-lazyhstack) with `repeat`. |
+| A feed of cards | A `ScrollView` holding a [`LazyVStack`](/json-render-swift/screens/components/#lazyvstack) with `repeat`. |
 | A gallery or tiles | A `ScrollView` holding a [`LazyVGrid`](/json-render-swift/screens/components/#lazyvgrid) with `repeat`. |
 | A carousel | A horizontal `ScrollView` holding a `LazyHStack` with `repeat`. |
 | A few items inside a larger screen | A `VStack` with `repeat`. |
@@ -71,6 +71,19 @@ Add and remove items with the state actions:
 `"$id"` becomes a unique string. In action params a top-level `{ "$item": "done" }` is the field's state path (`/todos/3/done`), which is what `setState` needs: `{ "action": "setState", "params": { "statePath": { "$item": "done" }, "value": true } }`. To pass the item's value instead, nest it: `{ "id": { "$item": "id" } }`.
 
 A `List` adds row taps, selection and swipe-to-delete; see [List](/json-render-swift/screens/components/#list). Its `press` and `delete` params resolve against the tapped or swiped row.
+
+## Tap, select, swipe and refresh
+
+A `List` turns its rows into controls through its own events and props, so the rows themselves stay plain:
+
+<RepoFile path="fixtures/screens/inbox.json" elements={["inbox", "messages"]} />
+
+- `on.press` makes every row a button. `$item` and `$index` in the params are the tapped row's, so `{ "statePath": { "$item": "unread" } }` marks that message read.
+- `on.delete` adds swipe to delete. `{ "$index": true }` is the swiped row's index, so `removeState` removes that item.
+- `on.refresh` adds pull to refresh; the spinner stays until the chain finishes, so a host `refresh` handler that awaits the network keeps it up.
+- `selection` with `$bindState` highlights the tapped row and stores its key (the `repeat.key` field), as the contacts fixture does with `"selection": { "$bindState": "/ui/selectedContact" }`. In a `NavigationSplitView` sidebar, selection drives the detail column ([Sidebar](/json-render-swift/screens/navigation/#sidebar)).
+
+The exact rules for which row a selection highlights are in [List](/json-render-swift/screens/components/#list).
 
 ## Filtered lists
 

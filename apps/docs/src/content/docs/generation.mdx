@@ -1,6 +1,6 @@
 ---
 title: Prompts and Generation
-description: The system prompts generated from the forms and PDF catalogs, standalone and inline output modes, edit prompts for follow-up changes, and validating what the model returns.
+description: The system prompts generated from the forms, screen and PDF catalogs, prompt sizes, standalone and inline output modes, edit prompts for follow-up changes, and validating what the model returns.
 ---
 
 import { Aside } from "@astrojs/starlight/components";
@@ -25,7 +25,7 @@ let input = try await bridge.buildUserPrompt("A sign-up form for a climbing gym"
 let report = try await bridge.validateSpec(spec)
 ```
 
-`JSONRenderBridge` is an actor, so every call is `try await`. Create one bridge and reuse it: initialization evaluates about 280 KB of JavaScript. The system prompt doesn't change between requests with the same rules, so cache it too.
+`JSONRenderBridge` is an actor, so every call is `try await`. Create one bridge and reuse it: initialization evaluates about 330 KB of JavaScript. The system prompt doesn't change between requests with the same rules, so cache it too.
 
 ## Choosing a catalog
 
@@ -34,7 +34,7 @@ let report = try await bridge.validateSpec(spec)
 | Case | Catalog | Rendered by |
 |---|---|---|
 | `.swiftui` (default) | The SwiftUI forms catalog: 19 components, 7 actions. | `JSONRenderView` ([Catalog](/json-render-swift/catalog/)) |
-| `.screen` | The SwiftUI screen catalog: layout, display and action components with style tokens, plus every forms and chart component; 7 actions. | `JSONRenderView` with `ComponentRegistry.screen` ([Screens](/json-render-swift/screens/)) |
+| `.screen` | The SwiftUI screen catalog: 45 components (app structure, layout, collections, display and action components with style tokens, plus every forms and chart component) and 13 actions (the forms actions and the navigation actions). | `JSONRenderView` with `ComponentRegistry.screen` ([Screens](/json-render-swift/screens/)) |
 | `.pdf` | The PDF document catalog: document components, no actions. | `JSONRenderPDFView` and `PDFRenderer` ([PDF catalog](/json-render-swift/pdf/catalog/)) |
 
 ```swift
@@ -44,21 +44,21 @@ let fixed = try await bridge.autoFixSpec(spec, catalog: .pdf)
 let manifest = try await bridge.catalogManifest(catalog: .pdf)   // components, actions: []
 ```
 
-Use the same catalog for the prompt and for validation: a PDF spec validated against the forms catalog gets a `schema` error for every element whose type the forms catalog lacks (`Document`, `Page`, `Row`, …). `buildUserPrompt` and `makeStreamCompiler` have no `catalog:` parameter; they work the same for both. The JavaScript bridge takes the same option as `{ "catalog": "pdf" }` (or `"swiftui-screen"`) and throws `Unknown catalog` for any other name.
+Use the same catalog for the prompt and for validation: a PDF spec validated against the forms catalog gets a `schema` error for every element whose type the forms catalog lacks (`Document`, `Page`, `Row`, …). `buildUserPrompt` and `makeStreamCompiler` have no `catalog:` parameter; they work the same for every catalog. The JavaScript bridge takes the same option as `{ "catalog": "pdf" }` (or `"swiftui-screen"`) and throws `Unknown catalog` for any other name.
 
 ## The system prompt
 
-`systemPrompt(customRules:mode:catalog:)` returns `catalog.prompt()` from the selected catalog. For the default `.swiftui` catalog, that is the `@json-render/swift` catalog, rendered by a forms-specific template in `packages/swift/src/schema.ts`. It is about 13,000 characters. The first lines:
+`systemPrompt(customRules:mode:catalog:)` returns `catalog.prompt()` from the selected catalog. For the default `.swiftui` catalog, that is the `@json-render/swift` catalog, rendered by a forms-specific template in `packages/swift/src/schema.ts`. It is 22,773 characters (5,700 tokens with the `o200k_base` tokenizer); [Catalogs](/json-render-swift/catalogs/) lists the size of each catalog's prompt. The first lines:
 
 <RepoFile path="docs/system-prompt.sample.txt" lines={40} />
 
-The full prompt is checked in as `docs/system-prompt.sample.txt`, and the PDF prompt as `docs/system-prompt-pdf.sample.txt`. Regenerate both after changing either catalog or template:
+The full prompt is checked in as `docs/system-prompt.sample.txt`, the screen prompt as `docs/system-prompt-screen.sample.txt` and the PDF prompt as `docs/system-prompt-pdf.sample.txt`. Regenerate them after changing a catalog or template:
 
 ```bash
 pnpm --filter @json-render/swift gen:prompt
 ```
 
-The script (`scripts/gen-system-prompt.ts`) writes `catalog.prompt()` and `pdfCatalog.prompt()`, with no custom rules, and prints each file's size. Vitest cases in `prompt.test.ts` and `pdf.test.ts` compare the samples with the generated prompts and fail when a file is stale, so prompt changes always show up in review diffs.
+The script (`scripts/gen-system-prompt.ts`) writes `catalog.prompt()`, `screenCatalog.prompt()` and `pdfCatalog.prompt()`, with no custom rules, and prints each file's size. Vitest cases in `prompt.test.ts`, `screen.test.ts` and `pdf.test.ts` compare the samples with the generated prompts and fail when a file is stale, so prompt changes always show up in review diffs.
 
 ### Sections
 
@@ -96,6 +96,10 @@ The 11 built-in rules (`swiftUIFormRules` in `schema.ts`) tell the model to:
 `customRules` are appended as rules 12, 13 and so on. Use them for product conventions ("Always ask for a phone number") and to announce [host actions](/json-render-swift/guides/custom-actions-and-validators/#announce-the-action-to-the-model) the catalog doesn't list.
 
 The bridge passes only `customRules` and `mode` to `catalog.prompt()` (plus `catalog`, which selects the catalog). Core's other prompt options, such as a replacement opening line (`system`) or extra edit modes (`editModes`), aren't exposed.
+
+### The screen prompt
+
+`systemPrompt(catalog: .screen)` returns the screen catalog's prompt: about twice the size of the forms prompt, because it also teaches the layout and display components, style tokens, `repeat`, and navigation, with 17 rules on picking an app structure, seeding navigation state, layout, lists, styling and accessibility. [Generating Screens](/json-render-swift/guides/generating-screens/) describes it, and the full prompt is checked in as `docs/system-prompt-screen.sample.txt`.
 
 ### The PDF prompt
 
@@ -197,11 +201,14 @@ for issue in report.issues {
 }
 ```
 
-It runs three passes:
+It runs these passes:
 
 1. `catalog.validate` checks the spec grammar and component type names (`code: "schema"`).
-2. Core's `validateSpec` checks structure: `missing_root`, `root_not_found`, `empty_spec`, `missing_child`, `invalid_visible`, `visible_in_props`, `on_in_props`, `repeat_in_props`, `watch_in_props`. Orphan checking is off, so unreachable elements aren't reported. `slots` are ignored. With `catalog: .pdf`, core's repeat checks also run (`repeat_without_children`, `repeat_item_outside_scope`, `repeat_state_mismatch`) and a malformed `repeat` is `invalid_repeat`; the forms catalog ignores `repeat`. See [Validating repeat](/json-render-swift/data-binding/#validating-repeat).
-3. Each element's props and each `on`/`watch` binding's params are checked against the catalog's Zod schemas (`props`, `action_params`). Dynamic values are accepted where a literal is: a `$template` must fit a string prop, both `$cond` branches must fit, and `$state`/`$bindState` are accepted as-is. Malformed expressions are errors (`expression`). Warnings flag unknown props (`unknown_prop`), events a component never emits (`unknown_event`), actions missing from the catalog (`unknown_action`) and unsupported expressions (`unsupported_expression`): `$computed` in both catalogs, and `$item`, `$index` and `$bindItem` in the forms catalog. The PDF catalog declares no `on` or `watch`, so it skips binding checks.
+2. Core's `validateSpec` checks structure: `missing_root`, `root_not_found`, `empty_spec`, `missing_child`, `invalid_visible`, `visible_in_props`, `on_in_props`, `repeat_in_props`, `watch_in_props`. Orphan checking is off, so unreachable elements aren't reported. `slots` are ignored. With `catalog: .pdf` or `.screen`, core's repeat checks also run (`repeat_without_children`, `repeat_item_outside_scope`, `repeat_state_mismatch`), and a malformed `repeat` or a `statePath` with an index such as `01` is `invalid_repeat`; the forms catalog ignores `repeat`. See [Validating repeat](/json-render-swift/data-binding/#validating-repeat).
+3. Each element's props and each `on`/`watch` binding's params are checked against the catalog's Zod schemas (`props`, `action_params`). Dynamic values are accepted where a literal is: a `$template` must fit a string prop, both `$cond` branches must fit, and `$state`/`$bindState` are accepted as-is. Malformed expressions are errors (`expression`). Warnings flag unknown props (`unknown_prop`), events a component never emits (`unknown_event`), actions missing from the catalog (`unknown_action`) and unsupported expressions (`unsupported_expression`): `$computed` in every catalog, and `$item`, `$index` and `$bindItem` in the forms catalog. The PDF catalog declares no `on` or `watch`, so it skips binding checks.
+
+4. With `catalog: .pdf`, the fillable form fields are checked for duplicate and invalid names and options.
+5. With `catalog: .screen`, navigation is checked (`navigation` warnings): `NavigationDestination`s and `Tab`s outside their containers, stacks and sheets whose `path` or `isPresented` binds nothing, and routes, tabs and sheets that actions name but the spec doesn't declare.
 
 `report.valid` is `false` when any issue is an error. Warnings alone keep it `true`. `hostActions` removes the `unknown_action` warnings for actions your app handles.
 

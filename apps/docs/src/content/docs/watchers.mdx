@@ -77,7 +77,7 @@ A watcher that changes state can set off other watchers, which change state in t
 Each element runs at most one watcher chain at a time.
 
 - **Newer changes cancel older chains.** When an element's watched value changes again while its previous chain is still running (for example, awaiting a host handler or a confirmation), the previous chain is cancelled and a new one starts with the latest values.
-- **One watcher per element, per repeat item.** An element listed by several parents is one watcher, and starts one chain. Inside a `repeat`, each item's instance is its own watcher: it runs once per item, and `$item` / `$index` in its params resolve, at each binding, against where the item is then. See [Lists and Repeat](/json-render-swift/guides/lists-and-repeat/#watchers).
+- **One watcher per element, per repeat item.** An element listed by several parents is one watcher, and starts one chain. Inside a `repeat`, each item's instance is its own watcher: it runs once per item, and `$item` / `$index` in its params resolve, at each binding, against where the item is then. See [Lists and Repeat](/json-render-swift/screens/lists/#watchers).
 - **Chains stop when the element goes away.** A chain checks that it is still current before each binding and after every suspension (a host handler, a confirmation). It stops once its element (or, inside a `repeat`, its item) is removed, the element loses its `watch` field, is hidden, or a spec with a different `root` is loaded.
 - **Same-root spec updates.** When `session.spec` changes but keeps its root, chains of elements that still have a `watch` field keep running; the rest are cancelled.
 
