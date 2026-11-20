@@ -52,10 +52,15 @@ public enum JSONPointer {
     /// Passing `nil` stores `null`-free absence: the member is removed. A write more than
     /// ``maxPadding`` items past an array's end, or at a negative index, changes nothing.
     public static func setting(_ value: JSONValue?, at pointer: String, in root: JSONValue) -> JSONValue {
-        let tokens = segments(pointer)
-        guard !tokens.isEmpty else { return root }
+        updating(value, at: pointer, in: root) ?? root
+    }
+
+    /// ``setting(_:at:in:)``, or `nil` when the write is refused (the root itself, a write past
+    /// ``maxPadding``, a negative or non-canonical intermediate index).
+    static func updating(_ value: JSONValue?, at pointer: String, in root: JSONValue) -> JSONValue? {
+        guard !pointer.isEmpty, pointer != "/" else { return nil }
         let base: JSONValue = root.objectValue != nil ? root : .object([:])
-        return write(value, tokens: tokens[...], into: base) ?? root
+        return write(value, tokens: segments(pointer)[...], into: base)
     }
 
     private static func write(_ value: JSONValue?, tokens: ArraySlice<String>, into container: JSONValue) -> JSONValue? {
