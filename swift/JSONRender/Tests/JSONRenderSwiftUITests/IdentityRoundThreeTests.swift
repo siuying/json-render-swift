@@ -212,6 +212,26 @@ struct IdentityRoundThreeTests {
         #expect(await eventually { loads == 2 }, "Z is another end than Y")
     }
 
+    /// Hosted: the visible end row of a `LazyVStack` gets another lifetime at the same path (a
+    /// keyless last item replaced from outside): the trigger re-arms for the new end.
+    @Test func aNewLifetimeAtTheVisibleEndRunsEndReachedAgain() async {
+        let session = FormSession(spec: feed(key: nil, items: [["title": "X"], ["title": "Y"]]))
+        var loads = 0
+        session.actions.register("loadMore") { _, _ in loads += 1 }
+        let host = ScreenHosting.host(session)
+        defer { host.close() }
+        await settle()
+        host.layout()
+        #expect(await eventually { loads == 1 })
+        let first = session.lifetime(at: feedRow(.index(1)))
+        session.store.set(["title": "Z"], at: "/items/1")
+        #expect(!first.isLive, "the slot write retired the end row")
+        host.layout()
+        await settle()
+        host.layout()
+        #expect(await eventually { loads == 2 }, "the new end row runs endReached")
+    }
+
     // MARK: F. FormField equality
 
     /// A field the host builds for a plain form's element equals (and hashes like) the session's;

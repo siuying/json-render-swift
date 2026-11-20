@@ -68,7 +68,7 @@ struct ListChildren: View {
         // retired or stopped being the end runs nothing.
         let row = isLast ? session.lifetime(at: parent.appending(child.key, item: child.item)) : nil
         return ListRow(child: child, parent: parent, rows: rows)
-            .modifier(EndReachedTrigger(isLast: isLast) {
+            .modifier(EndReachedTrigger(end: row?.id) {
                 if let row { rows.lastRowAppeared?(row) }
             })
     }

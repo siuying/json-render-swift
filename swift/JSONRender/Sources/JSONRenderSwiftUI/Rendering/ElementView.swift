@@ -115,7 +115,7 @@ public struct ElementChildren: View {
                         // since been retired or stopped being the end runs nothing.
                         let row = isLast ? session.lifetime(at: parent.appending(child.key, item: child.item)) : nil
                         ElementView(child: child, parent: parent)
-                            .modifier(EndReachedTrigger(isLast: isLast) {
+                            .modifier(EndReachedTrigger(end: row?.id) {
                                 if let row { lastChildAppeared(row) }
                             })
                     }
@@ -136,10 +136,11 @@ public struct ElementChildren: View {
 }
 
 /// Runs `reached` when its row is the end of its container while on screen: when it appears as
-/// the end, or becomes the end while shown (a later row hidden or removed). The session decides
-/// whether that end is new (``FormSession/containerEndReached(key:container:row:)``).
+/// the end, or becomes the end while shown (a later row hidden or removed, or another lifetime at
+/// the same place). `end` is the end row's lifetime id while this row is the end, else `nil`. The
+/// session decides whether that end is new (``FormSession/containerEndReached(key:container:row:)``).
 struct EndReachedTrigger: ViewModifier {
-    let isLast: Bool
+    let end: UInt64?
     let reached: @MainActor () -> Void
     @State private var isShown = false
 
@@ -147,11 +148,11 @@ struct EndReachedTrigger: ViewModifier {
         content
             .onAppear {
                 isShown = true
-                if isLast { reached() }
+                if end != nil { reached() }
             }
             .onDisappear { isShown = false }
-            .onChange(of: isLast) {
-                if isLast && isShown { reached() }
+            .onChange(of: end) {
+                if end != nil && isShown { reached() }
             }
     }
 }
