@@ -155,9 +155,13 @@ struct ListRuleTests {
 
         let result = StateMerge.merge(current: live, oldSeed: old, newSeed: new, declarations: declarations)
         let ordinary = old == new ? live : StateMerge.merge(current: live, oldSeed: old, newSeed: new)
+        // A declared location is a list where a merge input holds an array there; a list inside
+        // another list goes with it.
+        let isArray = { (tokens: [String]) in [live, old, new].contains { $0.value(at: JSONPointer.pointer(tokens))?.arrayValue != nil } }
+        let arrays = declared.filter(isArray)
         let lists: [[String]] = incomplete
             ? StateMerge.outermostArrays(in: old) + StateMerge.outermostArrays(in: new)
-            : declared.filter { list in !declared.contains { $0.count < list.count && Self.isUnder(list, $0) } }
+            : arrays.filter { list in !arrays.contains { $0.count < list.count && Self.isUnder(list, $0) } }
         let streamed = result.streamed.map { JSONPointer.segments($0) }
         let context = "seed \(seed)\nold \(old)\nnew \(new)\nlive \(live)\nlists \(lists)\nresult \(result.state)\nstreamed \(streamed)"
         func value(_ doc: JSONValue, _ tokens: [String]) -> JSONValue? { doc.value(at: JSONPointer.pointer(tokens)) }

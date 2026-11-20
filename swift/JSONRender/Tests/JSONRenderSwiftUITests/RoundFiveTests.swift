@@ -247,3 +247,45 @@ extension RoundFiveTests {
         #expect(elapsed < .seconds(5), "\(elapsed)")
     }
 }
+
+extension RoundFiveTests {
+    // MARK: A5
+
+    /// A repeat over `/panel`, an object in every input, doesn't make `/panel` a list: the list
+    /// inside it decides, and edits elsewhere in `/panel` are kept.
+    @Test func aDeclarationOverAnObjectLeavesTheListsInsideItToThemselves() {
+        let old: JSONValue = ["panel": ["title": "T", "status": "draft", "rows": [["id": "a"]]]]
+        let new = old.setting("sent", at: "/panel/status")
+        let live = old.setting("Mine", at: "/panel/title").setting([["id": "a"], ["id": "b"]], at: "/panel/rows")
+        let result = StateMerge.merge(
+            current: live, oldSeed: old, newSeed: new, declarations: RepeatDeclarations(arrays: ["/panel", "/panel/rows"])
+        )
+        #expect(result.state == live.setting("sent", at: "/panel/status"))
+        #expect(result.streamed.isEmpty)
+
+        let changedRows = new.setting([["id": "c"]], at: "/panel/rows")
+        let streamed = StateMerge.merge(
+            current: live, oldSeed: old, newSeed: changedRows, declarations: RepeatDeclarations(arrays: ["/panel", "/panel/rows"])
+        )
+        #expect(streamed.streamed == ["/panel/rows"])
+        #expect(streamed.state == live.setting("sent", at: "/panel/status").setting([["id": "c"]], at: "/panel/rows"))
+    }
+
+    /// The same through a session: the spec repeats over `/panel` (rendering nothing) and over
+    /// `/panel/rows`.
+    @Test func aSessionKeepsEditsInAnObjectARepeatPointsAt() {
+        func spec(status: String) -> Spec {
+            screenSpec([
+                "root": ["type": "VStack", "children": ["panel", "rows", "title"]],
+                "panel": ["type": "VStack", "repeat": ["statePath": "/panel"], "children": ["cell"]],
+                "rows": ["type": "VStack", "repeat": ["statePath": "/panel/rows", "key": "id"], "children": ["cell"]],
+                "cell": ["type": "Text", "props": ["content": "cell"]],
+                "title": ["type": "TextField", "props": ["label": "Title", "value": ["$bindState": "/panel/title"]]],
+            ], state: ["panel": ["title": "T", "status": .string(status), "rows": [["id": "a"]]]])
+        }
+        let session = FormSession(spec: spec(status: "draft"))
+        session.store.set("Mine", at: "/panel/title")
+        session.spec = spec(status: "sent")
+        #expect(session.store.peek(at: "/panel") == ["title": "Mine", "status": "sent", "rows": [["id": "a"]]])
+    }
+}

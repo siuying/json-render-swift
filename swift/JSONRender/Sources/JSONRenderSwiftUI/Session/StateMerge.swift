@@ -12,9 +12,11 @@ import Foundation
 ///   items the user added or removed are respected.
 /// - Any other edited value keeps the user's version.
 ///
-/// Then the list rule has the last word, at every outermost array a `repeat` expands
-/// (``RepeatDeclarations``; the arrays inside its items go with it), comparing the old seed with
-/// the new seed there:
+/// Then the list rule has the last word, at every outermost location a `repeat` expands
+/// (``RepeatDeclarations``) where one of live state, the old seed or the new seed holds an array
+/// (the arrays inside its items go with it; a declared location that is an object or absent in all
+/// three is not a list, and the lists declared inside it are decided on their own), comparing the
+/// old seed with the new seed there:
 /// - **Unchanged** (equal, both absent included): the result there is exactly the live value,
 ///   absent included (a list the user deleted is never brought back).
 /// - **Changed** in any way (any value at any depth, appearing, disappearing, another type, its
@@ -220,7 +222,10 @@ enum StateMerge {
         mutating func decide(node: Int, depth: Int, _ documents: Documents, _ above: Above) -> Bool {
             steps += 1
             let entry = lists.nodes[node]
-            if depth > 0, entry.isRepeated {
+            // A declared location is a list only where a merge input holds an array: a repeat
+            // over what is an object everywhere renders nothing and leaves the lists inside it
+            // (`/panel/rows` under a repeat over `/panel`) to their own declarations.
+            if depth > 0, entry.isRepeated, documents.hasArray {
                 return decideList(node: node, documents, above)
             }
             var below = above
