@@ -100,6 +100,7 @@ Otherwise, if `spec.state` changed, the new seed is merged into live state with 
 - A value the user hasn't changed (still equal to what was last seeded) takes the new seed wholesale.
 - Objects merge key by key. Keys that exist only in live state are kept.
 - Arrays merge by index for positions that were seeded before. Seed items beyond the previously seeded length (newly streamed appends) are added after the live items, so items the user added or removed stay that way.
+- Arrays that a `repeat` expands with a `key` merge by that key instead, when every item has a distinct key: an item merges with the newly seeded item of the same key wherever either moved, so an item streamed in front of one the user edited doesn't take the edit. Newly seeded items appear at their seeded position, items the seed drops go unless the user edited them, and the seed's order applies unless the user reordered the items.
 - Any other value the user edited keeps the user's version.
 
 `initialState` becomes the new seed, so `resetForm` restores the latest streamed state.

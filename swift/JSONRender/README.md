@@ -82,7 +82,7 @@ or rebound) lose their validation state; hidden-but-present fields keep it.
 
 | Type | Purpose |
 |---|---|
-| `FormSession` (`@Observable`, `@MainActor`) | Owns `store`, `validation`, `actions`. Holds `spec`, `initialState`, `alert`, `confirmation`, `runningActions`. Methods: `validateAll()`, `validate(_:)`, `visibleFields`, `fieldDidBlur(_:)`, `resetForm(statePath:value:)`, `emit(_:from:)`, `perform(_:params:)`, `resolveConfirmation(_:)`. `validators:` adds custom check types. |
+| `FormSession` (`@Observable`, `@MainActor`) | Owns `store`, `validation`, `actions`. Holds `spec`, `initialState`, `alert`, `confirmation`, `runningActions`. Methods: `validateAll()`, `validate(_:)`, `visibleFields` (one field per repeat item inside a `repeat`), `isRenderTruncated`, `fieldDidBlur(_:)`, `resetForm(statePath:value:)`, `emit(_:from:)`, `perform(_:params:)`, `resolveConfirmation(_:)`. `validators:` adds custom check types. |
 | `JSONRenderView(session:)` | Renders the spec and presents `showAlert` and `confirm` dialogs. |
 | `.onJSONRenderAction(_:perform:)` | Host handler for an action name (`submit` or a custom action). Signature: `(params: [String: JSONValue], session: FormSession) async throws`. Environment handlers attach when the `JSONRenderView` first renders; for actions performed before that (e.g. `session.perform` in tests) register on the session with `session.actions.register`. |
 | `.jsonRenderComponent(_:content:)` / `.jsonRenderRegistry(_:)` | Override or add component renderers by type name. |
@@ -93,7 +93,7 @@ or rebound) lose their validation state; hidden-but-present fields keep it.
 | `StateStore` (`session.store`) | `value(at:)` (observes one pointer), `peek(at:)`, `state` (observes everything), `set(_:at:)`, `update(_:)`, `replace(with:)`, `addObserver(_:)`. |
 | `Spec`, `Element`, `ActionBinding`, `ActionConfirm`, `JSONValue` | Tolerant models. `Spec(json:)` never fails, and `spec.json` keeps the raw document. `JSONValue.jsonString(prettyPrinted:)` writes sorted keys, JS-style numbers, and in pretty mode two-space indentation, `"key": value`, and `[]`/`{}` for empty containers. |
 | `Expressions`, `Visibility`, `Validation`, `JSONPointer` | Pure core-parity functions: `resolve`, `resolveProps`, `bindings`, `evaluate`, `run`, `runCheck`, `builtInFunctions`, `value(at:)`, `setting(_:at:)`. |
-| `ValidationConfig`, `ValidationCheck`, `ValidationResult`, `FieldValidation`, `FormField` | Validation types and per-field `touched`, `validated` and `result`. |
+| `ValidationConfig`, `ValidationCheck`, `ValidationResult`, `FieldValidation`, `FormField` | Validation types and per-field `touched`, `validated` and `result`; `session.validation.field(for:)` returns a field's state (per item inside a `repeat`). |
 | `JSONRenderBridge` (actor) | `init()` (bundled script) or `init(script:sourceURL:)` (an app's own bundle). `version()`, `systemPrompt(customRules:mode:catalog:)`, `buildUserPrompt(_:currentSpec:state:maxPromptLength:)`, `catalogManifest(catalog:)`, `jsonSchema(strict:catalog:)`, `validateSpec(_:hostActions:hostValidators:catalog:)`, `autoFixSpec(_:catalog:)`, `makeStreamCompiler(initial:)`. JS exceptions are thrown as `JSONRenderBridgeError.javaScript`. |
 | `JSONRenderBridge.Catalog` | The catalog a call targets, by name: `.swiftui` (the default) and `.pdf` are built in. An open `RawRepresentable` struct: apps add their own names with `Catalog("database")` or a string literal (see [Custom catalogs](#custom-catalogs)). `allCases` is the built-ins only; `init?(rawValue:)` never fails. A name the script doesn't know throws `.javaScript` (`Unknown catalog: …`). It used to be an enum, so an exhaustive `switch` over it now needs a `default` case. |
 | `ChartData` | The processed series of a `BarChart`/`LineChart`/`AreaChart`: `ChartData(props:)` or `init(records:xKey:yKey:aggregate:)`, `points` (`id`, `label`, `value`), `valueKey`, `records(from:)`, `height(_:)`. See [Charts](#charts). |
@@ -424,9 +424,12 @@ five-color palette, so both renderers color slices identically.
   occurrence.
 - Repeat scope: `Expressions.resolve(_:state:scope:)`, `Visibility.evaluate(_:state:scope:)`,
   `Expressions.bindings(in:scope:)` and `resolveActionParam(_:state:scope:)` take a `RepeatScope`
-  (item, index, base path). Elements expose `repeat` as a `RepeatConfig`. The SwiftUI form renderer
-  does not expand `repeat`; the PDF renderer does. Outside a scope, `$item`, `$index` and `$bindItem`
-  resolve to absent, as in core. `$computed` and `slots` are not supported.
+  (item, index, base path). Elements expose `repeat` as a `RepeatConfig`. Both renderers expand
+  `repeat`. `JSONRenderView` identifies each item by its `repeat.key` (or index), so rows, unbound
+  values, per-row validation, watchers and `$bindItem` bindings follow the item through inserts,
+  removals and reorders, and splits a repeat element's `visible` into a gate and an item filter
+  (core `splitRepeatVisibility`, parity-tested with `fixtures/parity/repeat-ui.json`). Outside a
+  scope, `$item`, `$index` and `$bindItem` resolve to absent, as in core. `$computed` and `slots` are not supported.
 
 ## Tests
 

@@ -137,6 +137,7 @@ export default defineConfig({
             "guides/custom-components",
             "guides/custom-actions-and-validators",
             "guides/generating-screens",
+            "guides/lists-and-repeat",
             "guides/openai",
             "guides/extending-the-catalog",
             "guides/testing",

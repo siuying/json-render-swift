@@ -147,6 +147,10 @@ A **field** is an element that has at least one check and a `$bindState` binding
 
 An input without a binding keeps its value in element-local storage and is never validated.
 
+### Fields in a repeat
+
+Inside a `repeat`, an input bound with `{ "$bindItem": "title" }` is a field per item. Each row has its own errors, keyed by the item rather than its position, so they move with the item when items are inserted, removed or reordered, and go when the item does. `submit` validates every row the session plans, including rows a lazy `List` or `LazyVStack` hasn't created yet. Check args and `enabled` can read `$item` and `$index`. See [Lists and Repeat](/json-render-swift/guides/lists-and-repeat/#editing-items).
+
 ## When validation runs
 
 ### `change`

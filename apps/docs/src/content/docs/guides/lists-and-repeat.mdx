@@ -1,0 +1,155 @@
+---
+title: Lists and Repeat
+description: Show state arrays as Lists, feeds and grids with repeat - item identity and keys, editing items, per-row validation, filtered and nested lists, empty states, loading more and pull to refresh.
+---
+
+import { Aside } from "@astrojs/starlight/components";
+import RepoFile from "../../../components/RepoFile.astro";
+import Screenshot from "../../../components/Screenshot.astro";
+import Screenshots from "../../../components/Screenshots.astro";
+
+Screens show lists of things: messages, posts, photos, tasks. In a spec the items live in a state array, and an element with `repeat` renders its children once per item. This guide covers the screen catalog's collections and how `JSONRenderView` keeps every item's rows, values, errors and actions with the item as the array changes. The `$item`, `$index` and `$bindItem` expressions are described in [Data Binding](/json-render-swift/data-binding/#repeat-item-and-index).
+
+<Screenshots>
+  <Screenshot name="screen-todos.png" alt="A to-do list: a New task section with a text field and Add button, an Open section with two editable tasks and Done toggles, and a Done section with one completed task" caption="fixtures/screens/todos.json" width={240} />
+  <Screenshot name="screen-gallery.png" alt="An Albums grid of six cards, two per row, each with a symbol, a title and a photo count" caption="fixtures/screens/gallery.json" width={240} />
+</Screenshots>
+
+## Pick a collection
+
+| Shape | Spec |
+|---|---|
+| Rows (inbox, contacts, search results, settings-like rows, a master list with selection) | A [`List`](/json-render-swift/screens/components/#list) as the root, with `repeat` on the `List` or on a `Section` in it. |
+| A feed of cards | A `ScrollView` holding a [`LazyVStack`](/json-render-swift/screens/components/#lazyvstack-and-lazyhstack) with `repeat`. |
+| A gallery or tiles | A `ScrollView` holding a [`LazyVGrid`](/json-render-swift/screens/components/#lazyvgrid) with `repeat`. |
+| A carousel | A horizontal `ScrollView` holding a `LazyHStack` with `repeat`. |
+| A few items inside a larger screen | A `VStack` with `repeat`. |
+
+The collection itself renders once; its children render once per item. The element with `repeat` is the container, so the rows of a `List` come from `repeat` on the `List` (or on a `Section`), not from a stack inside it. The lazy collections and `List` create rows only as they scroll into view, and the session never looks further into an array than the [render limits](#limits) allow.
+
+<RepoFile path="fixtures/screens/feed.json" elements={["posts", "post", "post-header"]} />
+
+## Identity
+
+Set `repeat.key` to a field that is unique and stable per item, usually an id. Each repeated child is an instance identified by its item, not its position:
+
+- The key's value is converted like JavaScript `String(value)`, so `7` and `"7"` are the same key. Strings, numbers and booleans are keys.
+- An item without a usable key (no `key` in the repeat, or a missing, `null`, object or array field) is identified by its index.
+- When items repeat a key, every item still renders. The later ones are told apart by how many earlier items share the key, so among themselves they follow their order rather than their data. A warning is logged.
+
+What belongs to an item follows its key when items are inserted, removed or reordered, whether by actions, by your code writing state, or by a streamed spec:
+
+| Belongs to the item | Behaviour |
+|---|---|
+| Its rows | SwiftUI keeps their views (and focus or scroll position inside them); only rows whose position or data changed re-render. |
+| Unbound input values | Kept per item. A row that scrolls away and back, or moves, finds its value again. |
+| Validation errors | Kept per item (see [Editing items](#editing-items)). |
+| `$bindItem` bindings | Write to the item's field wherever the item is when the edit happens. A binding whose item was removed writes nothing. |
+| Action chains | `$item` and `$index` in params resolve when each action of the chain runs, against where the item is then. Once the item is gone they resolve against its last position, so `[removeState, save]` on a row still runs `save`. |
+| `watch` chains | One chain per item (see [Watchers](#watchers)). |
+
+An item that leaves the array drops its unbound values and validation state. So does an item that moves past the render limits. Without a `key`, all of this follows the index: inserting at the front shifts every row's values and errors to the next item.
+
+## Editing items
+
+Bind inputs in a row to the item with `$bindItem`, and add `checks` as for any field:
+
+<RepoFile path="fixtures/screens/todos.json" elements={["open-section", "open-row", "open-title", "open-done"]} />
+
+Each row of a repeated field is its own field: two rows of `open-title` have independent errors, `submit` validates every row in the plan (including rows a lazy container has never created), and a row's errors move with it. `FormSession.visibleFields` lists one `FormField` per row, with `isRepeated` set, and `session.validation.field(for:)` returns a row's state.
+
+Add and remove items with the state actions:
+
+```json
+{ "action": "pushState", "params": { "statePath": "/todos", "value": { "id": "$id", "title": { "$state": "/form/newTitle" }, "done": false }, "clearStatePath": "/form/newTitle" } }
+{ "action": "removeState", "params": { "statePath": "/todos", "index": { "$index": true } } }
+```
+
+`"$id"` becomes a unique string. In action params a top-level `{ "$item": "done" }` is the field's state path (`/todos/3/done`), which is what `setState` needs: `{ "action": "setState", "params": { "statePath": { "$item": "done" }, "value": true } }`. To pass the item's value instead, nest it: `{ "id": { "$item": "id" } }`.
+
+A `List` adds row taps, selection and swipe-to-delete; see [List](/json-render-swift/screens/components/#list). Its `press` and `delete` params resolve against the tapped or swiped row.
+
+## Filtered lists
+
+A `visible` condition on the repeat element that reads `$item` or `$index` filters its items instead of hiding the element. In an array or `$and`, the conditions on the item filter and the others still decide whether the element shows:
+
+```json
+{ "type": "Section", "props": { "header": "Open" }, "repeat": { "statePath": "/todos", "key": "id" }, "visible": { "$item": "done", "not": true }, "children": ["open-row"] }
+```
+
+Filtered-out items stay planned like hidden elements: they keep their values, aren't validated, and come back when the condition changes. In a `List` they take no row.
+
+## Nested lists
+
+Inside an item, a `statePath` of `{ "$item": "contacts" }` repeats over an array of that item. Each level has its own key, and `$item` / `$index` read the innermost item:
+
+<RepoFile path="fixtures/screens/contacts.json" elements={["contacts", "group", "contact-name"]} />
+
+## Empty states
+
+Show something while the array is empty with a sibling whose condition reads the first item:
+
+```json
+{ "type": "Card", "props": {}, "visible": { "$state": "/feed/posts/0", "not": true }, "children": ["empty-text"] }
+```
+
+## Loading more
+
+The app loads data; the spec asks for it. `on.endReached` of a `List`, `LazyVStack`, `LazyHStack` or `LazyVGrid` runs when the container's last item row appears:
+
+- It follows the last row that comes from `repeat`. A loading row or footer after the items doesn't count, so showing a spinner doesn't load again. In a `List` that ends with `Section`s, it is the last item row of the last `Section` that has them.
+- It runs once per last row: scrolling back and forth, or other state changes, don't run it again until a new item becomes the last one.
+- It doesn't run while the rows are cut off by the [render limits](#limits).
+- A new run supersedes one that is still running, like a [watcher](/json-render-swift/watchers/): the older chain stops before its next action.
+
+`on.refresh` of a `List` runs on pull to refresh; the indicator stays until its chain finishes.
+
+<RepoFile path="fixtures/screens/inbox.json" elements={["inbox", "loading-section"]} />
+
+Register the actions in the host and write the results into state:
+
+```swift
+JSONRenderView(session: session)
+    .jsonRenderRegistry(.screen)
+    .onJSONRenderAction("loadMore") { params, session in
+        session.store.set(true, at: "/inbox/loading")
+        defer { session.store.set(false, at: "/inbox/loading") }
+        let page = try await api.messages(page: params["page"]?.intValue ?? 1)
+        let current = session.store.peek(at: "/inbox/messages")?.arrayValue ?? []
+        session.store.update([
+            ("/inbox/messages", .array(current + page.items)),
+            ("/inbox/nextPage", .number(Double(page.number + 1))),
+        ])
+    }
+```
+
+```mermaid
+sequenceDiagram
+  participant L as List
+  participant S as FormSession
+  participant H as Host handler
+  L->>S: last item row appears (endReached)
+  S->>H: loadMore(page)
+  H->>S: /inbox/loading = true
+  H->>S: append items, advance /inbox/nextPage
+  S->>L: new rows (only the new ones render)
+  L->>S: new last row appears when scrolled to
+```
+
+## Watchers
+
+A `watch` on an element inside a repeat runs once per item: each item's instance is its own watcher, and its `$item` / `$index` params resolve against that item. Each runs one chain at a time, and a chain stops once its item is removed or hidden. An element shared by several parents (outside a repeat, or within one item) is still one watcher. See [Watchers](/json-render-swift/watchers/).
+
+## Limits
+
+Every repeated child counts against `RenderLimits.maxElements` (10,000 by default), and items render in order until the budget is used up. The session never reads further into the array than that, so a state array of a million items costs no more to plan, validate or watch than the budget allows. Past it, items aren't rendered, validated or watched, `FormSession.isRenderTruncated` is `true`, a warning is logged and DEBUG builds draw a placeholder. `maxDepth` counts elements, not items: a repeated child is one level below its container.
+
+Typing in a row changes only that item's data, so it re-renders that row and nothing else. Inserting, removing or moving an item, or changing an item's key, re-plans once and re-renders the container and the rows whose position changed.
+
+## Streaming
+
+A streamed spec can insert or move items while it arrives, for example with `{"op":"add","path":"/state/feed/posts/0",…}` or a `move`. Items keep their identity through it. When the user has already edited items, streamed state merges arrays that a `repeat` expands with a `key` by that key, so an edit stays on its item; see [Streaming](/json-render-swift/streaming/).
+
+<Aside type="note" title="Forms">
+The forms catalog doesn't teach or validate `repeat`, but `JSONRenderView` renders it with `ComponentRegistry.standard` too, with the same identity, validation and action rules.
+</Aside>

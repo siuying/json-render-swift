@@ -9,7 +9,7 @@
 import { Code } from "@astrojs/starlight/components";
 
 interface Props {
-  /** Repo-relative path: fixtures/specs/*, fixtures/pdf/*.json(l), docs/system-prompt.sample.txt or docs/system-prompt-pdf.sample.txt. */
+  /** Repo-relative path: fixtures/specs/*, fixtures/screens/*.json(l), fixtures/pdf/*.json(l), docs/system-prompt.sample.txt or docs/system-prompt-pdf.sample.txt. */
   path: string;
   /** Show only these elements of a spec (as an `elements` excerpt). */
   elements?: string[];
@@ -23,6 +23,11 @@ interface Props {
 
 const files = {
   ...import.meta.glob<string>("../../../../fixtures/specs/*", {
+    query: "?raw",
+    import: "default",
+    eager: true,
+  }),
+  ...import.meta.glob<string>("../../../../fixtures/screens/*.{json,jsonl}", {
     query: "?raw",
     import: "default",
     eager: true,

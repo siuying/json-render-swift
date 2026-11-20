@@ -129,11 +129,9 @@ Some places take a different syntax:
 
 ## Repeat, `$item` and `$index`
 
-An element with `repeat` renders its children once per item of a state array. Inside, `$item`, `$index` and `$bindItem` read the current item. Use it for data-driven lists: invoice lines, statement transactions, a resume's jobs.
+An element with `repeat` renders its children once per item of a state array. Inside, `$item`, `$index` and `$bindItem` read the current item. Use it for data-driven lists: rows of a `List`, a feed, a gallery, an editable to-do list, invoice lines, statement transactions.
 
-<Aside type="caution" title="PDF documents only">
-[JSONRenderPDF](/json-render-swift/pdf/) expands `repeat`. The SwiftUI forms renderer (`JSONRenderView`) does not: it renders a repeat element's children once, outside any repeat scope, so `$item`, `$index` and `$bindItem` resolve to absent in forms. The forms prompt doesn't teach `repeat`, and the forms validator warns about repeat-scope expressions ([validation](#validating-repeat)).
-</Aside>
+`JSONRenderView` renders `repeat` with both registries, and [JSONRenderPDF](/json-render-swift/pdf/) expands it in documents. The screen catalog (`swiftui-screen`) declares it: its prompt teaches it and its validator checks it. The forms catalog (`swiftui`) doesn't: its prompt doesn't mention it and its validator warns about repeat-scope expressions ([validation](#validating-repeat)), but a forms spec that uses it still renders. [Lists and Repeat](/json-render-swift/guides/lists-and-repeat/) covers lists, identity, editing and loading more in screens.
 
 ### The repeat field
 
@@ -148,12 +146,14 @@ The bank statement fixture repeats one `account` block per entry in `/accounts`:
 
 <RepoFile path="fixtures/pdf/statement.json" elements={["accounts", "account"]} />
 
-The PDF renderer expands a repeat element like this:
+A repeat element expands like this:
 
-1. The element's `visible` condition and props are evaluated in the enclosing scope. The element itself renders once, as the container.
+1. The element's props are evaluated in the enclosing scope. The element itself renders once, as the container.
 2. The array is read at `statePath`. A missing, `null` or non-array value gives zero items, so the container renders empty.
 3. For each item, every key in `children` renders with a repeat scope: the item, its 0-based index, and its absolute pointer (`/accounts/0`, `/accounts/1`, …).
-4. A `{ "$item": … }` statePath with no enclosing repeat drops the element.
+4. A `{ "$item": … }` statePath with no enclosing repeat renders no items (`JSONRenderView`) or drops the element (PDF).
+
+The element's own `visible` differs between the renderers. In a PDF it is evaluated in the enclosing scope, like any element. `JSONRenderView` follows `@json-render/react`: for a repeat element outside any repeat, the conditions that read `$item` or `$index` filter its items and the rest decide whether the element shows (core's `splitRepeatVisibility`; see [Filtered lists](/json-render-swift/guides/lists-and-repeat/#filtered-lists)).
 
 ### `$item`
 
@@ -175,7 +175,9 @@ The PDF renderer expands a repeat element like this:
 
 `{ "$bindItem": "field" }` addresses the item's field by its absolute pointer: inside `/accounts/0`, `"closing"` is `/accounts/0/closing`, and `""` is `/accounts/0` itself. As a value it reads state at that pointer. As a binding, `Expressions.bindings(in:scope:)` maps the prop to that pointer, the way `$bindState` maps a prop to its own. PDF documents are static, so in a PDF it only reads, and the PDF prompt doesn't teach it.
 
-In an action param, a top-level `{ "$item": "field" }` resolves to the field's absolute pointer instead of its value (core's `resolveActionParam`), so `setState` and `removeState` can target the item. Neither renderer dispatches actions inside a repeat scope today: the PDF catalog has no actions, and forms don't expand `repeat`.
+In `JSONRenderView`, `$bindItem` is a two-way binding: an input bound with `{ "$bindItem": "done" }` writes to the item's field, wherever the item is when the edit happens.
+
+In an action param, a top-level `{ "$item": "field" }` resolves to the field's absolute pointer instead of its value (core's `resolveActionParam`), so `setState` and `removeState` can target the item; nested inside an object it resolves to the value. `{ "$index": true }` is the item's position. `JSONRenderView` resolves both when each action of the chain runs, against where the item is then (see [Identity](/json-render-swift/guides/lists-and-repeat/#identity)).
 
 ### Templates in a repeat
 
@@ -195,7 +197,7 @@ A `statePath` of `{ "$item": "transactions" }` is joined to the current item's p
 
 ### Key and identity
 
-`key` names an item field whose value identifies the item. `RepeatConfig.identity(of:)` returns that value as a string, or the index when the item lacks the field or it is `null`. PDF output doesn't depend on it, since a document is rendered in one pass. Setting it (as the PDF prompt's example does with `"key": "id"`) is still good practice for specs shared with renderers that keep per-item identity across updates.
+`key` names an item field whose value identifies the item. `JSONRenderView` keeps everything that belongs to an item (its rows' views, unbound input values, validation errors, running watcher chains) with the item through inserts, removals and reorders by that key, and merges streamed state arrays by it. [Lists and Repeat](/json-render-swift/guides/lists-and-repeat/#identity) has the exact rules. PDF output doesn't depend on it, since a document is rendered in one pass. `RepeatConfig.identity(of:)` returns the key value as a string, or the index when the item lacks the field or it is `null`.
 
 ### Conditions with `$item` and `$index`
 
@@ -209,11 +211,11 @@ The statement shows a pending note only for pending transactions, and colours on
 
 What the validator does with repeat depends on the catalog (`catalog:` in Swift, see [Prompts and Generation](/json-render-swift/generation/#validate-and-auto-fix-the-result)):
 
-| | PDF catalog (`.pdf`) | Forms catalog (`.swiftui`, the default) |
+| | Screen (`.screen`) and PDF (`.pdf`) catalogs | Forms catalog (`.swiftui`, the default) |
 |---|---|---|
 | `repeat` field | Checked. A malformed value is `invalid_repeat`; core adds `repeat_without_children`, `repeat_item_outside_scope` (an `$item` statePath with no enclosing repeat) and `repeat_state_mismatch` (the spec has `state` but no array at the path). | Ignored, with no issue. `autoFixSpec` keeps it unchanged. |
-| `$item`, `$index`, `$bindItem` in props and action params | Accepted. A non-string `$item`/`$bindItem` or an `$index` other than `true` is an `expression` error. | `unsupported_expression` warning: they resolve to absent. |
-| `$item`, `$index` in `visible` | Accepted. | Not reported (core's condition schema accepts them); the element is hidden. |
+| `$item`, `$index`, `$bindItem` in props and action params | Accepted. A non-string `$item`/`$bindItem` or an `$index` other than `true` is an `expression` error. | `unsupported_expression` warning. They resolve inside a `repeat` that `JSONRenderView` renders, and to absent elsewhere. |
+| `$item`, `$index` in `visible` | Accepted. | Not reported (core's condition schema accepts them). |
 
 The Swift types are `RepeatScope`, `RepeatConfig` and `Element.repeat`, and `Expressions` and `Visibility` take an optional `scope:`. See [RepeatScope](/json-render-swift/api/swift/repeat-scope/).
 
@@ -246,7 +248,7 @@ The renderer resolves props and visibility through `value(at:)`, so typing in on
 
 ## Streaming and state
 
-While a spec streams in, `session.spec` is assigned many times. State is re-seeded only when `root` changes. For updates with the same root, newly streamed `state` is merged into the live state: values the user hasn't changed take the new seed, objects merge key by key, arrays merge by index with newly streamed items appended, and any value the user edited is kept. Seeding and merging don't run change-validation or fire watchers. [Streaming](/json-render-swift/streaming/) has the full merge policy.
+While a spec streams in, `session.spec` is assigned many times. State is re-seeded only when `root` changes. For updates with the same root, newly streamed `state` is merged into the live state: values the user hasn't changed take the new seed, objects merge key by key, arrays merge by index with newly streamed items appended (arrays a `repeat` expands with a `key` merge by that key), and any value the user edited is kept. Seeding and merging don't run change-validation or fire watchers. [Streaming](/json-render-swift/streaming/) has the full merge policy.
 
 ## Reading and writing state from Swift
 

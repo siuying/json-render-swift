@@ -26,6 +26,7 @@ This guide generates a screen from a request such as "a dashboard for today's or
 
    - use a `ScrollView` with one padded `VStack` as the root of most screens, and a `Form` as the root of data-entry screens (never nested in a scroll view or stack);
    - lay out with stacks, `Grid`/`GridRow`, `Spacer` and `Card`s, and keep nesting shallow;
+   - show list data with `repeat` and a `key` on a `List`, `LazyVStack`, `LazyVGrid` or `LazyHStack` rather than one element per item, with an empty state and `endReached` for loading more ([Lists and Repeat](/json-render-swift/guides/lists-and-repeat/));
    - style only with tokens and modifier props, with semantic colours;
    - pick the most specific display component, and prefer SF Symbols over bundled images unless the user names an asset;
    - seed every state path it reads or binds, with data under descriptive roots (`/order`, `/user`), entered values under `/form` and UI state under `/ui`;

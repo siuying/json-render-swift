@@ -96,7 +96,8 @@ Flat element map. Stream format from the LLM: JSONL, one RFC 6902 patch per line
 ```
 
 Element fields: `type`, `props`, `children` (keys), optional `visible`, `on`, `watch`, `repeat`. `repeat` is
-parsed into `Element.repeat` and expanded by the PDF renderer; the forms renderer ignores it. `slots` is out of
+parsed into `Element.repeat` and expanded by both renderers (see Repeat below). The screen schema declares it; the
+forms schema doesn't (its prompt never mentions it, its validator warns about item scopes). `slots` is out of
 scope (parsed and ignored gracefully). The TS schema MUST declare `state`, `on`, `visible`,
 `watch` so zod validation does not strip them (the RN schema has this bug — see research §1).
 
@@ -107,8 +108,8 @@ scope (parsed and ignored gracefully). The TS schema MUST declare `state`, `on`,
 - `{ "$cond": <VisibilityCondition>, "$then": x, "$else": y }`
 - `{ "$template": "Hello ${/form/name}" }`
 - `{ "$item": "field" }`, `{ "$index": true }`, `{ "$bindItem": "field" }` resolve inside a `repeat` scope
-  (`RepeatScope`; parity-tested with `fixtures/parity/repeat.json`) and to absent outside one, as in core.
-  The forms renderer never creates a scope, so in forms they are absent.
+  (`RepeatScope`; parity-tested with `fixtures/parity/repeat.json` and `repeat-ui.json`) and to absent outside one,
+  as in core.
 - Out of scope: `$computed` (resolves to absent, no crash).
 
 ## Visibility
@@ -153,7 +154,8 @@ General screens. Same spec grammar and actions as forms; the root may be any com
 and chart component (with their forms props) plus `ScrollView`, `ZStack`, `Grid`/`GridRow` (native SwiftUI grid),
 `Spacer`, `Card` (`press`), `DisclosureGroup` (bindable `isExpanded`), `Markdown` (inline; links allowed by the
 `JSONRenderURLPolicy` run the `openURL` action), `Label`, `Icon`, `Image` (SF Symbol or bundled asset name only; path/URL-shaped names refused), `Badge`,
-`ProgressView`. Screen-only props: `VStack`/`HStack` `spacing` takes tokens, `Text` gains `weight`/`alignment`/
+`ProgressView`, and the collections `List` (style, bindable `selection`; `press`, `delete`, `refresh`, `endReached`),
+`LazyVStack`, `LazyHStack` and `LazyVGrid` (fixed or adaptive columns), each with `endReached`. Screen-only props: `VStack`/`HStack` `spacing` takes tokens, `Text` gains `weight`/`alignment`/
 `lineLimit` and drops `color`, `Button` gains `fullWidth`.
 
 Styling is a fixed token set (spacing `none…xl`, corner radius `none…xl|full`, colours `primary, secondary, accent,
@@ -208,28 +210,34 @@ the iOS 26.2 simulator (roughly doubling per level), while iOS 27.0 and macOS st
 treated as a priority; `fixtures/benchmarks/alternating-stacks.json` and the opt-in `LayoutDepthBenchmark`
 (`JSONRENDER_BENCHMARK=1`) measure it if it becomes one.
 
-`RenderPlan` (cached on the session per spec, limits and `ChildPolicy`) is the only traversal of the element graph:
-an iterative pre-order walk that stops at `maxElements` instances or `maxElements` child references that render
-nothing (repeated, missing or cyclic keys). It follows an element's `children` only when its component renders them
-(`ChildPolicy`, from the registry: built-ins by contract `acceptsChildren`, host components as registered with
-`acceptsChildren:`, default `true`, unregistered types never). Each `JSONRenderView` commits its registry's policy
-to the session from `onChange(initial:)` (never during `body`) through a registration object it holds in `@State`;
-the session plans with the union of the policies of its live views, reconciles synchronously on every commit, and
-coalesces views leaving in one update into one reconcile against the views that remain (keeping the policy when none
-remain, so values survive a view being shown again). Before any view commits it uses the built-in childless types.
-A component renders its children only where both its registry and the session's policy do, so nothing renders that
-the plan does not cover; a registry overridden below the root changes renderers, not planning. For the path to the last visited reference it stores
-the prefix of each ancestor's `children` list that renders; `ElementChildren` renders that prefix plus one
-placeholder (DEBUG caption). The walk also indexes instances by key, field instances and watched pointers.
+`RenderPlan` (built eagerly by the session per spec, limits, `ChildPolicy` and the state arrays its repeats
+expand) is the only traversal of the element graph: an iterative pre-order walk that stops at `maxElements`
+instances or `maxElements` child references that render nothing (repeated, missing or cyclic keys). It follows an
+element's `children` only when its component renders them (`ChildPolicy`, from the registry: built-ins by contract
+`acceptsChildren`, host components as registered with `acceptsChildren:`, default `true`, unregistered types never).
+Each `JSONRenderView` commits its registry's policy to the session from `onChange(initial:)`/`onAppear` (never during
+`body`) through a registration object it holds in `@State`, and withdraws it in `onDisappear` (deinit is the
+backstop); the session plans with the union of the policies of its shown views, reconciles synchronously on every
+commit, and coalesces views leaving in one update into one reconcile against the views that remain (keeping the
+policy when none remain, so values survive a view being shown again). Before any view commits it uses the built-in
+childless types. A component renders its children only where both its registry and the session's policy do, so
+nothing renders that the plan does not cover; a registry overridden below the root changes renderers, not planning.
+
+The plan lists each instance's planned children and marks instances whose children were cut off. The session keeps
+one `@Observable` `PlanNode` per container instance path; `ElementChildren` renders its node's children (plus a
+placeholder when cut), so a container re-renders only when its own planned children change. Reading the plan
+observes nothing. `ElementView` is `Equatable` on plain inputs (key, parent path, item, item scope, item filter), so
+a container whose list changed re-renders only rows whose inputs changed. The walk also indexes instances by key,
+field instances, watchers per pointer (once per watcher, not per instance) and the repeat sources.
 
 ```mermaid
 flowchart LR
-  S[spec + RenderLimits + ChildPolicy] --> P[RenderPlan]
-  P --> R[ElementChildren: prefix + placeholder]
-  P --> V[fields: validateAll, submit, reconcile]
-  P --> W[watchers: dispatch, currentness]
-  P --> L[LocalValueStore pruning]
-  M[MountResolver: visibility of instances + ancestors] --> V
+  S[spec + RenderLimits + ChildPolicy + repeated arrays] --> P[RenderPlan]
+  P --> N[PlanNode per container: ElementChildren]
+  P --> V[fields per instance: validateAll, submit, reconcile]
+  P --> W[watchers per element and item]
+  P --> L[LocalValueStore and validation eviction]
+  M[MountResolver: visibility + item filters of instances and ancestors] --> V
   M --> W
 ```
 
@@ -237,19 +245,51 @@ The session never recurses through the raw graph. A state change compares only t
 resolves visibility (`MountResolver`, memoized per call) only for the field and watcher instances involved and their
 ancestors, so its cost follows the fields and watchers, not the spec. Assigning `spec` compares identities only
 (`Spec.isIdentical(to:)`; the observation setter is hand-written because the generated one compares specs
-structurally); every plan change (spec, limits, child policy) reconciles validation, unbound values and watchers.
+structurally); every plan change (spec, limits, child policy, repeated array) reconciles validation, unbound values,
+watchers and container chains. Same-root state merging is proportional to the state size, not bounded by the limits.
 
-Instances have a stable identity, `InstancePath`: a scope plus one step (element key, optional repeat item) per
+Instances have a stable identity, `InstancePath`: a scope plus one step (element key, optional `ItemIdentity`) per
 level from the root. Unbound input values live in the session's `LocalValueStore` under that path instead of view
-`@State`, so they survive any rebuild of the views; instances that leave the plan drop theirs, a new root drops all.
+`@State`, so they survive any rebuild of the views; a binding captures its instance's storage object, which is
+detached when the instance leaves the plan (a retained binding can't write into a later instance at the same path).
+Instances that leave the plan drop theirs, a new root drops all.
 
-For M2 (repeat, lazy lists): a repeated child should become one plan instance per item, with the item's key (or
-index) in its `InstancePath.Step.item`, so items count against the same budget, validation and watchers can be keyed
-per instance, and recycled rows find their unbound values again. `RenderPlan.instance(at:)` already resolves paths;
-it rejects item steps until the plan creates them. For M3 (navigation, sheets, tabs): a route or presentation
-should render its elements under its own `InstancePath.Scope`, so the same element on two screens keeps separate
-values, and decide whether it shares the root's budget. A pushed or re-shown screen rebuilds its views; values
-survive by construction.
+### Repeat
+
+A `repeat` element renders once; its children become one plan instance per item (and per child key), in array
+order, counted against `maxElements`; the walk never reads past the budget, and a repeat without children never
+reads its items. Item identity (`ItemIdentity`): `repeat.key`'s value as JS `String(value)` for string, number and
+boolean fields; the index otherwise; an occurrence count for duplicate keys (all items render; a warning is logged).
+Each item's children carry an `ItemScope` (index, base path); the item value is read from the store at render time
+(observed per item). A repeat element outside any repeat splits its `visible` with core `splitRepeatVisibility`:
+the container part gates it, the item part filters items, evaluated like visibility (filtered items stay planned).
+
+A state change re-plans only when it changes a planned item's identity or an expanded array's length: a write
+inside item `k` (`/todos/k/...`) checks item `k`'s key only, so typing never re-plans. Semantics that follow the
+item: unbound values; validation (a field inside a repeat is keyed by its `InstancePath`, `FormField.instance`;
+`ValidationStore.field(for:)`; records leave with the item); `$bindItem` bindings resolve the item's pointer at
+read/write time (dropped once the item is gone); event and watcher chains resolve `$item`/`$index` per binding
+against the item's current scope (events fall back to the last known one, so `[removeState, save]` goes on);
+watchers are identified by `WatcherID` (key + item chain), one chain each. `ElementView` re-resolves its scope from
+the current plan and renders nothing once its instance is gone. Validation eligibility is plan membership, never
+which lazy rows exist. Streamed state merges arrays the previous plan expands with a key by key (`StateMerge`).
+
+Collections: a `List` filters hidden rows itself and gives every row exactly one view (and wraps rows in the
+row modifier for tap/selection/swipe), so SwiftUI creates rows lazily; lazy stacks and `LazyVGrid` are lazy through
+the registry's `AnyView` path. `endReached` follows the container's last repeat item row (a trailing loading/footer
+row doesn't count; in a `List`, the last item row of its last `Section` with items), fires once per distinct last row
+and count, not while the container is cut, and supersedes a running chain (`ContainerChain`, stopped when the
+container leaves the plan or the root changes).
+
+### Notes for M3
+
+Navigation (stack, tabs, split view, sheets) should render each route or presentation under its own
+`InstancePath.Scope`, so the same element on two screens keeps separate values, and give plan lookup
+(`RenderPlan.instance(at:)` checks the scope today), `PlanNode`s, `WatcherID`s, container chains and child-policy
+registrations a scope. Values must survive tab switches (no eviction while a scope is retained) and be evicted on
+pop/dismiss (evict by scope prefix). Decide whether a scope shares the root's budget. Keep lazy row realisation
+separate from plan membership, as here. A sidebar `List` will want native `List(selection:)`; the M2 `List` uses its
+own row buttons for selection so taps, highlighting and accessibility behave the same on iOS and macOS.
 
 ## Actions
 

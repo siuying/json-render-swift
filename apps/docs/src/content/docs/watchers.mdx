@@ -73,7 +73,8 @@ A watcher that writes the pointer it watches fires again for its own write. Make
 Each element runs at most one watcher chain at a time.
 
 - **Newer changes cancel older chains.** When an element's watched value changes again while its previous chain is still running (for example, awaiting a host handler or a confirmation), the previous chain is cancelled and a new one starts with the latest values.
-- **Chains stop when the element goes away.** A chain checks that it is still current before each binding and after every suspension (a host handler, a confirmation). It stops once its element is removed from the spec, loses its `watch` field, is hidden, or a spec with a different `root` is loaded.
+- **One watcher per element, per repeat item.** An element listed by several parents is one watcher, and starts one chain. Inside a `repeat`, each item's instance is its own watcher: it runs once per item, and `$item` / `$index` in its params resolve, at each binding, against where the item is then. See [Lists and Repeat](/json-render-swift/guides/lists-and-repeat/#watchers).
+- **Chains stop when the element goes away.** A chain checks that it is still current before each binding and after every suspension (a host handler, a confirmation). It stops once its element (or, inside a `repeat`, its item) is removed, the element loses its `watch` field, is hidden, or a spec with a different `root` is loaded.
 - **Same-root spec updates.** When `session.spec` changes but keeps its root, chains of elements that still have a `watch` field keep running; the rest are cancelled.
 
 A stopped chain doesn't run its remaining bindings or follow-ups. Cancellation (a newer change, a removed element or a new root) cancels the chain's task, so a host handler that awaits a cancellable API such as `URLSession` is cancelled too. A chain that stops because its element was hidden isn't cancelled: a running handler finishes, and nothing after it runs.

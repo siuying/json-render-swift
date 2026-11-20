@@ -31,6 +31,7 @@ public final class FormSession {
     public private(set) var confirmation: ConfirmationRequest?
     public private(set) var runningActions: Set<String>
     public var visibleFields: [FormField] { get }
+    public var isRenderTruncated: Bool { get }
 
     @discardableResult public func validate(_ field: FormField) -> ValidationResult
     @discardableResult public func validateAll() -> Bool
@@ -93,7 +94,7 @@ A spec can then use `{ "type": "zipCode", "message": "Enter a 5-digit zip code" 
 | Member | Type | Description |
 |---|---|---|
 | `store` | [`StateStore`](/json-render-swift/api/swift/state-store/) | The state document. Seeded from `spec.state`, then changed by inputs, actions and spec updates. |
-| `validation` | [`ValidationStore`](#validationstore) | Validation state per field, keyed by the field's bound state pointer. |
+| `validation` | [`ValidationStore`](#validationstore) | Validation state per field: keyed by the field's bound state pointer, or per item for a field inside a `repeat`. |
 | `actions` | [`ActionDispatcher`](/json-render-swift/api/swift/action-dispatcher/) | Runs action bindings. Register host handlers here. Created on first access. |
 | `validators` | `[String: ValidationFunction]` | Custom check types. Built-in check types take precedence, so a custom `email` never runs. Not observed: a change applies from the next validation run. |
 | `spec` | `Spec?` | The spec being rendered. May be partial while streaming. Assigning it updates state and validation, see [Spec updates](#spec-updates). |
@@ -102,7 +103,8 @@ A spec can then use `{ "type": "zipCode", "message": "Enter a 5-digit zip code" 
 | `alert` | [`AlertRequest?`](/json-render-swift/api/swift/json-render-view/#alertrequest) | Set by the `showAlert` action. `JSONRenderView` presents it and sets it back to `nil` when dismissed. You can set it yourself. |
 | `confirmation` | [`ConfirmationRequest?`](/json-render-swift/api/swift/json-render-view/#confirmationrequest) | The pending `confirm` dialog, if any. Complete it with `resolveConfirmation(_:)`. |
 | `runningActions` | `Set<String>` | Names of host handlers that are currently running, for example `"submit"` while your submit handler awaits. Built-in actions never appear here. The standard `Button` disables itself and shows a spinner while one of its `press` actions is in this set. |
-| `visibleFields` | [`[FormField]`](#formfield) | Fields reachable from the root through visible elements within `renderLimits`, under components that render their children, in render order. Evaluated against the current state on each read, without observing state. Empty when `spec` is `nil`. |
+| `visibleFields` | [`[FormField]`](#formfield) | Fields reachable from the root through visible elements within `renderLimits`, under components that render their children, in render order: one per element outside a `repeat`, one per item inside one, whether or not a lazy container has created the row. Evaluated against the current state on each read, without observing state. Empty when `spec` is `nil`. |
+| `isRenderTruncated` | `Bool` | `true` when the spec (including the items its `repeat`s expand) exceeds `renderLimits`, so some elements aren't rendered, validated or watched. DEBUG builds also draw a placeholder where they were cut off, and every build logs a warning. |
 
 ### Spec updates
 
@@ -119,6 +121,7 @@ The merge keeps what the user entered. It applies these rules recursively:
 - A value the user has not changed (still equal to what was last seeded) takes the new seed.
 - Objects merge key by key. Keys that exist only in live state are kept.
 - Arrays merge by index for positions that were seeded before. Seed items beyond the previously seeded length are appended after the live items, so items the user added or removed stay that way.
+- Arrays that a `repeat` expands with a `key` merge by that key instead, when every item has a distinct key: an item merges with the newly seeded item of the same key wherever either moved, so an item streamed in front of one the user edited doesn't take the edit. Newly seeded items appear at their seeded position, items the seed drops go unless the user edited them, and the seed's order applies unless the user reordered the items.
 - Any other value the user edited keeps the user's version.
 
 Seeding and merging are not user changes: they don't trigger change-validation and don't fire `watch` bindings. Hidden fields that are still in the spec keep their validation state.
@@ -218,19 +221,21 @@ public struct FormField: Sendable, Hashable {
     public var path: String
     public var config: ValidationConfig
     public var validateOn: ValidateOn { get }
+    public var isRepeated: Bool { get }
 
     public init?(key: String, element: Element)
 }
 ```
 
-An input element that takes part in validation: it declares `checks` and binds its value with `$bindState`. Validation state is keyed by `path`.
+An input element that takes part in validation: it declares `checks` and binds its value with `$bindState`, or inside a `repeat` with `$bindItem`. Outside a repeat, validation state is keyed by `path`, so every place that binds one pointer shares it. Inside a repeat each item's instance is its own field: two rows of one element have independent errors, and an item keeps its errors when items are inserted, removed or reordered.
 
 | Member | Type | Description |
 |---|---|---|
 | `key` | `String` | The element key in the spec. |
-| `path` | `String` | The bound state pointer. Also the key into `ValidationStore`. |
+| `path` | `String` | The bound state pointer (for a repeated field, where its item is now). The key into `ValidationStore` outside a repeat. |
 | `config` | [`ValidationConfig`](/json-render-swift/api/swift/runtime/#validationconfig) | The element's `checks`, `validateOn` and `enabled` props. |
 | `validateOn` | [`ValidateOn`](/json-render-swift/api/swift/runtime/#validateon) | `config.validateOn`, or `.submit` when the element doesn't set it. |
+| `isRepeated` | `Bool` | `true` for a field inside a `repeat` item, validated per item. |
 | `init?(key:element:)` | `(String, Element)` | Returns `nil` unless the element has at least one check and at least one prop bound with `$bindState`. |
 
 The bound path comes from the first of `value`, `isOn` and `selection` that has a `$bindState` binding. When none of those is bound, the alphabetically first bound prop is used.
@@ -241,7 +246,7 @@ The bound path comes from the first of `value`, `isOn` and `selection` that has 
 @MainActor
 @Observable
 public final class FieldValidation {
-    public let path: String
+    public internal(set) var path: String
     public internal(set) var touched: Bool
     public internal(set) var validated: Bool
     public internal(set) var result: ValidationResult?
@@ -255,14 +260,14 @@ The validation state of one field. Each field is its own observable object, so a
 
 | Member | Type | Description |
 |---|---|---|
-| `path` | `String` | The bound state pointer. |
+| `path` | `String` | The bound state pointer (for a repeated field, where its item was when last validated or planned). |
 | `touched` | `Bool` | `true` once focus has left the field or the field has been validated. |
 | `validated` | `Bool` | `true` once validation has run since the last reset. |
 | `result` | [`ValidationResult?`](/json-render-swift/api/swift/runtime/#validationresult) | The last result, or `nil` before the first run. |
 | `errors` | `[String]` | The messages of failed checks. Empty until `validated` is `true`. Built-in inputs show the first one. |
 | `isValid` | `Bool` | `result?.valid`, or `true` when the field has not been validated. |
 
-`resetForm`, a root change and same-root reconciliation reset `touched`, `validated` and `result`.
+`resetForm`, a root change and same-root reconciliation reset `touched`, `validated` and `result`. The state of a repeated field is dropped when its item leaves the plan.
 
 ## ValidationStore
 
@@ -270,10 +275,11 @@ The validation state of one field. Each field is its own observable object, so a
 @MainActor
 public final class ValidationStore {
     public func field(_ path: String) -> FieldValidation
+    public func field(for field: FormField) -> FieldValidation
 }
 ```
 
-`field(_:)` returns the validation state for a bound pointer and creates it on first access. The same pointer always returns the same object for the life of the session, so you can read it from your own views:
+`field(_:)` returns the validation state of the fields bound to a pointer outside a `repeat`, and `field(for:)` the state of a given field (the same object for a field outside a repeat, the item's own for one inside). Both create it on first access and return the same object for as long as the field exists, so you can read it from your own views:
 
 ```swift
 struct EmailErrorBadge: View {

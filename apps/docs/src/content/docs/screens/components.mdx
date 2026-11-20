@@ -1,6 +1,6 @@
 ---
 title: Screen Components
-description: Props, events and rendering of the swiftui-screen components - ScrollView, stacks, Grid, Card, DisclosureGroup, Text, Markdown, Label, Icon, Image, Badge, ProgressView and Button.
+description: Props, events and rendering of the swiftui-screen components - ScrollView, stacks, Grid, Card, DisclosureGroup, List, lazy stacks, LazyVGrid, Text, Markdown, Label, Icon, Image, Badge, ProgressView and Button.
 ---
 
 import ComponentTable from "../../../components/ComponentTable.astro";
@@ -74,6 +74,43 @@ A SwiftUI `DisclosureGroup`: `label` toggles its children. It starts collapsed. 
 ### Divider
 
 A thin line: horizontal in a `VStack`, vertical in an `HStack`. No props of its own.
+
+## Collections
+
+Collections show the items of a state array. Put [`repeat`](/json-render-swift/guides/lists-and-repeat/) on the collection (or on a `Section` in a `List`) so its children render once per item; [Lists and Repeat](/json-render-swift/guides/lists-and-repeat/) covers identity, editing, empty states and loading more.
+
+### List
+
+<ComponentTable catalog="swiftui-screen" name="List" />
+
+A SwiftUI `List`. It scrolls by itself, so it is a screen's root, never inside a `ScrollView` or stack. Each child is a row, except a `Section`, whose children are rows under its header. Rows are created as they scroll into view. Hidden rows (and items a [filter](/json-render-swift/guides/lists-and-repeat/#filtered-lists) leaves out) take no space.
+
+| Feature | How |
+|---|---|
+| Style | `"automatic"` (the default), `"inset"`, `"plain"` or `"grouped"` (inset grouped on iOS, inset on macOS). |
+| Tap a row | `on.press`: each row becomes a plain button, and `$item` / `$index` in the params are the tapped row's. Don't put buttons or inputs in the rows of a tappable list. |
+| Selection | Bind `selection` with `$bindState`. Tapping a row stores its value and highlights it with an `accent` tint: the item's `repeat.key` field as it is in state (`7` stays a number), the index for an item without a key, or the element key of a row outside a repeat. |
+| Swipe to delete | `on.delete` adds a trailing destructive swipe action (and a "Delete" accessibility action); `$index` is the swiped row's, so `removeState` with `{ "$index": true }` deletes it. |
+| Pull to refresh | `on.refresh`: the refresh indicator stays until the action chain finishes. Also a "Refresh" accessibility action. |
+| Load more | `on.endReached`: see [Loading more](/json-render-swift/guides/lists-and-repeat/#loading-more). |
+
+### LazyVStack and LazyHStack
+
+<ComponentTable catalog="swiftui-screen" name="LazyVStack" />
+
+<ComponentTable catalog="swiftui-screen" name="LazyHStack" />
+
+Stacks that create their children as they scroll into view: a `LazyVStack` inside a vertical `ScrollView` for a feed of `Card`s, a `LazyHStack` inside a horizontal one for a carousel. Outside a scroll view they lay out like `VStack` and `HStack`. `on.endReached` runs when the last item appears.
+
+### LazyVGrid
+
+<ComponentTable catalog="swiftui-screen" name="LazyVGrid" />
+
+A grid that fills rows left to right and creates its cells as they scroll into view, inside a `ScrollView`. `columns` sets a fixed number of equal columns (1 to 6); `minColumnWidth` instead fits as many columns of at least that width as the screen allows; with neither there are 2 columns. `spacing` is used between rows and between columns. `on.endReached` runs when the last cell appears.
+
+```json
+{ "type": "LazyVGrid", "props": { "minColumnWidth": 140, "spacing": "md" }, "repeat": { "statePath": "/albums", "key": "id" }, "children": ["tile"] }
+```
 
 ## Display
 

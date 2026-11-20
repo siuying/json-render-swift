@@ -9,7 +9,7 @@ spec. Swift renders it natively, as a SwiftUI form or a PDF. The model can only 
 catalog, and every spec is validated before it renders.
 
 - **SwiftUI forms**: real controls with two-way binding, validation, conditional fields and actions.
-- **SwiftUI screens**: dashboards, detail pages and onboarding from stacks, grids, cards, Markdown and symbols, styled with themeable tokens.
+- **SwiftUI screens**: dashboards, detail pages and onboarding from stacks, grids, cards, Markdown and symbols, styled with themeable tokens; lists, feeds and galleries from state arrays with `repeat`, `List`, lazy stacks and `LazyVGrid`, with stable per-item identity, per-row validation, swipe to delete, pull to refresh and loading more.
 - **PDF documents**: paginated layout, tables, images and page numbers.
 - **Charts**: bar, line, area and pie charts from inline or state data, in forms and PDFs.
 - **Fillable PDFs**: form fields people can fill in, and you can read back as JSON.
