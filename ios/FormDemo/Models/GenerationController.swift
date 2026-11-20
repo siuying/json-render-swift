@@ -17,7 +17,8 @@ struct Toast: Equatable {
 
 /// Drives one workspace: streams JSONL from the model (or a replay) through the SDK's
 /// stream compiler into the current spec, then validates the result against the kind's
-/// catalog. Forms render through a ``FormSession``; documents keep the bare spec.
+/// catalog. Forms and screens render through a ``FormSession``; documents keep the bare spec.
+/// Screens also have a ``ScreenHost`` (their host actions, action log and full-screen runs).
 @MainActor
 @Observable
 final class GenerationController {
@@ -29,8 +30,11 @@ final class GenerationController {
     }
 
     let kind: GenerationKind
-    /// The rendered form (forms only). Replaced by a fresh session for new forms; kept for refinements.
+    /// The rendered form or screen (forms and screens). Replaced by a fresh session for new specs;
+    /// kept for refinements.
     private(set) var session = FormSession()
+    /// Host actions, action log and full-screen runs (screens only).
+    let screen: ScreenHost?
     /// The current document spec (documents only).
     private var documentSpec: Spec?
     /// Incremented whenever the spec is replaced rather than updated (load, clear, new
@@ -70,6 +74,11 @@ final class GenerationController {
         self.kind = kind
         self.generators = generators
         self.options = options
+        screen = kind == .screen ? ScreenHost() : nil
+        if let screen {
+            screen.notify = { [weak self] in self?.show($0) }
+            screen.attach(session)
+        }
     }
 
     /// One client for every provider (tests).
@@ -83,7 +92,7 @@ final class GenerationController {
 
     var spec: Spec? {
         switch kind {
-        case .form: session.spec
+        case .form, .screen: session.spec
         case .document: documentSpec
         }
     }
@@ -98,8 +107,9 @@ final class GenerationController {
     func generate(_ prompt: String) -> Task<Void, Never> {
         let prompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         let current = hasSpec ? spec : nil
-        // Forms send the live (user-entered) state; a document's state is part of its spec.
-        let state = current != nil && kind == .form ? session.store.state : nil
+        // Forms and screens send the live state (user input, navigation, loaded pages); a
+        // document's state is part of its spec.
+        let state = current != nil && kind.usesSession ? session.store.state : nil
         // Snapshot now: changing provider or model later doesn't affect this run.
         let settings = options()
         let generator = generators(settings.provider)
@@ -132,6 +142,7 @@ final class GenerationController {
     func load(_ spec: Spec) {
         cancelRun()
         resetOutput()
+        screen?.runWillStart()
         replaceSpec(with: spec)
         let id = runID
         Task {
@@ -207,6 +218,7 @@ final class GenerationController {
     private func start(_ activity: Activity, initial: Spec?, makeStream: @escaping StreamFactory) -> Task<Void, Never> {
         cancelRun()
         resetOutput()
+        screen?.runWillStart()
         if initial == nil { replaceSpec(with: nil) }
         self.activity = activity
         runID += 1
@@ -331,9 +343,10 @@ final class GenerationController {
     /// Updates the current spec in place (streaming, auto-fix): form state is merged, not reset.
     private func setSpec(_ spec: Spec) {
         switch kind {
-        case .form: session.spec = spec
+        case .form, .screen: session.spec = spec
         case .document: documentSpec = spec
         }
+        screen?.specDidChange(spec)
     }
 
     /// Starts over with `spec` (a fresh form session, so no state or validation carries over).
@@ -341,8 +354,12 @@ final class GenerationController {
         revision += 1
         switch kind {
         case .form: session = FormSession(spec: spec)
+        case .screen:
+            session = FormSession(spec: spec)
+            screen?.attach(session)
         case .document: documentSpec = spec
         }
+        screen?.specDidChange(spec)
     }
 
     private func cancelRun() {

@@ -2,12 +2,17 @@ import Foundation
 
 /// Launch arguments for deterministic demos and screenshots:
 ///
-/// - `-mode form|document`: initial mode (default `form`)
+/// - `-mode form|document|screen`: initial mode (default `form`)
 /// - `-example <id>`: load an offline form (`registration`, `event-rsvp`, …)
 /// - `-pdf-example <id>`: load an offline document (`invoice`, `report`, `resume`, `letter`, `statement`)
+/// - `-screen-example <id>`: load an offline screen (`dashboard`, `feed`, `tabbed-app`, … — the
+///   `fixtures/screens` file names). A screen with its own navigation opens full screen.
 /// - `-replay [id]`: play a recorded stream of the initial mode (default: its first;
-///   documents also have `application-form`)
-/// - `-tab ui|json|jsonl`: initial tab of the initial mode
+///   documents also have `application-form`; screens have `dashboard`, `tabbed-app`,
+///   `master-detail`, `drilldown`, `settings-flow`, `feed` and `todos`)
+/// - `-tab ui|json|jsonl|log`: initial tab of the initial mode (`log`: screens only)
+/// - `-inline`: screens only: don't open a screen with its own navigation full screen; the
+///   workspace shows its "Run" card instead (screenshots)
 /// - `-validate`: run form validation right after loading (shows the inline errors)
 /// - `-submit`: open the submission sheet with the current form state (skips the submit
 ///   action and its validation; the sheet says so)
@@ -21,6 +26,9 @@ struct LaunchOptions: Equatable {
     var mode: GenerationKind = .form
     var example: String?
     var pdfExample: String?
+    var screenExample: String?
+    /// Screens: keep a self-navigating screen in the workspace instead of running it full screen.
+    var inline = false
     /// `nil`: no replay; `""`: the mode's default stream.
     var replay: String?
     var tab: ViewMode?
@@ -45,6 +53,8 @@ struct LaunchOptions: Equatable {
         mode = value(after: "-mode").flatMap(GenerationKind.init(rawValue:)) ?? .form
         example = value(after: "-example")
         pdfExample = value(after: "-pdf-example")
+        screenExample = value(after: "-screen-example")
+        inline = arguments.contains("-inline")
         tab = value(after: "-tab").flatMap(ViewMode.init(rawValue:))
         if arguments.contains("-replay") {
             replay = value(after: "-replay").flatMap { $0.hasPrefix("-") ? nil : $0 } ?? ""

@@ -24,7 +24,7 @@ struct SettingsView: View {
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets())
                 } footer: {
-                    Text("Used by both Form and Document. A running generation keeps the provider it started with.")
+                    Text("Used by every mode (Form, Document and Screens). A running generation keeps the provider it started with.")
                 }
 
                 keySection(provider)

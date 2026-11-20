@@ -1,7 +1,8 @@
 import Foundation
 import JSONRenderSwiftUI
 
-/// An offline example: a spec bundled from `fixtures/specs` (forms) or `fixtures/pdf` (documents).
+/// An offline example: a spec bundled from `fixtures/specs` (forms), `fixtures/pdf` (documents) or
+/// `fixtures/screens` (screens).
 struct ExampleSpec: Identifiable, Hashable, Sendable {
     /// Resource name without extension (`<id>.json`).
     let id: String
@@ -28,6 +29,24 @@ struct ExampleSpec: Identifiable, Hashable, Sendable {
         ExampleSpec(id: "statement", title: "Bank Statement", systemImage: "banknote"),
         ExampleSpec(id: "sales-report", title: "Sales Report (charts)", systemImage: "chart.line.uptrend.xyaxis"),
         ExampleSpec(id: "application-form", title: "Rental Application (fillable)", systemImage: "pencil.and.list.clipboard"),
+    ]
+
+    /// The screen fixtures. The last four bring their own navigation (tabs, a split view, stacks)
+    /// and run full screen.
+    static let screens: [ExampleSpec] = [
+        ExampleSpec(id: "dashboard", title: "Dashboard", systemImage: "gauge.with.dots.needle.33percent"),
+        ExampleSpec(id: "profile", title: "Profile", systemImage: "person.crop.circle"),
+        ExampleSpec(id: "onboarding", title: "Onboarding", systemImage: "hand.wave"),
+        ExampleSpec(id: "settings", title: "Settings", systemImage: "gearshape"),
+        ExampleSpec(id: "feed", title: "Feed (load more)", systemImage: "text.bubble"),
+        ExampleSpec(id: "gallery", title: "Gallery", systemImage: "square.grid.2x2"),
+        ExampleSpec(id: "todos", title: "To-dos", systemImage: "checklist"),
+        ExampleSpec(id: "inbox", title: "Inbox (refresh, load more)", systemImage: "tray"),
+        ExampleSpec(id: "contacts", title: "Contacts", systemImage: "person.2"),
+        ExampleSpec(id: "tabbed-app", title: "Tabbed app", systemImage: "square.split.bottomrightquarter"),
+        ExampleSpec(id: "master-detail", title: "Master-detail", systemImage: "sidebar.left"),
+        ExampleSpec(id: "drilldown", title: "Drill-down", systemImage: "list.bullet.indent"),
+        ExampleSpec(id: "settings-flow", title: "Settings flow", systemImage: "chevron.forward.square"),
     ]
 
     static func named(_ id: String, kind: GenerationKind) -> ExampleSpec? {

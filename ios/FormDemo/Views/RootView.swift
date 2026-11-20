@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Form | Document tabs, each a full workspace with its own controller.
+/// Form | Document | Screens tabs, each a full workspace with its own controller.
 struct RootView: View {
     let launchOptions: LaunchOptions
     @Environment(AppModel.self) private var model

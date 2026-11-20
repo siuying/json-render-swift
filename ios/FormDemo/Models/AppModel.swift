@@ -1,13 +1,14 @@
 import Observation
 
 /// Top-level state: the selected mode and one independent controller per mode, so
-/// switching between Form and Document keeps each workspace as it was.
+/// switching between Form, Document and Screens keeps each workspace as it was.
 @MainActor
 @Observable
 final class AppModel {
     var mode: GenerationKind
     let forms: GenerationController
     let documents: GenerationController
+    let screens: GenerationController
 
     init(
         mode: GenerationKind = .form,
@@ -17,6 +18,7 @@ final class AppModel {
         self.mode = mode
         forms = GenerationController(kind: .form, generators: generators, options: options)
         documents = GenerationController(kind: .document, generators: generators, options: options)
+        screens = GenerationController(kind: .screen, generators: generators, options: options)
     }
 
     /// One client for every provider (tests).
@@ -32,6 +34,7 @@ final class AppModel {
         switch kind {
         case .form: forms
         case .document: documents
+        case .screen: screens
         }
     }
 }

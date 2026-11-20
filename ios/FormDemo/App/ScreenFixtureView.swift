@@ -19,7 +19,7 @@ struct ScreenFixtureView: View {
     var body: some View {
         let view = JSONRenderView(session: session).jsonRenderRegistry(.screen)
         // A spec with its own navigation is not wrapped in another.
-        if ["NavigationStack", "TabView", "NavigationSplitView"].contains(session.spec?.rootElement?.type ?? "") {
+        if ScreenHost.bringsNavigation(session.spec) {
             view
         } else {
             NavigationStack { view }
