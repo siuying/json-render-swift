@@ -73,6 +73,9 @@ values the user has already entered are kept:
 - Arrays merge by index for previously seeded positions. Newly streamed seed items (beyond the previously
   seeded length) are appended after the live items, so user-added and user-removed items are respected.
 - Any other value the user edited wins.
+- Lists (arrays a `repeat` expands) are never merged item by item: one whose streamed state is unchanged
+  stays exactly as the user left it; one whose streamed state changed is replaced by the streamed list, and
+  the unsaved edits, drafts, errors and running chains of its rows are reset.
 
 Seeding and merging do not fire `watch` bindings or change-validation. After a same-root update,
 validated fields re-validate against their possibly changed checks. Fields no longer in the spec (removed

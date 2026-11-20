@@ -266,7 +266,8 @@ bare `Spec`.
    - The compiler starts from the current spec for edits, or from an empty spec for a new one.
    - Each text delta is appended to the raw JSONL and pushed into `SpecStreamCompiler`, and every
      push that applies patches updates the spec. Form values the user has typed survive, because
-     the SDK merges streamed state.
+     the SDK merges streamed state; a list whose streamed state changes takes the streamed version
+     and resets the edits in it.
    - A Claude `fallback` content block (`.servingModelChanged`) only notifies. While streaming, the
      fallback model continues the existing output, so the controller keeps the compiler,
      including a partially received JSONL line, the raw text, the patch count and the spec. A

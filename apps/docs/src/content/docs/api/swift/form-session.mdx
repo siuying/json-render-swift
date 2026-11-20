@@ -116,13 +116,19 @@ Assigning `spec` is cheap, so you can assign every partial spec while a stream a
 | Root key changed (including to or from `nil`) | Treated as a new form. Cancels every running `watch` chain, sets `initialState` to the new `spec.state`, clears all validation state and the values of unbound inputs, and replaces the store contents with the new `spec.state`. |
 | Same root key (also after a change of `renderLimits`) | Merges the new `spec.state` into the live state when it differs from `initialState`, and sets `initialState` to it. Cancels `watch` chains of elements that were removed, no longer render or no longer declare `watch`. Clears validation state of fields that no longer render (removed, bound to a different pointer, or cut off by `renderLimits`), and the values of unbound inputs that no longer render. Re-validates visible fields that were already validated, because their `checks` may have changed. |
 
-The merge keeps what the user entered. It applies these rules recursively:
+The merge keeps what the user entered, except in a list the stream changes. Arrays that a `repeat` of this or an earlier spec with the same root expands (whether or not their rows render; for nested lists, the outermost one) are never merged item by item:
+
+- **The stream left the list alone** (its seed is the same in the old and the new `spec.state`): the live list stays exactly as it is, with the user's edits and any items actions or your code inserted, removed or reordered.
+- **The stream changed the list** (any value in it, or the list appearing, disappearing or changing type): the live list is replaced by the streamed one. Everything that belonged to its items ends: edits in the list, unbound input values, validation errors, and bindings, fields, action and `watch` chains from its rows, which then do nothing.
+
+So editing a list while the model streams a change to that list resets the unsaved edits in that list. Everything else is kept, with these rules applied recursively:
 
 - A value the user has not changed (still equal to what was last seeded) takes the new seed.
 - Objects merge key by key. Keys that exist only in live state are kept.
-- Arrays merge by index for positions that were seeded before. Seed items beyond the previously seeded length are appended after the live items, so items the user added or removed stay that way.
-- Arrays that a `repeat` of this or an earlier spec with the same root expands merge by its `key` instead, whether or not their rows render: an item merges with the newly seeded item of the same key wherever either moved, so an item streamed in front of one the user edited doesn't take the edit. Newly seeded items appear at their seeded position, items the seed drops go unless the user edited them, and the seed's order applies unless the user reordered the items. Items without a distinct key never merge with another item: the stream's version replaces them once it changes them ([Streaming](/json-render-swift/streaming/#the-same-root-merges)).
+- Arrays no `repeat` expands merge by index for positions that were seeded before. Seed items beyond the previously seeded length are appended after the live items, so items the user added or removed stay that way.
 - Any other value the user edited keeps the user's version.
+
+[Streaming](/json-render-swift/streaming/#the-same-root-merges) has examples.
 
 Seeding and merging are not user changes: they don't trigger change-validation and don't fire `watch` bindings. Hidden fields that are still in the spec keep their validation state.
 
@@ -162,6 +168,8 @@ After every state change, each visible field is validated again when either:
 
 - it has been validated before (so errors clear as soon as the input is fixed, and cross-field checks stay current), or
 - its `validateOn` is `.change` and its own value changed.
+
+The session works out which fields a change can affect instead of re-running every field: a validated field's checks run again when the change wrote a value its last run read (its own value, a `$state` or `$item` argument, its `enabled` condition), so the result is the same as re-validating every visible field. A validated field whose inputs changed while it was hidden is validated when it shows again. After you assign `validators`, the next change looks at every validated field once. Typing in one row of a long list therefore costs the same however many rows there are.
 
 Seeding, merging and `resetForm` don't trigger this. [Validation](/json-render-swift/validation/) covers the timing rules from the spec author's side.
 
@@ -228,6 +236,8 @@ public struct FormField: Sendable, Hashable {
 ```
 
 An input element that takes part in validation: it declares `checks` and binds its value with `$bindState`, or inside a `repeat` with `$bindItem`. Outside a repeat, validation state is keyed by `path`, so every place that binds one pointer shares it. Inside a repeat each item's instance is its own field: two rows of one element have independent errors, and an item keeps its errors when items are inserted, removed or reordered.
+
+Two fields outside a repeat are equal (and hash alike) when they have the same `key`, `path` and `config`, so a field you build with `init?(key:element:)` equals the one `visibleFields` lists. A repeated field is also equal only to the field issued for the same row instance during the same lifetime of that row.
 
 | Member | Type | Description |
 |---|---|---|

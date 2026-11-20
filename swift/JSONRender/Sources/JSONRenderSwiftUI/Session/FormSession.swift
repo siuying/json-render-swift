@@ -17,7 +17,10 @@ import OSLog
 ///
 /// Assigning ``spec`` repeatedly while a spec streams in is cheap and safe: state is
 /// re-seeded only when the root key changes; otherwise newly streamed `state` values
-/// are merged without overwriting what the user has already entered.
+/// are merged without overwriting what the user has already entered, except in lists (arrays a
+/// `repeat` expands) the stream changes: such a list takes the streamed version, and the unsaved
+/// edits, drafts, errors and running chains of its rows are reset. A list the stream leaves
+/// alone stays exactly as the user and the app left it.
 @MainActor
 @Observable
 public final class FormSession {
@@ -51,7 +54,9 @@ public final class FormSession {
     ///
     /// The `state` of a same-root spec is not bounded that way: it is compared with
     /// ``initialState`` and, when it differs, merged into the live state, in time proportional
-    /// to the size of the state documents (parts that share storage compare quickly).
+    /// to the size of the state documents (parts that share storage compare quickly). A list
+    /// whose streamed state changed replaces the live list, and what belonged to its rows ends
+    /// (``StateMerge``).
     public var spec: Spec? {
         get {
             access(keyPath: \.spec)

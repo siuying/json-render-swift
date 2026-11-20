@@ -97,7 +97,7 @@ let pdf: Data = try await PDFRenderer().render(spec)
     `$bindState` connects inputs to an observable state store addressed by JSON Pointers. Typing in one field re-renders only that field.
   </Card>
   <Card title="Streaming" icon="rocket">
-    Partial specs render without crashing. Streamed state merges with what the user has already typed instead of overwriting it.
+    Partial specs render without crashing. Streamed state merges with what the user has already typed instead of overwriting it; a list the stream changes takes the streamed version.
   </Card>
   <Card title="Validation" icon="approve-check">
     All 14 of core's built-in checks, cross-field checks like `matches`, `validateOn` change/blur/submit, and a `submit` action that blocks until everything passes.

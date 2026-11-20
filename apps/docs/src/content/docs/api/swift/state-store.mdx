@@ -75,7 +75,7 @@ Each write in an `update(_:)` batch is compared with the document as changed by 
 
 ## Observation
 
-Observation is per pointer. A view that calls `value(at:)` is updated only when the value at that pointer changes. After each write the store re-reads every pointer that has been observed and invalidates only the ones whose value changed. This also catches writes whose pointer doesn't overlap textually with the observed one, such as `/items/-` changing `/items`, or `/items/01` writing `/items/1`.
+Observation is per pointer. A view that calls `value(at:)` is updated only when the value at that pointer changes. After each write the store re-reads the observed pointers at, above or below the written one and invalidates only those whose value changed. Pointers are compared the way they read state, so this also catches writes whose pointer doesn't overlap textually with the observed one, such as `/items/-` changing `/items`, or `/items/01` writing `/items/1`. A write's cost follows the observed pointers it can affect, not how many are observed.
 
 Typing in one field therefore re-renders only that field and the views that read the same pointer, such as a `$template` summary. Reading `state` observes the whole document, so do that only in views that need everything.
 

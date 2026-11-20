@@ -100,9 +100,14 @@ Otherwise, if `spec.state` changed, the new seed is merged into live state with 
 - A value the user hasn't changed (still equal to what was last seeded) takes the new seed wholesale.
 - Objects merge key by key. Keys that exist only in live state are kept.
 - Arrays merge by index for positions that were seeded before. Seed items beyond the previously seeded length (newly streamed appends) are added after the live items, so items the user added or removed stay that way.
-- Arrays that a `repeat` expands merge by its `key` instead, at any depth: an item merges with the newly seeded item of the same key wherever either moved, so an item streamed in front of one the user edited doesn't take the edit, and the repeated arrays inside an item merge by their own key. Newly seeded items appear at their seeded position, items the seed drops go unless the user edited them, and the seed's order applies unless the user reordered the items. Which arrays these are comes from the `repeat` declarations of every spec since the root loaded (including nested `{ "$item": … }` sources), not from what renders: rows cut off by the render limits, or an array a later update stopped repeating, still merge by key.
-- In such an array, an item without a usable key, with a key that appears more than once, or in an array the repeats disagree about (different `key`s, or no `key`), is never merged with another item. The user's version of these items stays while the stream leaves them unchanged or only appends to them; once the stream changes them, the streamed items replace them, so an edit to such an item can be lost but never lands on a different item. Give every item a distinct `key` to keep every edit.
 - Any other value the user edited keeps the user's version.
+
+Lists are the exception. An array that a `repeat` expands is never merged item by item; the stream either leaves it alone or replaces it:
+
+- **Live wins** when the update leaves the list's seed unchanged: the live list stays exactly as it is, with the user's edits, typed drafts and errors, and any items actions or your code inserted, removed or reordered.
+- **Stream wins** when the update changes the list's seed in any way (a field of one item, an item added, removed or moved, the list appearing, disappearing or changing type): the live list becomes the streamed list. Everything that belonged to its items ends with them: edits in the list, unbound input values, validation errors, and bindings, fields, action and `watch` chains from its rows, which then do nothing.
+
+So when the user edits a list while the model streams a change to that list, the unsaved edits in that list are reset. Edits elsewhere, including in lists the update doesn't touch, are kept. A nested list goes with the outermost list it is in: a streamed change to one group's rows replaces all the groups. Which arrays are lists comes from the `repeat` declarations of every spec since the root loaded (including nested `{ "$item": … }` sources), not from what renders, so rows cut off by the render limits, or an array a later update stopped repeating, follow the same rule. For a spec too large for the session to work them out, every array counts as a list the stream changed.
 
 `initialState` becomes the new seed, so `resetForm` restores the latest streamed state.
 
@@ -115,7 +120,16 @@ For example, the user types an email while the model is still streaming, and the
 
 The email keeps the user's value because it no longer equals the old seed. `plan` is new, so it takes the seed.
 
-Arrays follow the same idea. With a seeded `tags: ["seeded"]`, a user who appended `"mine"`, and a new seed of `["seeded", "streamed"]`, the result is `["seeded", "mine", "streamed"]`.
+Arrays no `repeat` expands follow the same idea. With a seeded `tags: ["seeded"]`, a user who appended `"mine"`, and a new seed of `["seeded", "streamed"]`, the result is `["seeded", "mine", "streamed"]`.
+
+A list behaves differently. With `todos` repeated by `id`, a user who renamed `b`, and a stream that inserts `a` in front:
+
+| | Seed (`spec.state`) | Live state (`session.store`) |
+|---|---|---|
+| Before the patch | `{ "todos": [{ "id": "b", "title": "B" }] }` | `{ "todos": [{ "id": "b", "title": "Renamed" }] }` |
+| After the patch | `{ "todos": [{ "id": "a", "title": "A" }, { "id": "b", "title": "B" }] }` | `{ "todos": [{ "id": "a", "title": "A" }, { "id": "b", "title": "B" }] }` |
+
+If the model had instead added a field outside the list, the list (and `"Renamed"`) would have stayed as it was.
 
 ### Seeding is not a user change
 
