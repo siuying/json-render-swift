@@ -289,3 +289,40 @@ extension RoundFiveTests {
         #expect(session.store.peek(at: "/panel") == ["title": "Mine", "status": "sent", "rows": [["id": "a"]]])
     }
 }
+
+extension RoundFiveTests {
+    // MARK: A6
+
+    final class Gate {
+        var continuation: CheckedContinuation<Void, Never>?
+        func open() { continuation?.resume(); continuation = nil }
+    }
+
+    /// Row `a`'s chain waits in a host action while `a` is removed and row `b`'s chain asks for a
+    /// confirmation. `a`'s next binding would ask too: it asks nothing, and `b`'s request stays.
+    @Test func aRetiredChainPresentsNoConfirmation() async throws {
+        let ask: JSONValue = ["action": "setState", "params": ["statePath": "/done", "value": true], "confirm": ["title": "Sure?", "message": ""]]
+        let aPress: JSONValue = [["action": "wait"], ask]
+        let bPress: JSONValue = [["action": "setState", "params": ["statePath": "/b", "value": true], "confirm": ["title": "B?", "message": ""]]]
+        let session = FormSession(spec: RepeatSpecs.todos(
+            [RepeatSpecs.item("a", "A"), RepeatSpecs.item("b", "B")],
+            rowChildren: [
+                "goA": ["type": "Button", "props": ["label": "A"], "on": ["press": aPress]],
+                "goB": ["type": "Button", "props": ["label": "B"], "on": ["press": bPress]],
+            ]
+        ))
+        let gate = Gate()
+        session.actions.register("wait") { _, _ in await withCheckedContinuation { gate.continuation = $0 } }
+        try Self.rowContext(session, "a", "goA").emit("press")
+        #expect(await eventually { gate.continuation != nil })
+        try Self.rowContext(session, "b", "goB").emit("press")
+        #expect(await eventually { session.confirmation?.title == "B?" })
+        session.store.set([RepeatSpecs.item("b", "B")], at: "/todos")
+        gate.open()
+        for _ in 0..<50 { await Task.yield() }
+        #expect(session.confirmation?.title == "B?", "b's confirmation is still pending")
+        session.resolveConfirmation(true)
+        #expect(await eventually { session.store.peek(at: "/b") == true })
+        #expect(session.store.peek(at: "/done") == nil)
+    }
+}

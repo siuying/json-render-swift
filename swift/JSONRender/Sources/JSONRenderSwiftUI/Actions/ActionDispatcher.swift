@@ -83,6 +83,9 @@ public final class ActionDispatcher {
         // chain resolves them once confirmed: the item may have moved or gone meanwhile.
         var params = origin == nil ? resolve(binding.params, datum: datum, scope: nil) : [:]
         if let confirm = binding.confirm {
+            // A chain that may not go on asks nothing (and so never replaces a confirmation
+            // another chain is waiting for).
+            if let origin, Self.stop(binding, at: origin.target()) { return false }
             let confirmed = await session.requestConfirmation(
                 title: Expressions.interpolateConfirm(confirm.title, state: state),
                 message: Expressions.interpolateConfirm(confirm.message, state: state),
@@ -94,16 +97,7 @@ public final class ActionDispatcher {
         }
         if let origin {
             let target = origin.target()
-            if target.halts {
-                Logger.jsonRender.info("\(binding.action, privacy: .public) of a repeat item that was retired meanwhile; the chain stops")
-                return false
-            }
-            if target.isDetached, binding.destinationDependsOnItem {
-                Logger.jsonRender.warning(
-                    "\(binding.action, privacy: .public) writes where a repeat item that is gone was; the chain stops"
-                )
-                return false
-            }
+            if Self.stop(binding, at: target) { return false }
             params = resolve(binding.params, datum: datum, scope: target.scope)
         }
 
@@ -122,6 +116,21 @@ public final class ActionDispatcher {
             guard isCurrent() else { return false }
             return await runFollowUp(onError, error: error, origin: origin, while: isCurrent)
         }
+    }
+
+    /// Whether a chain whose item resolves to `target` must stop before `binding`: its item was
+    /// retired by something other than the chain, or it is gone and the binding writes where the
+    /// item was (``ActionOrigin``).
+    private static func stop(_ binding: ActionBinding, at target: ActionTarget) -> Bool {
+        if target.halts {
+            Logger.jsonRender.info("\(binding.action, privacy: .public) of a repeat item that was retired meanwhile; the chain stops")
+            return true
+        }
+        if target.isDetached, binding.destinationDependsOnItem {
+            Logger.jsonRender.warning("\(binding.action, privacy: .public) writes where a repeat item that is gone was; the chain stops")
+            return true
+        }
+        return false
     }
 
     private func resolve(_ params: [String: JSONValue], datum: JSONValue?, scope: RepeatScope?) -> [String: JSONValue] {
