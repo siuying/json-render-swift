@@ -11,9 +11,14 @@ import SwiftUI
 /// highlighted for the stored value (``FormSession/selectedListRow(list:value:tapped:)``). `delete` adds a
 /// swipe action and `refresh` pull to refresh (both also offered as accessibility actions);
 /// `endReached` runs when the last row appears (see ``ElementChildren``).
+///
+/// In the sidebar of a `NavigationSplitView` a list with `selection` selects natively
+/// (`List(selection:)`): the platform highlights the row and, on a compact width, shows the detail;
+/// selecting a row stores its value and dispatches `press` for it.
 struct ListComponent: View {
     let context: ComponentContext
     @State private var memory = ListSelectionMemory()
+    @Environment(\.jsonRenderInSidebar) private var inSidebar
 
     enum Style: String, CaseIterable {
         case automatic, plain, inset, grouped
@@ -27,8 +32,17 @@ struct ListComponent: View {
     )
 
     var body: some View {
-        List {
-            context.children
+        let rows = rows
+        Group {
+            if let selection = rows.nativeSelection {
+                List(selection: selection) {
+                    context.children
+                }
+            } else {
+                List {
+                    context.children
+                }
+            }
         }
         .environment(\.jsonRenderListRows, rows)
         .modifier(ListStyleModifier(style: context.props.enum("style", as: Style.self) ?? .automatic))
@@ -58,6 +72,9 @@ struct ListRows {
     /// Called when the last visible row appears, with that row's lifetime as of the render that
     /// made it the end (``FormSession/containerEndReached(key:container:row:)``).
     var lastRowAppeared: (@MainActor (_ row: InstanceLifetime) -> Void)?
+    /// In a sidebar: the native selection, rows tagged with their selection value instead of
+    /// being buttons.
+    var nativeSelection: Binding<JSONValue?>?
 
     /// The value a row stores in `selection`: its item's repeat key value, its index when the
     /// item has no key, or its element key outside a repeat.
@@ -102,6 +119,28 @@ struct ListRows {
         dispatch("delete", row: row)
     }
 
+    /// The native selection of a sidebar list: reads `selection` (`null` as none) and, when the
+    /// platform selects a row, writes its value and dispatches `press` for that row.
+    func nativeSelection(writing selection: Binding<JSONValue?>) -> Binding<JSONValue?> {
+        let list = self
+        return Binding(
+            get: { selection.wrappedValue.flatMap { $0 == .null ? nil : $0 } },
+            set: { value in
+                selection.wrappedValue = value ?? .null
+                // The selected row's press, as a tap on it dispatches it.
+                let session = list.list.session
+                guard let value, let path = session.selectedListRow(list: list.list.path, value: value, tapped: nil) else { return }
+                list.press(row: session.lifetime(at: path))
+            }
+        )
+    }
+
+    /// Dispatches `press` for a row selected natively.
+    func press(row: InstanceLifetime) {
+        guard row.isLive else { return }
+        dispatch("press", row: row)
+    }
+
     /// Dispatches the list's bindings for `event` with the row's `$item` / `$index` (nothing once
     /// the row's instance ended).
     private func dispatch(_ event: String, row: InstanceLifetime) {
@@ -137,6 +176,17 @@ struct ListRowModifier: ViewModifier {
         let row = rows.list.session.lifetime(at: path)
         let value = rows.selectionValue(key: key, item: item, parent: parent, scope: scope)
         let selected = rows.selectedRow == path
+        if rows.nativeSelection != nil {
+            content
+                .environment(\.jsonRenderListRowIsSelected, selected)
+                .tag(Optional(value))
+                .modifier(DeleteSwipe(rows: rows, row: row))
+        } else {
+            tappableRow(content, row: row, value: value, selected: selected)
+        }
+    }
+
+    private func tappableRow(_ content: Content, row: InstanceLifetime, value: JSONValue, selected: Bool) -> some View {
         // One view either way, so the list's row count stays static.
         ZStack(alignment: .leading) {
             if rows.pressable {
@@ -153,7 +203,17 @@ struct ListRowModifier: ViewModifier {
         }
         .listRowBackground(selected ? theme.colors[.accent].opacity(0.18) : nil)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+        .modifier(DeleteSwipe(rows: rows, row: row))
+    }
+}
+
+/// A row's swipe-to-delete action, when the list declares `delete`.
+private struct DeleteSwipe: ViewModifier {
+    let rows: ListRows
+    let row: InstanceLifetime
+
+    func body(content: Content) -> some View {
+        content.swipeActions(edge: .trailing, allowsFullSwipe: true) {
             if rows.deletable {
                 Button("Delete", systemImage: "trash", role: .destructive) {
                     rows.delete(row: row)
@@ -176,6 +236,9 @@ extension ListComponent {
             deletable: element.on["delete"] != nil,
             memory: memory
         )
+        if inSidebar, let selection {
+            rows.nativeSelection = rows.nativeSelection(writing: selection)
+        }
         if let value = selection?.wrappedValue {
             rows.selectedRow = context.session.selectedListRow(list: context.path, value: value, tapped: memory.tappedPath)
 
