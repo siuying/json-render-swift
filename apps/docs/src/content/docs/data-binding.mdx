@@ -153,7 +153,7 @@ A repeat element expands like this:
 3. For each item, every key in `children` renders with a repeat scope: the item, its 0-based index, and its absolute pointer (`/accounts/0`, `/accounts/1`, …).
 4. A `{ "$item": … }` statePath with no enclosing repeat renders no items (`JSONRenderView`) or drops the element (PDF).
 
-The element's own `visible` differs between the renderers. In a PDF it is evaluated in the enclosing scope, like any element. `JSONRenderView` follows `@json-render/react`: for a repeat element outside any repeat, the conditions that read `$item` or `$index` filter its items and the rest decide whether the element shows (core's `splitRepeatVisibility`; see [Filtered lists](/json-render-swift/guides/lists-and-repeat/#filtered-lists)).
+The element's own `visible` differs between the renderers. In a PDF it is evaluated in the enclosing scope, like any element. In `JSONRenderView`, a repeat element outside any repeat splits its `visible`: the conditions that read `$item` or `$index` filter its items, evaluated per item, and the rest decide whether the element shows at all. Filtered-out items stay planned, so they keep their unbound values; like hidden fields, they aren't validated. See [Filtered lists](/json-render-swift/guides/lists-and-repeat/#filtered-lists).
 
 ### `$item`
 
