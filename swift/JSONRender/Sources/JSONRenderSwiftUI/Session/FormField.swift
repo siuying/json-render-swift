@@ -28,6 +28,25 @@ public struct FormField: Sendable, Hashable {
     /// Whether this field renders inside a repeat item (and is validated per item).
     public var isRepeated: Bool { instance != nil }
 
+    /// Fields outside a repeat are equal when they bind the same element to the same pointer with
+    /// the same checks, so a field the host builds (``init(key:element:)``) equals the session's.
+    /// A repeated field is also its instance and the lifetime it was issued for (``lifetime``).
+    public static func == (lhs: FormField, rhs: FormField) -> Bool {
+        guard lhs.key == rhs.key, lhs.path == rhs.path, lhs.config == rhs.config, lhs.instance == rhs.instance else { return false }
+        return lhs.instance == nil || (lhs.lifetime == rhs.lifetime && lhs.itemScope == rhs.itemScope)
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(key)
+        hasher.combine(path)
+        hasher.combine(config)
+        hasher.combine(instance)
+        if instance != nil {
+            hasher.combine(lifetime)
+            hasher.combine(itemScope)
+        }
+    }
+
     /// Props that carry an input's value binding, in priority order.
     static let valueProps = ["value", "isOn", "selection"]
 

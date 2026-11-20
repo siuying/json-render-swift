@@ -211,4 +211,31 @@ struct IdentityRoundThreeTests {
         session.containerEndReached(key: "list", container: container, row: session.lifetime(at: feedRow(.index(1))))
         #expect(await eventually { loads == 2 }, "Z is another end than Y")
     }
+
+    // MARK: F. FormField equality
+
+    /// A field the host builds for a plain form's element equals (and hashes like) the session's;
+    /// repeated fields are still told apart by the lifetime they were issued for.
+    @Test func hostBuiltPlainFieldsEqualTheSessionsFields() throws {
+        let element: JSONValue = ["type": "TextField", "props": [
+            "label": "Email", "value": ["$bindState": "/email"], "checks": [["type": "required", "message": "Required"]],
+        ]]
+        let spec = screenSpec(["root": ["type": "Form", "children": ["email"]], "email": element])
+        let session = FormSession(spec: spec)
+        let issued = try #require(session.visibleFields.first)
+        let emailElement = try #require(spec.elements["email"])
+        let built = try #require(FormField(key: "email", element: emailElement))
+        #expect(built == issued)
+        #expect(Set([issued]).contains(built))
+
+        let rows = FormSession(spec: rows(key: "id", children: ["title": [
+            "type": "TextField", "props": ["label": "T", "value": ["$bindItem": "title"], "checks": [["type": "required", "message": "R"]]],
+        ]], state: ["rows": [["id": "a", "title": ""]]]))
+        let old = try #require(rows.visibleFields.first)
+        rows.store.set([], at: "/rows")
+        rows.store.set([["id": "a", "title": ""]], at: "/rows")
+        let new = try #require(rows.visibleFields.first)
+        #expect(old != new, "another lifetime of the same row is another field")
+        #expect(new == rows.visibleFields.first)
+    }
 }
