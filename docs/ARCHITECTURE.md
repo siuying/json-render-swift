@@ -305,7 +305,9 @@ unchanged or only appended to, else the seed's replace them. The order is built 
 
 Collections: a `List` filters hidden rows itself and gives every row exactly one view (and wraps rows in the
 row modifier for tap/selection/swipe), so SwiftUI creates rows lazily; lazy stacks and `LazyVGrid` are lazy through
-the registry's `AnyView` path. `List` rows are identified by their full `InstancePath` (a `List` flattens its sections'
+the registry's `AnyView` path. A `List` resolves its `selection` to at most one visible row (`FormSession.selectedListRow`):
+exact JSON equality first, JS string conversion only when nothing matches exactly; among several, the row the user
+tapped (`ListSelectionMemory`), else the first in list order. `List` rows are identified by their full `InstancePath` (a `List` flattens its sections'
 rows, so equal steps in two sections must not collide). `endReached` follows the container's last *visible* repeat
 item row (hidden and filtered rows never appear; a trailing loading/footer row doesn't count; in a `List`, the last
 visible item row of its last `Section` with one). `EndReachedTrigger` fires when that row appears, or becomes the end

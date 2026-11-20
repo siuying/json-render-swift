@@ -7,11 +7,13 @@ import SwiftUI
 /// Each child is a row, except `Section` children, whose children are rows under a header.
 /// Rows are tappable when the list declares `press` or `selection`: a tap stores the row's
 /// selection value (its repeat key value, its index without a key, or the element key of a
-/// static row) and dispatches `press` with the row's `$item` / `$index`. `delete` adds a
+/// static row) and dispatches `press` with the row's `$item` / `$index`. At most one row is
+/// highlighted for the stored value (``FormSession/selectedListRow(list:value:tapped:)``). `delete` adds a
 /// swipe action and `refresh` pull to refresh (both also offered as accessibility actions);
 /// `endReached` runs when the last row appears (see ``ElementChildren``).
 struct ListComponent: View {
     let context: ComponentContext
+    @State private var memory = ListSelectionMemory()
 
     enum Style: String, CaseIterable {
         case automatic, plain, inset, grouped
@@ -43,6 +45,10 @@ struct ListRows {
     let selection: Binding<JSONValue?>?
     let pressable: Bool
     let deletable: Bool
+    /// The one row highlighted for the stored selection.
+    var selectedRow: InstancePath?
+    /// Remembers the row the user tapped, to tell rows with the same selection value apart.
+    var memory: ListSelectionMemory?
     /// The container (the list, or its last `Section`) whose last visible row runs the list's
     /// `endReached`; `nil` when the list doesn't declare it.
     var endReachedContainer: InstancePath?
@@ -51,11 +57,17 @@ struct ListRows {
     /// The value a row stores in `selection`: its item's repeat key value, its index when the
     /// item has no key, or its element key outside a repeat.
     func selectionValue(key: String, item: ItemIdentity?, parent: InstancePath, scope: RenderPlan.ItemScope?) -> JSONValue {
+        let repeatKey = parent.steps.last.flatMap { list.session.spec?.elements[$0.key]?.repeat?.key }
+        return Self.selectionValue(item: item, key: key, scope: scope, repeatKey: repeatKey, store: list.session.store)
+    }
+
+    static func selectionValue(
+        item: ItemIdentity?, key: String, scope: RenderPlan.ItemScope?, repeatKey: String?, store: StateStore
+    ) -> JSONValue {
         switch item {
         case .key(let identity, _)?:
-            guard let scope, let parentKey = parent.steps.last?.key,
-                  let repeatKey = list.session.spec?.elements[parentKey]?.repeat?.key,
-                  let value = list.session.store.value(at: RepeatConfig.join(scope.basePath, JSONPointer.escape(repeatKey)))
+            guard let scope, let repeatKey,
+                  let value = store.value(at: RepeatConfig.join(scope.basePath, JSONPointer.escape(repeatKey)))
             else { return .string(identity) }
             return value
         case .index?:
@@ -72,13 +84,9 @@ struct ListRows {
         return copy
     }
 
-    func isSelected(_ value: JSONValue) -> Bool {
-        guard let current = selection?.wrappedValue, current != .null else { return false }
-        return JS.toString(current) == JS.toString(value)
-    }
-
     func tap(row: InstanceLifetime, value: JSONValue) {
         guard row.isLive else { return }
+        memory?.tapped = row.path
         selection?.wrappedValue = value
         dispatch("press", row: row)
     }
@@ -115,7 +123,7 @@ struct ListRowModifier: ViewModifier {
         let path = parent.appending(key, item: item)
         let row = rows.list.session.lifetime(at: path)
         let value = rows.selectionValue(key: key, item: item, parent: parent, scope: scope)
-        let selected = rows.isSelected(value)
+        let selected = rows.selectedRow == path
         // One view either way, so the list's row count stays static.
         ZStack(alignment: .leading) {
             if rows.pressable {
@@ -146,12 +154,17 @@ extension ListComponent {
     var rows: ListRows {
         let element = context.element
         let selectable = element.props["selection"] != nil
+        let selection = selectable ? context.binding("selection", emitsChange: false) : nil
         var rows = ListRows(
             list: context,
-            selection: selectable ? context.binding("selection", emitsChange: false) : nil,
+            selection: selection,
             pressable: selectable || element.on["press"] != nil,
-            deletable: element.on["delete"] != nil
+            deletable: element.on["delete"] != nil,
+            memory: memory
         )
+        if let value = selection?.wrappedValue {
+            rows.selectedRow = context.session.selectedListRow(list: context.path, value: value, tapped: memory.tapped)
+        }
         if element.on["endReached"] != nil {
             let context = context
             rows.endReachedContainer = context.path
@@ -160,6 +173,58 @@ extension ListComponent {
             }
         }
         return rows
+    }
+}
+
+/// The row of a `List` the user last tapped.
+@MainActor
+@Observable
+final class ListSelectionMemory {
+    var tapped: InstancePath?
+}
+
+extension FormSession {
+    /// The one row of the `List` at `list` that `value` selects, among its visible rows (its
+    /// children and the children of its `Section`s): rows whose selection value equals `value`
+    /// exactly (`1` is not `"1"`), else, when none does, rows whose value converts to the same
+    /// string (`"7"` selects a row keyed `7`). Of several, the one the user last tapped
+    /// (`tapped`), else the first in list order. `nil` for `null` or no match.
+    func selectedListRow(list: InstancePath, value: JSONValue, tapped: InstancePath?) -> InstancePath? {
+        guard value != .null, let node = planNode(at: list) else { return nil }
+        let text = JS.toString(value)
+        let repeatKey = { (parent: InstancePath) in parent.steps.last.flatMap { self.spec?.elements[$0.key]?.repeat?.key } }
+        var exact: [InstancePath] = []
+        var loose: [InstancePath] = []
+        func consider(_ child: PlannedChild, in parent: InstancePath) {
+            // Compare the row's identity as text first, so only candidates read state.
+            let identity: String
+            switch child.item {
+            case .key(let key, _)?: identity = key
+            case .index?: identity = String(child.scope?.index ?? 0)
+            case nil: identity = child.key
+            }
+            guard identity == text, visibleInstance(
+                key: child.key, item: child.item, scope: child.scope, itemFilter: child.itemFilter, parent: parent, readsItem: false
+            ) != nil else { return }
+            let path = parent.appending(child.key, item: child.item)
+            let own = ListRows.selectionValue(item: child.item, key: child.key, scope: child.scope, repeatKey: repeatKey(parent), store: store)
+            if own == value { exact.append(path) } else { loose.append(path) }
+        }
+        for child in node.children {
+            if spec?.elements[child.key]?.type == "Section" {
+                let section = list.appending(child.key, item: child.item)
+                guard visibleInstance(
+                    key: child.key, item: child.item, scope: child.scope, itemFilter: child.itemFilter, parent: list,
+                    readsItem: false
+                ) != nil else { continue }
+                for row in planNode(at: section)?.children ?? [] { consider(row, in: section) }
+            } else {
+                consider(child, in: list)
+            }
+        }
+        let candidates = exact.isEmpty ? loose : exact
+        if let tapped, candidates.contains(tapped) { return tapped }
+        return candidates.first
     }
 }
 

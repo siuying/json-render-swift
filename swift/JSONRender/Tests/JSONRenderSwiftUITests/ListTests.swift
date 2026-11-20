@@ -89,6 +89,57 @@ struct ListTests {
         #expect(await eventually { loads == 2 }, "the second section has no visible rows: the first's x is the end")
     }
 
+    // MARK: Selection
+
+    private func row(_ item: ItemIdentity) -> InstancePath {
+        InstancePath(scope: .main, steps: [.init(key: "root"), .init(key: "row", item: item)])
+    }
+
+    /// A row keyed `1` and a keyless row at index 1 both store `1`: one is highlighted, the first
+    /// in list order, or the one the user tapped.
+    @Test func aSelectionValueSeveralRowsShareHighlightsOneRow() throws {
+        let session = FormSession(spec: list(props: ["selection": ["$bindState": "/ui/selected"]],
+                                             rows: [["id": 1, "title": "One"], ["title": "Keyless"]]))
+        let keyed = row(.key("1", occurrence: 0)), keyless = row(.index(1))
+        #expect(session.selectedListRow(list: ["root"], value: 1, tapped: nil) == keyed, "the first in list order")
+        #expect(session.selectedListRow(list: ["root"], value: 1, tapped: keyless) == keyless, "the tapped one")
+        #expect(session.selectedListRow(list: ["root"], value: 1, tapped: row(.key("gone", occurrence: 0))) == keyed)
+        #expect(session.selectedListRow(list: ["root"], value: .null, tapped: keyless) == nil)
+
+        // Tapping a row remembers it, so the highlight follows the tap although the value is the same.
+        let element = try #require(session.spec?.elements["root"])
+        let context = ComponentContext(key: "root", element: element, props: Props([:]), session: session,
+                                       bindings: ["selection": "/ui/selected"], path: ["root"])
+        let memory = ListSelectionMemory()
+        let rows = ListRows(list: context, selection: context.binding("selection", emitsChange: false),
+                            pressable: true, deletable: false, memory: memory)
+        rows.tap(row: session.lifetime(at: keyless), value: 1)
+        #expect(session.store.peek(at: "/ui/selected") == 1)
+        #expect(session.selectedListRow(list: ["root"], value: 1, tapped: memory.tapped) == keyless)
+    }
+
+    /// Exact matches win over values that only convert to the same string; those still select
+    /// when nothing matches exactly (a spec may store `"7"` for a row keyed `7`).
+    @Test func aSelectionMatchesItsTypeFirst() {
+        let session = FormSession(spec: list(rows: [["id": "1", "title": "Text one"], ["id": 1, "title": "Number one"], ["id": 7]]))
+        #expect(session.selectedListRow(list: ["root"], value: "1", tapped: nil) == row(.key("1", occurrence: 0)))
+        #expect(session.selectedListRow(list: ["root"], value: 1, tapped: nil) == row(.key("1", occurrence: 1)))
+        #expect(session.selectedListRow(list: ["root"], value: "7", tapped: nil) == row(.key("7", occurrence: 0)))
+        #expect(session.selectedListRow(list: ["root"], value: 8, tapped: nil) == nil)
+    }
+
+    /// Hidden rows are never highlighted; rows in sections are.
+    @Test func aSelectionSkipsHiddenRowsAndReachesIntoSections() {
+        let session = FormSession(spec: screenSpec([
+            "root": ["type": "List", "props": ["selection": ["$bindState": "/selected"]], "children": ["hidden", "visible"]],
+            "hidden": ["type": "Section", "visible": false, "repeat": ["statePath": "/rows", "key": "id"], "children": ["row"]],
+            "visible": ["type": "Section", "repeat": ["statePath": "/rows", "key": "id"], "children": ["row"]],
+            "row": ["type": "Text", "props": ["content": ["$item": "id"]]],
+        ], state: ["rows": [["id": "a"]], "selected": "a"]))
+        let expected = InstancePath(scope: .main, steps: [.init(key: "root"), .init(key: "visible"), .init(key: "row", item: .key("a", occurrence: 0))])
+        #expect(session.selectedListRow(list: ["root"], value: "a", tapped: nil) == expected)
+    }
+
     #if os(macOS)
     @Test func tappingARowStoresItsTypedKeyAndPressResolvesThatRow() async throws {
         let session = FormSession(spec: list(
