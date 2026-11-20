@@ -87,7 +87,8 @@ or rebound) lose their validation state; hidden-but-present fields keep it.
 
 | Type | Purpose |
 |---|---|
-| `FormSession` (`@Observable`, `@MainActor`) | Owns `store`, `validation`, `actions`. Holds `spec`, `initialState`, `alert`, `confirmation`, `runningActions`. Methods: `validateAll()`, `validate(_:)`, `visibleFields` (one field per repeat item inside a `repeat`), `isRenderTruncated`, `fieldDidBlur(_:)`, `resetForm(statePath:value:)`, `emit(_:from:)`, `perform(_:params:)`, `resolveConfirmation(_:)`. `validators:` adds custom check types. |
+| `FormSession` (`@Observable`, `@MainActor`; also named `JSONRenderSession`) | Owns `store`, `validation`, `actions`. Holds `spec`, `initialState`, `alert`, `confirmation`, `runningActions`. Methods: `validateAll()`, `validate(_:)`, `visibleFields` (one field per repeat item inside a `repeat`), `isRenderTruncated`, `fieldDidBlur(_:)`, `resetForm(statePath:value:)`, `emit(_:from:)`, `perform(_:params:)`, `navigate(_:params:)` (performs a navigation action, for host handlers that intercept one), `resolveConfirmation(_:)`. `validators:` adds custom check types. |
+| `NavigationError` | Thrown by the navigation actions (`push`, `pop`, `popToRoot`, `selectTab`, `present`, `dismiss`) when they can't act: an unknown route or tab, no stack or sheet, a path at 64 entries. |
 | `JSONRenderView(session:)` | Renders the spec and presents `showAlert` and `confirm` dialogs. |
 | `.onJSONRenderAction(_:perform:)` | Host handler for an action name (`submit` or a custom action). Signature: `(params: [String: JSONValue], session: FormSession) async throws`. Environment handlers attach when the `JSONRenderView` first renders; for actions performed before that (e.g. `session.perform` in tests) register on the session with `session.actions.register`. |
 | `.jsonRenderComponent(_:content:)` / `.jsonRenderRegistry(_:)` | Override or add component renderers by type name. |
@@ -186,8 +187,9 @@ its component types with `.jsonRenderComponent` / `.jsonRenderRegistry`.
 |---|---|
 | `setState` / `pushState` / `removeState` | Built in. `pushState` also supports `clearStatePath` and `"$id"` tokens, like RN. |
 | `resetForm` | With no params, restores `initialState` and clears validation. With `statePath`, writes `value` (or the initial value) at that path and clears validation under it. |
-| `submit` | Validates every visible field that has `checks`. If any fail, errors appear and dispatch stops. Otherwise the host `submit` handler runs with the resolved params. |
+| `submit` | Validates every visible field that has `checks` in its scope: the enclosing `Form`, else (screen catalog) the `Sheet`, `Tab` or pushed screen it runs from, else everything; never a field on another screen or in a tab that isn't shown; `scope` names an element instead. If any fail, errors appear and dispatch stops. Otherwise the host `submit` handler runs with the resolved params. |
 | `showAlert` / `openURL` | Built in, and hosts can override them by registering a handler with the same name. |
+| `push` / `pop` / `popToRoot` / `selectTab` / `present` / `dismiss` | Screen catalog: validated writes to the navigation state (a stack's `path`, a tab view's `selection`, a sheet's `isPresented`/`item`), acting on the stack, tab view or sheet nearest the element that ran them. Hosts can intercept them by name and perform them with `session.navigate(_:params:)`. See the docs' Apps and Navigation page. |
 | anything else | Host handler if registered. Otherwise it is logged (`os.Logger`, subsystem `JSONRenderSwiftUI`) and ignored. |
 
 `openURL` uses `session.urlOpener` if set, else the SwiftUI environment's `openURL` (once a
