@@ -68,6 +68,10 @@ After every state change, `FormSession` compares the state before and after. For
 A watcher that writes the pointer it watches fires again for its own write. Make sure the chain reaches a fixed point, for example by writing a value that no longer changes.
 </Aside>
 
+### Cascades
+
+A watcher that changes state can set off other watchers, which change state in turn: a cascade. Every change made while a watcher's chain runs (by the chain, or by a state observer reacting to it) belongs to that chain's cascade; any other change (the user, your app, a streamed update, a button's action) starts a new cascade. Within one cascade each watcher runs at most 16 times. A watcher due once more is not started, and a warning is logged. So two watchers that keep toggling each other's state, or that present and dismiss a sheet in turn, stop, and state is left as the last chain wrote it. A cascade that runs each watcher only a few times, however long or wide (a chain of watchers each copying the previous value, or one change watched by every row of a list), runs to its end.
+
 ## Chain lifecycle
 
 Each element runs at most one watcher chain at a time.

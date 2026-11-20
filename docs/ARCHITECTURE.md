@@ -258,8 +258,11 @@ flowchart LR
 The session never recurses through the raw graph. A state change compares only the plan's watched pointers and
 resolves visibility (`MountResolver`, memoized per call) only for the field and watcher instances involved and their
 ancestors, so its cost follows the fields and watchers, not the spec. Assigning `spec` compares digests only (a 128-bit
-`Spec.digest` of the document, computed once when the spec is made, so a spec decoded again from the same JSON is no
-change, as before repeats existed; the observation setter is hand-written because the generated one compares specs
+`Spec.digest` of the document, computed once when the spec is made: two 64-bit `Hasher` values accumulated independently
+under their own salts, each object's members combined by a wrapping sum of salted member hashes, so nothing (not even a
+per-object aggregate) is shared between the halves; modelling them as independent random functions, two different
+documents collide with probability about 2^-128, and the per-process seed keeps a spec from being built to collide. A
+spec decoded again from the same JSON is no change, as before repeats existed; the observation setter is hand-written because the generated one compares specs
 structurally); every plan change (spec, limits, child policy, repeated array) reconciles validation, unbound values,
 watchers and container chains. Same-root state merging is proportional to the state size, not bounded by the limits.
 
@@ -327,7 +330,9 @@ events and the tapped-row memory, `ActionOrigin` (event, row, container and watc
   same key: as far as the session can tell another item is there now. The exception is an in-place edit by one of the
   item's own handles (a binding to `{ "$bindItem": "" }`, an attached chain writing `{ "$item": "" }`): bindings and the
   state built-ins of an attached chain write as their lifetime (`FormSession.write(as:_:)`), and a slot write by a
-  lifetime holding that slot is not a replacement;
+  lifetime holding that slot is not a replacement. Only the commits the handle makes itself are its writes: the writer
+  is recorded with their commit depth, so a commit a state observer makes while one of them is being notified (one level
+  deeper) never inherits it, and an observer replacing the slot replaces the item;
 - the stream won its list (Streamed lists, below);
 - one `StateStore.update` batch holds more than one write that can move or replace items (a write at or above an
   array a live lifetime has an item in, or of one of its slots): the session doesn't attribute such a batch write by
@@ -375,12 +380,25 @@ no confirmation, so it can't replace the one another chain is waiting for; the r
 is answered. Watcher and container chains follow the same rule: a re-plan caused by the chain's own removal of its item
 doesn't cancel it, and it goes on with the item's last data until a newer run supersedes it or a new root loads.
 
-A `FormField` outside a repeat is its element's binding to a pointer: `validate(_:)` and `fieldDidBlur(_:)` act on that
-pointer for any such field, even one issued before a new root (as before repeats existed). Views guard their own callbacks
-with their lifetime, and repeated fields stay fail-closed.
+A `FormField` outside a repeat and outside a `Sheet` is its element's binding to a pointer: `validate(_:)` and
+`fieldDidBlur(_:)` act on that pointer for any such field, even one issued before a new root (as before repeats existed).
+Views guard their own callbacks with their lifetime. A field inside a repeat (a pushed screen included: it is an item of
+its stack's path) or a `Sheet` is per instance, its validation record keyed by its lifetime, and fail-closed: a retained
+field of a dismissed sheet or a popped screen validates and marks nothing.
 
 An event of an ended lifetime dispatches nothing, inside a repeat or not; outside a repeat a live event runs a plain
-chain with core's order (params resolve, then confirm). A watcher is identified by `WatcherID` (scope, element key and the identities of its lineage's anchors) and
+chain with core's order (params resolve, then confirm). The host's `emit(_:from:)` runs as the element's first planned
+instance (`run(_:as:)`), so it follows the same rules; an element under a repeat, a `Sheet` or a `NavigationDestination`
+in the element graph with no planned instance dispatches nothing, and any other element dispatches as at `fdc07f2`,
+planned or not.
+
+**Watcher cascades.** Every commit made while a watcher chain runs (its own steps, and observers' commits during their
+notification) belongs to that chain's cascade, a task-local `WatcherCascade` the chain's task carries; any other commit
+(the user, the host, a stream update, an event's chain) starts a new cascade. Within a cascade each watcher (`WatcherID`)
+runs at most `FormSession.watcherRunsPerCascade` (16) times; a watcher due once more is not started and a warning is
+logged, leaving state as the last chain wrote it. That bounds a cascade by the plan's watchers (two watchers toggling each
+other's state, or presenting and dismissing a sheet, stop after 16 runs each) without a depth or count limit that a long
+chain of watchers or a wide fan-out (one change watched by every row) would hit. A watcher is identified by `WatcherID` (scope, element key and the identities of its lineage's anchors) and
 runs one chain at a time. Inside a repeat its `ActionOrigin` holds the lifetimes of every placement of the watcher (the
 instances with that `WatcherID`, the one it started from first) and resolves the item through the first that is still
 live, so the chain survives one placement moving onto another item (an absolute `/groups/0/rows` repeat after the groups
@@ -487,42 +505,67 @@ flowchart LR
 **Stacks reuse the repeat machinery.** The walk expands a stack like a keyed `repeat` over its path (`RepeatSource.Kind
 .navigationStack`, `RepeatConfig(key: "id")`): its root content (children that are not `NavigationDestination`s) first,
 then per entry the `NavigationDestination` child whose `route` matches (none for an unknown route: the entry keeps its
-place and renders a placeholder). The destination instance's step carries the entry's `ItemIdentity` and its `ItemScope`
-is the entry, so `$item` reads it (`{ "$item": "params/id" }`, `${params/id}`), its lineage has an `ItemAnchor` for the
-entry, and every identity rule above applies unchanged: two pushes of one route are two instances with their own
-lifetimes; popping removes the entry, so its path leaves the plan and its lifetimes end (unbound values, validation
-records, chains); duplicate or missing ids are ambiguous and fail closed. Path entries count against `maxElements` like
-repeat items. `InstancePath.Scope` stays `.main`: an item step per entry already gives per-route-entry identity and
-eviction, so a parallel scope mechanism (the M2 note's suggestion) was not needed.
+place and renders a placeholder). Routes are indexed once per stack (`NavigationElements.destinationsByRoute`). The
+destination instance's step carries the entry's `ItemIdentity` and its `ItemScope` is the entry, so `$item` reads it
+(`{ "$item": "params/id" }`, `${params/id}`), its lineage has an `ItemAnchor` for the entry, and every identity rule above
+applies unchanged: two pushes of one route are two instances with their own lifetimes; popping removes the entry, so its
+path leaves the plan and its lifetimes end (unbound values, validation records, chains); duplicate or missing ids are
+ambiguous and fail closed. An entry's identity is its `id` and its `route`: the source records each planned entry's route
+(`RepeatSource.routes`), so a route changed in place (a write inside the entry, of its slot or of the whole path) re-plans,
+the old destination's path leaves the plan and its lifetimes end, and the new one is planned; a `params` edit keeps the
+screen. Every entry is charged against `maxElements` before anything is worked out for it (its identity, its route): one
+unit for its destination instance, or for its placeholder (`RenderPlan.placeholders`), so a path of unknown routes stops
+at the budget like any other. `InstancePath.Scope` stays `.main`: an item step per entry already gives per-route-entry
+identity and eviction, so a parallel scope mechanism (the M2 note's suggestion) was not needed.
 
 **Presentation is plan membership.** A `Sheet`'s children are planned only while it is presented (`RenderPlan
 .Presentation`, re-planned by `changeAffectsRepeats` when a presentation pointer flips). Dismissing (a write, `dismiss`,
 the system) removes them from the plan, so their lifetimes end. `lifetime(at:)` hands out ended lifetimes for unplanned
 paths under a `Sheet` (as for unplanned repeat paths), so a view rendering dismissed content once more can't start one;
-chains from inside a sheet act through an `ActionOrigin` (its `locate` tells "planned outside any repeat" from "not
-planned"), so they halt when something else dismisses the sheet, and the own-step rule applies to `[dismiss, save]`.
+fields under a `Sheet` are per instance (Identity above). Chains from inside a sheet, events, watchers and container
+chains alike, act through an `ActionOrigin` (its `locate` tells "planned outside any repeat" from "not planned"), so they
+halt when something else dismisses the sheet, and the own-step rule applies to `[dismiss, save]`.
 
 **Retention is explicit and plan-driven.** Every `Tab` of a `TabView` and every column of a `NavigationSplitView` is a
 plain child and stays planned whatever is selected; views disappearing never end lifetimes. Watchers in tabs that are not
 shown run. Child-policy registrations are per `JSONRenderView`, unchanged: a tab's view going away withdraws nothing.
 
-**Actions.** `push`/`pop`/`popToRoot` act on the stack named by `stack`, else the one nearest the instance that started the
-chain (the planned instance sharing the deepest ancestor with it; an enclosing one first), else the first planned one.
-`push` refuses an unknown route, a duplicate `id` and a path of 64 entries (`NavigationElements.maxPathLength`), and
-generates a UUID id. `selectTab` refuses a tab no `Tab` has (an unbound `selection` is the tab view's lifetime value).
-`present` needs a `sheet` key; `dismiss` closes the named or enclosing sheet, else pops the enclosing route entry and
-everything above. Writes go through the chain's origin (`write(as:)`), so a pop of the chain's own screen is its own step.
-A chain whose trigger instance is gone may only act on named targets, and destination params that are expressions are
+**The shown tab.** One function, `FormSession.tabs(of:in:mounts:)`, decides which tabs of a `TabView` show (its `Tab`
+children that mount) and which one is shown: the one whose value equals the selection (bound, unbound or literal;
+compared as JS strings), else the first visible one. The tab view renders those tabs and that selection, writes back only
+a visible tab's value, and `submit` validates the same tab.
+
+**Actions.** One resolver (`navigationTarget`) finds what an action acts on: `push`/`pop`/`popToRoot` the stack named by
+`stack`, else the one nearest the instance that started the chain (the planned instance sharing the deepest ancestor with
+it; an enclosing one first), else the first planned one; `selectTab` likewise with `tabView`; `present` the sheet named by
+`sheet`; `dismiss` the sheet named by `sheet` (a name no planned `Sheet` has is a `NavigationError`, never a fallback),
+else the sheet the trigger is in, else the pushed screen it is on (popped with everything above it). `push` refuses an
+unknown route, a duplicate `id` and a path of 64 entries (`NavigationElements.maxPathLength`), and generates a UUID id.
+`pop`'s `count` must be a whole number of at least 1 that converts to an `Int` (`Int(exactly:)`); anything else
+(fractional, zero, negative, `1e100`, infinite, not a number) is refused before conversion, and a count past the path pops
+it all. `selectTab` refuses a tab no `Tab` has (an unbound `selection` is the tab view's lifetime value). Dismissal has one
+write path, for `dismiss` and the system alike (`dismissal(of:)`): every binding that keeps the sheet presented is cleared
+in one commit (`isPresented` to `false`, `item` to `null`); a sheet a value it doesn't bind keeps presented can't be
+dismissed. Writes go through the chain's origin (`write(as:)`), so a pop of the chain's own screen is its own step. A
+chain whose trigger instance is gone may only act on named targets, and destination params that are expressions are
 refused once detached (A7). Refusals throw `NavigationError` (onError runs, or the chain halts). The trigger instance is
 threaded through every chain (`ActionDispatcher.run(trigger:)`): events, list rows, watchers, container chains; the host's
-`perform` has none. A host handler registered under a navigation action's name takes precedence and gets the params with
-the target resolved; `FormSession.navigate(_:params:)` performs the built-in.
+`perform` has none.
 
-**Submit scope** (`FormSession+Scopes`). The scope is the planned instance of `params.scope` nearest the trigger, else
-the nearest enclosing validation boundary (`Form`, `Tab`, `Sheet`, `NavigationDestination`), else the whole plan. Validated:
-mounted field instances inside it, minus those under a `Sheet`/`NavigationDestination` nested below it, minus those in a
-`Tab` that is not its `TabView`'s selected tab (anywhere on the path). A plain single-form spec validates every visible
-field, as at `fdc07f2` (the plain-form compatibility probes cover it). `validateAll()` is unchanged (every visible field).
+A host handler registered under a navigation action's name takes precedence. Its params carry the resolved target as
+`$target`, the target instance's lifetime id as a string, and its element key (`stack`, `tabView`, `sheet`) for reading;
+`FormSession.navigate(_:params:)` with that token acts on exactly that instance while its lifetime lives (after the
+handler awaited, from the second of two stacks of one element) and throws once it ended. A spec's own `$target` is
+dropped before dispatch.
+
+**Submit scope** (`FormSession+Scopes`). The scope is the planned instance of `params.scope` nearest the trigger (any
+element, a `Form` included), else the nearest navigation boundary enclosing the trigger (`navigationBoundary(of:)`: a
+`Sheet`, a `NavigationDestination`, a `Tab`, or a column of a `NavigationSplitView`), else the whole plan. A `Form` is no
+boundary, so a spec without navigation validates every visible field, exactly as at `fdc07f2` (a plain-form trace with a
+submit inside a `Form` beside a required field pins it). Validated: mounted field instances inside the scope, minus those
+under a `Sheet`/`NavigationDestination` nested below it, minus those in a `Tab` that is not its `TabView`'s shown tab
+(anywhere on the path). Two forms on one screen that submit separately each name their `scope`. `validateAll()` is
+unchanged (every visible field).
 
 **Streaming.** A stack's path is declared by `RepeatDeclarations` like a repeated array (`$bindState`, or `$bindItem`
 inside a repeat), so the list rule applies: an unchanged seed path keeps the user's screens, a changed one wins and ends
@@ -530,15 +573,32 @@ their lifetimes. Tab selection and sheet flags are scalars and merge like values
 links to routes not streamed yet (refused), tabs without content.
 
 **Rendering.** `NavigationStack(path:)` binds to the planned entries (`navigationPath(of:)`: one `InstancePath.Step` per
-planned entry); the setter only ever shortens state (the system back button). `Sheet` and `ToolbarItem` children are
-attachments (`AttachedChildren`): left out of in-place layout, `List` rows and `endReached`; sheets hang off the parent's
-background, toolbar items go in the parent's `.toolbar` (a `NavigationStack` and a `Sheet` put theirs inside the
-navigation they create). Presentation content resets `jsonRenderInsideForm`/list-row environment. A sidebar `List`
-(environment `jsonRenderInSidebar`) uses `List(selection:)`; a native selection writes the value and dispatches `press`.
+entry the plan covers, built from the plan, so the SwiftUI path never holds an entry past the budget). The setter only
+ever shortens state, and only for a back made on the screen shown: SwiftUI applies a late back callback to the path it has
+by then (after the stream replaced `[a, b]` with `[c, d]`, the pop of `b` arrives as `[c]`), so the write-back is applied
+when the new path is a shorter prefix of the current one and the screen on top of the current one has appeared (each
+`RouteView` reports it: per destination lifetime, per entry for placeholders); otherwise nothing is written and
+`navigationRefusals` makes the stack read the session's path again. `Sheet` and `ToolbarItem` children are attachments
+(`AttachedChildren`): left out of in-place layout, `List` rows and `endReached`; sheets hang off the parent's background,
+toolbar items go in the parent's `.toolbar` (a `NavigationStack` and a `Sheet` put theirs inside the navigation they
+create). Presentation content resets `jsonRenderInsideForm`/list-row environment. The session's alerts and confirmations
+are presented by the topmost place showing it (`SessionDialogs`: the `JSONRenderView` and each presented sheet register
+while shown, the last presents), because a view presenting a sheet can't present an alert: before, a confirmation from a
+sheet's button dismissed the sheet to show the alert, and the action never ran. A sidebar `List` (environment
+`jsonRenderInSidebar`) uses `List(selection:)` with rows tagged by their `InstancePath` (sections' rows and direct rows
+alike); a native selection looks the path up among the list's planned rows (`listRow(at:of:)`), writes that row's value,
+remembers it as the tapped row (rows sharing a value stay apart) and dispatches `press`. Tags are never parsed.
 
 **Platform notes.** On macOS 26 synthesizing input on the toolbar tab bar (an accessibility press or a mouse event) makes
-the test process exit silently a little later, so tests drive the macOS tab bar only through state; iOS tests drive the
-real `UITabBarController`. Mouse events on macOS lists hit the same problem; the native sidebar selection is driven on iOS.
+the test process exit silently a little later, so tests drive the macOS tab bar only through state. The iOS SwiftPM test
+bundle runs in a bare `xctest` process (no `UIApplication`, no scene): UIKit starts a presentation there but never
+finishes it, a plain SwiftUI sheet included, so hosted iOS tests put a presented controller's view in the window
+themselves to check its content, and real input (presenting, typing, confirming, swiping a sheet away, the tab bar, a link
+and the back button, a sidebar on a compact width, a toolbar menu, a full-screen cover) is covered by
+`ios/FormDemoUITests/NavigationUITests` on the demo app, launched with a screen spec in `JSONRENDER_SCREEN_FIXTURE`.
+SwiftUI's `TabView` uses `UITab`s on iOS 27 and view controllers on iOS 26.1; the hosted tab test drives either through the
+tab bar controller's delegate. On macOS, a path change made while a stack's pop transition runs is dropped by SwiftUI
+until the next change (state is right; the view catches up on the next path change).
 
 ### Notes for the next milestone
 
@@ -547,7 +607,10 @@ real `UITabBarController`. Mouse events on macOS lists hit the same problem; the
 - Deferred: `searchable`, an `onAppear`-style lifecycle event, value-typed `NavigationLink`s (SwiftUI-managed pushes),
   `columnVisibility` binding for the split view, a lookup expression for detail screens (screens show params or a
   `repeat` filtered on a selection id today).
-- The demo app renders screen specs with the screen registry; it does not yet showcase the app fixtures.
+- The demo app renders screen specs with the screen registry; it does not yet showcase the app fixtures. It has one
+  test-only entry point: with `JSONRENDER_SCREEN_FIXTURE` set it shows only that spec (`ScreenFixtureView`), which a
+  showcase could reuse.
+- The macOS pop-transition quirk above may deserve a workaround once the showcase drives stacks from a stream.
 
 ## Actions
 
@@ -559,12 +622,12 @@ Bindings: `on: { <event>: { action, params?, confirm? } | [ ... ] }`; params are
 | `pushState` | `statePath`, `value` | runtime built-in (append to array) |
 | `removeState` | `statePath`, `index` | runtime built-in |
 | `resetForm` | `statePath`?, `value`? | restore initial `spec.state` (or set value at path); clears validation |
-| `submit` | `data` (any; usually `{"$state":"/form"}`), `scope`? (screen) | validate the visible fields with checks in the action's scope (Navigation above; a plain form: all of them); if any fail → mark touched, show errors, stop. Else invoke host handler `submit` with resolved params |
+| `submit` | `data` (any; usually `{"$state":"/form"}`), `scope`? (screen) | validate the visible fields with checks in the action's scope (Navigation above; without navigation: all of them); if any fail → mark touched, show errors, stop. Else invoke host handler `submit` with resolved params |
 | `showAlert` | `title`, `message` | runtime built-in (SwiftUI alert) |
 | `openURL` | `url` | runtime built-in |
-| `push` / `pop` / `popToRoot` | `route`, `params`?, `stack`? / `count`?, `stack`? / `stack`? | screen: write a stack's path (overridable) |
+| `push` / `pop` / `popToRoot` | `route`, `params`?, `stack`?, `id`? / `count`? (whole number ≥ 1), `stack`? / `stack`? | screen: write a stack's path (overridable) |
 | `selectTab` | `tab`, `tabView`? | screen: write a tab view's selection (overridable) |
-| `present` / `dismiss` | `sheet`, `item`? / `sheet`? | screen: write a sheet's `isPresented` / `item` (overridable) |
+| `present` / `dismiss` | `sheet`, `item`? / `sheet`? | screen: write a sheet's `isPresented` / `item`; `dismiss` clears both, or pops the pushed screen it is on (overridable) |
 
 Hosts may register additional custom action handlers by name (Swift closure). `confirm: {title, message}`
 shows a confirmation dialog before dispatching. Unknown actions → logged, no crash.
@@ -624,7 +687,8 @@ with no globals to prove this. `pnpm test` first runs `pnpm check:bridge`, which
   rebuild unrelated heavy work. Seeded from `spec.state`; reseeded when the root key changes (like RN AppRenderer),
   preserving user-entered values across streaming patches.
 - Native expression resolver, visibility evaluator, validation engine (core parity, parity-fixture tested).
-- `ActionDispatcher` — built-ins + host-registered handlers; `submit` flow per table above.
+- `ActionDispatcher` — built-ins + host-registered handlers; `submit` flow per table above. Watcher cascades are bounded
+  (Identity: Watcher cascades).
 - `JSONRenderView(session:)` SwiftUI view + component registry; host may override/add components by type name.
   Partially streamed specs must render without crashing (missing children keys are skipped).
 - Errors displayed inline under fields (red caption) once touched/validated.

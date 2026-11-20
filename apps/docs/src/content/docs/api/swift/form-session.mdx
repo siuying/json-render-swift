@@ -112,7 +112,7 @@ Assigning `spec` is cheap, so you can assign every partial spec while a stream a
 
 | Assignment | Effect |
 |---|---|
-| A spec with the same document as the one the session holds (the same value, or the same JSON decoded or built again) | Nothing. Specs are told apart by a digest computed once when each is made, never compared element by element. |
+| A spec with the same document as the one the session holds (the same value, or the same JSON decoded or built again) | Nothing. Specs are told apart by a digest computed once when each is made, never compared element by element: two 64-bit hashes accumulated independently under their own salts, so two different documents get equal digests with probability about 2^-128 (the hashes are seeded randomly per process, so a spec can't be built to collide). |
 | Root key changed (including to or from `nil`) | Treated as a new form. Cancels every running `watch` chain, sets `initialState` to the new `spec.state`, clears all validation state and the values of unbound inputs, and replaces the store contents with the new `spec.state`. |
 | Same root key (also after a change of `renderLimits`) | Merges the new `spec.state` into the live state when it differs from `initialState`, and sets `initialState` to it. Cancels `watch` chains of elements that were removed, no longer render or no longer declare `watch`. Clears validation state of fields that no longer render (removed, bound to a different pointer, or cut off by `renderLimits`), and the values of unbound inputs that no longer render. Re-validates visible fields that were already validated, because their `checks` may have changed. |
 
@@ -143,7 +143,7 @@ Generated forms usually share the root key `"form"`, so assigning a new form's s
 public func validate(_ field: FormField) -> ValidationResult
 ```
 
-Runs the field's checks against the value at `field.path`, with the current state and `validators`, and records the result in `validation.field(for: field)`. Recording marks the field as touched and validated. It works for hidden fields too if you pass one in. A field from `visibleFields` acts for the element instance it was listed for: once that instance is gone (its `repeat` item removed, or moved while it had no unique key; its element removed), `validate(_:)` returns a passing result and records nothing, and `fieldDidBlur(_:)` does nothing, even when another instance now renders at the same place. Read `visibleFields` again for current fields.
+Runs the field's checks against the value at `field.path`, with the current state and `validators`, and records the result in `validation.field(for: field)`. Recording marks the field as touched and validated. It works for hidden fields too if you pass one in. A field from `visibleFields` inside a `repeat` item or a `Sheet` (including a pushed screen, which is an item of its stack's path) has its own validation state and acts for the element instance it was listed for: once that instance is gone (its `repeat` item removed, or moved while it had no unique key; its element removed; its sheet dismissed; its screen popped), `validate(_:)` returns a passing result and records nothing, and `fieldDidBlur(_:)` does nothing, even when another instance now renders at the same place. Read `visibleFields` again for current fields.
 
 ### validateAll()
 
@@ -193,7 +193,7 @@ The write doesn't trigger change-validation. `watch` bindings on the reset value
 public func emit(_ event: String, from elementKey: String) async
 ```
 
-Dispatches the action bindings that element `elementKey` declares for `event` in its `on` field, and returns when the chain finishes. Does nothing when the element or the event binding doesn't exist. Components call it through [`ComponentContext.emit(_:)`](/json-render-swift/api/swift/component-registry/#componentcontext).
+Dispatches the action bindings that element `elementKey` declares for `event` in its `on` field, and returns when the chain finishes. Does nothing when the element or the event binding doesn't exist. The chain runs as the element's first rendered instance, as a tap on it would: navigation actions and `submit` act for the screen it is on, and a chain from a `repeat` item, a pushed screen or a sheet stops once something else removes, pops or dismisses it. An element inside a `repeat` or on a screen (a `Sheet`, a `NavigationDestination`) that isn't rendered dispatches nothing; any other element dispatches whether rendered or not. Components call it through [`ComponentContext.emit(_:)`](/json-render-swift/api/swift/component-registry/#componentcontext).
 
 ### perform(_:params:)
 
@@ -208,6 +208,14 @@ Button("Submit from the toolbar") {
     Task { await session.perform("submit", params: ["data": ["$state": "/form"]]) }
 }
 ```
+
+### navigate(_:params:)
+
+```swift
+public func navigate(_ action: String, params: [String: JSONValue]) throws
+```
+
+Performs a navigation action (`push`, `pop`, `popToRoot`, `selectTab`, `present`, `dismiss`) the way the built-in does. For a handler that intercepts one of them: the params it gets carry `$target`, a token for the exact stack, tab view, sheet or pushed screen the built-in resolved for the element that ran the action, so passing them on unchanged acts on exactly that one, even after the handler awaited. Once that target is gone (its screen popped, its sheet dismissed) it throws instead. Without `$target`, the target is resolved from the params alone. Throws `NavigationError` when the action can't be performed. See [Intercepting navigation](/json-render-swift/screens/navigation/#intercepting-navigation).
 
 ### resolveConfirmation(_:)
 
@@ -245,7 +253,7 @@ Two fields outside a repeat are equal (and hash alike) when they have the same `
 | `path` | `String` | The bound state pointer (for a repeated field, where its item is now). The key into `ValidationStore` outside a repeat. |
 | `config` | [`ValidationConfig`](/json-render-swift/api/swift/runtime/#validationconfig) | The element's `checks`, `validateOn` and `enabled` props. |
 | `validateOn` | [`ValidateOn`](/json-render-swift/api/swift/runtime/#validateon) | `config.validateOn`, or `.submit` when the element doesn't set it. |
-| `isRepeated` | `Bool` | `true` for a field inside a `repeat` item, validated per item. |
+| `isRepeated` | `Bool` | `true` for a field inside a `repeat` item, validated per item. (Fields in a `Sheet` are validated per instance too.) |
 | `init?(key:element:)` | `(String, Element)` | Returns `nil` unless the element has at least one check and at least one prop bound with `$bindState`. |
 
 The bound path comes from the first of `value`, `isOn` and `selection` that has a `$bindState` binding. When none of those is bound, the alphabetically first bound prop is used.

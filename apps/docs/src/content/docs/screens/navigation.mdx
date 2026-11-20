@@ -56,7 +56,11 @@ Push with a `NavigationLink` (usually a `List` row; it shows a disclosure chevro
 { "action": "push", "params": { "route": "task", "params": { "id": { "$item": "id" } } } }
 ```
 
-Go back with the system back button or swipe, `pop` (`count` screens), `popToRoot`, or `dismiss` on a pushed screen. Each push is its own screen: two pushes of one route with different params are two screens, each with its own typed text and errors. Popping a screen drops what it held, and an action still running from it stops.
+Go back with the system back button or swipe, `pop` (`count` screens, a whole number of at least 1; more than the path holds pops it all), `popToRoot`, or `dismiss` on a pushed screen. Each push is its own screen: two pushes of one route with different params are two screens, each with its own typed text and errors. Popping a screen drops what it held, and an action still running from it stops.
+
+A path entry is identified by its `id` and its `route`. Editing an entry's `params` keeps its screen; changing its `route` (same `id`) replaces the screen with the new route's, and what the old one held is dropped.
+
+The system's back writes the path only when it was made on the screen that is shown: if the stream or your app replaces the path while a back gesture is on its way, the late gesture writes nothing and the stack shows the new path.
 
 Write the path to deep-link:
 
@@ -76,9 +80,11 @@ A `TabView` binds `selection` to the selected tab's `value` and lists `Tab` chil
 
 Every tab stays rendered as far as the session is concerned: switching tabs keeps each tab's typed text, errors and running actions, and `watch` bindings in a tab that isn't shown still run. `selectTab` switches tabs (`{ "action": "selectTab", "params": { "tab": "home" } }`) and refuses a tab no `Tab` has. A `TabView` whose `selection` binds nothing keeps the selection itself.
 
+The tab shown is the visible `Tab` whose `value` the selection names, else the first visible tab (a selection naming a hidden tab shows the first visible one). Submitting validates that same tab.
+
 ## Sidebar
 
-A `NavigationSplitView` puts its first child in a sidebar and its last in the detail column (with three children, the middle one is a content column). A `List` in the sidebar with a bound `selection` selects rows natively: the platform highlights the row, selecting one stores its value and dispatches the list's `press`, and on an iPhone the split view collapses into a stack that shows the detail when a row is selected.
+A `NavigationSplitView` puts its first child in a sidebar and its last in the detail column (with three children, the middle one is a content column). A `List` in the sidebar with a bound `selection` selects rows natively: the platform highlights the row, selecting one stores its value and dispatches the list's `press`, and on an iPhone the split view collapses into a stack that shows the detail when a row is selected. Rows directly in the list and rows in its `Section`s select alike, and of two rows with the same value the one selected stays selected.
 
 <RepoFile path="fixtures/screens/master-detail.json" elements={["split", "sidebar", "detail-cards"]} />
 
@@ -90,7 +96,9 @@ A `Sheet` is a child of the screen that presents it, but it is not laid out ther
 
 <RepoFile path="fixtures/screens/drilldown.json" elements={["edit", "edit-sheet", "edit-cancel", "edit-save"]} />
 
-Open it with `present` and close it with `dismiss` (from inside the sheet, or naming it with `sheet`). A swipe down or the Escape key writes `false` back. What the sheet held is dropped when it closes: typed text, errors, and actions still running from it. Presenting it again starts afresh.
+Open it with `present` and close it with `dismiss` (from inside the sheet, or naming it with `sheet`; a name no `Sheet` has is refused). Dismissing, by `dismiss`, a swipe down or the Escape key, clears every binding that keeps the sheet up in one change: a bound `isPresented` becomes `false` and a bound `item` `null`. What the sheet held is dropped when it closes: typed text, errors (a sheet's fields have their own, which a closed sheet never shows again), and actions still running from it, unless the action closed the sheet itself (`[dismiss, save]` saves). Presenting it again starts afresh.
+
+A confirmation or alert asked for by a button in a sheet appears over the sheet.
 
 `style` is `"sheet"` (the default), `"fullScreenCover"` (iOS; a sheet elsewhere) or `"popover"`. `detents` `["medium", "large"]` make a half-height sheet on iPhone.
 
@@ -102,19 +110,22 @@ A `ToolbarItem` puts its child, a `Button` or a `Menu`, in the toolbar of the sc
 
 ## Submitting one screen
 
-`submit` validates the fields of the screen it is on, not the whole app. Its scope is the nearest of these that encloses the element whose event (or `watch` binding) ran it:
+`submit` validates the fields of the screen it is on, not the whole app. Its scope is the screen that encloses the element whose event (or `watch` binding) ran it, the nearest of:
 
-1. a `Form`,
-2. else the screen: a `Sheet`, a `Tab`, or a pushed `NavigationDestination`,
-3. else the whole spec.
+- the presented `Sheet` it is in,
+- the pushed screen (`NavigationDestination`) it is on,
+- the `Tab` it is in,
+- the `NavigationSplitView` column it is in,
 
-Inside the scope it validates every visible field with `checks`, except fields on another screen (in a `Sheet` or pushed screen nested inside the scope) and fields in a `Tab` that isn't selected. A field the user can't see never blocks a submit. Name an element with `scope` to validate its fields instead:
+else the whole spec. A `Form` is not a scope of its own, so a spec without navigation validates every visible field, as forms always have.
+
+Inside the scope it validates every visible field with `checks`, except fields on another screen (in a `Sheet` or pushed screen nested inside the scope) and fields in a `Tab` that isn't the one shown. A field the user can't see never blocks a submit. Name an element (a `Form` included) with `scope` to validate its fields instead. When one screen has two groups of fields with their own submit buttons, give each submit its group's `scope`:
 
 ```json
 { "action": "submit", "params": { "data": { "$state": "/edit" }, "scope": "edit-sheet" } }
 ```
 
-A plain form, a single `Form` with its fields, validates the whole form as it always has. `FormSession.validateAll()` still validates every visible field.
+`FormSession.validateAll()` still validates every visible field.
 
 ## Streaming
 
@@ -124,7 +135,7 @@ Partial specs render: a `NavigationLink` whose destination hasn't streamed in is
 
 ## Intercepting navigation
 
-Register a handler under a navigation action's name to intercept it. It takes precedence over the built-in, and gets the params with the target resolved (`stack`, `tabView` or `sheet`). Return to veto, or perform the navigation with `FormSession.navigate(_:params:)`:
+Register a handler under a navigation action's name to intercept it. It takes precedence over the built-in, and gets the params with the target the built-in resolved: `$target`, a token for that exact stack, tab view, sheet or pushed screen, and its element key as `stack`, `tabView` or `sheet`. Return to veto, or pass the params on unchanged to `FormSession.navigate(_:params:)`, which performs exactly that navigation (even after your handler awaited, and from the second of two stacks built from one element), or throws once that target is gone:
 
 ```swift
 JSONRenderView(session: session)
@@ -150,4 +161,4 @@ Don't nest a `NavigationStack` inside another stack, a `List` or a pushed screen
 
 ## Limits
 
-Every pushed screen, tab and presented sheet counts against the [render limits](/json-render-swift/rendering/#render-limits) like any other element: a path of a million entries renders what the budget allows, sheets nested in sheets stop at `maxDepth`, and a destination that contains its own stack renders nothing there. `push` stops at 64 entries per path, so an action that pushes in a loop ends.
+Every pushed screen, tab and presented sheet counts against the [render limits](/json-render-swift/rendering/#render-limits) like any other element: each path entry costs at least one element, its screen or the empty screen of an unknown route, so a path of a million entries renders what the budget allows, and the stack shows only those. Sheets nested in sheets stop at `maxDepth`, and a destination that contains its own stack renders nothing there. `push` stops at 64 entries per path, so an action that pushes in a loop ends, and [watchers](/json-render-swift/watchers/#cascades) that present and dismiss a sheet in turn stop too.

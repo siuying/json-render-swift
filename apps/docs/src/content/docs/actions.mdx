@@ -152,7 +152,7 @@ The reset doesn't trigger change-validation, but it does fire [watchers](/json-r
 
 Validates every visible field with `checks` in its scope and marks them validated, so their errors show. If any field fails, the chain stops. Otherwise your `submit` handler runs with the resolved params. Without a `submit` handler, the action is logged and completes. See [Validation](/json-render-swift/validation/#submit).
 
-The scope is the `Form` around the element that ran the action. In the screen catalog, without a `Form`, it is the screen the element is on: a `Sheet`, a `Tab` or a pushed screen. Fields on another screen, and in a tab that isn't selected, are never validated, so a field the user can't see never blocks a submit. In a plain form that is every field, as before. The screen catalog's `scope` param names the element whose fields to validate instead. See [Submitting one screen](/json-render-swift/screens/navigation/#submitting-one-screen).
+The scope is the screen the element that ran the action is on: the presented `Sheet`, pushed screen, `Tab` or split-view column it is in, else the whole spec. A `Form` is not a scope of its own, so a spec without navigation validates every visible field, as forms always have. Fields on another screen, and in a tab that isn't shown, are never validated, so a field the user can't see never blocks a submit. The screen catalog's `scope` param names the element (a `Form` included) whose fields to validate instead; give it when one screen has two groups of fields with their own submit buttons. See [Submitting one screen](/json-render-swift/screens/navigation/#submitting-one-screen).
 
 ### `showAlert`
 
@@ -178,7 +178,7 @@ The [screen catalog](/json-render-swift/screens/navigation/) adds actions that m
 
 <ActionTable catalog="swiftui-screen" />
 
-An action that can't act (an unknown route or tab, no stack or sheet, a full path) throws a `NavigationError`: the binding's `onError` runs, or the chain stops. Register a handler under one of these names to intercept it: it gets the params with the target resolved (`stack`, `tabView` or `sheet`), and can veto the navigation by returning, or perform it with `try session.navigate(name, params: params)`.
+An action that can't act (an unknown route or tab, no stack or sheet, a full path) throws a `NavigationError`: the binding's `onError` runs, or the chain stops. Register a handler under one of these names to intercept it: it gets the params with the target resolved (`$target` for the exact instance, and its key as `stack`, `tabView` or `sheet`), and can veto the navigation by returning, or perform exactly that navigation with `try session.navigate(name, params: params)`.
 
 ## Chains and halting
 

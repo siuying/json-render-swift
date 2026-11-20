@@ -25,7 +25,7 @@ On every body evaluation it:
 - renders `session.spec?.root` through the internal `ElementView`. With no root (an empty or not-yet-streamed spec) it renders nothing.
 - injects the `FormSession` into the SwiftUI environment, so every element view reads the same session.
 - presents an alert when a `showAlert` action sets `session.alert`, with a single **OK** button.
-- presents the confirmation dialog for an action binding's `confirm` (`session.confirmation`). The confirm button uses `confirmLabel` (default "Confirm") and becomes destructive for `variant: "danger"`; the cancel button uses `cancelLabel` (default "Cancel"). Dismissing the alert any other way counts as cancel.
+- presents the confirmation dialog for an action binding's `confirm` (`session.confirmation`). The confirm button uses `confirmLabel` (default "Confirm") and becomes destructive for `variant: "danger"`; the cancel button uses `cancelLabel` (default "Cancel"). Dismissing the alert any other way counts as cancel. While a `Sheet` of the spec is presented, the sheet presents these instead, over itself.
 - hands the handlers installed with `.onJSONRenderAction` to `session.actions`, and gives the session the environment's `openURL` action for the `openURL` built-in.
 
 Because the last two happen when `JSONRenderView` evaluates its body, handlers attached with `.onJSONRenderAction` and the `openURL` built-in only work once a `JSONRenderView` for the session has rendered. Before that, the session has no view handlers and `openURL` logs a warning. Handlers registered with `session.actions.register(_:handler:)` work without a view. See [Custom Actions and Validators](/json-render-swift/guides/custom-actions-and-validators/).

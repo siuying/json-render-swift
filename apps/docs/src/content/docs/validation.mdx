@@ -163,7 +163,7 @@ The field validates when editing ends. For `TextField` and `SecureField` that is
 
 ### `submit`
 
-The default. The field validates when a `submit` action runs. `submit` validates every visible field of its scope regardless of `validateOn` (in a plain form, every visible field; in the screen catalog, the fields of the `Form` or screen the action ran from, see [Submitting one screen](/json-render-swift/screens/navigation/#submitting-one-screen)), marks them touched and validated so their errors show, and stops the action chain if any fail. Your `submit` handler only runs when all pass.
+The default. The field validates when a `submit` action runs. `submit` validates every visible field of its scope regardless of `validateOn` (without navigation, every visible field; in an app, the fields of the screen the action ran from, see [Submitting one screen](/json-render-swift/screens/navigation/#submitting-one-screen)), marks them touched and validated so their errors show, and stops the action chain if any fail. Your `submit` handler only runs when all pass.
 
 ### After the first validation
 
