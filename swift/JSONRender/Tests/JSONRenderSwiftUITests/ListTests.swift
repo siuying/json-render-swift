@@ -118,6 +118,35 @@ struct ListTests {
         #expect(session.selectedListRow(list: ["root"], value: 1, tapped: memory.tappedPath) == keyless)
     }
 
+    /// Rendered: of the rows sharing the selected value, exactly one is drawn highlighted (the
+    /// first in list order).
+    @Test func renderedListsHighlightOneRowForASharedValue() async throws {
+        final class Highlights { var rows: [String: Bool] = [:] }
+        struct Probe: View {
+            let path: String
+            let content: String
+            let highlights: Highlights
+            @Environment(\.jsonRenderListRowIsSelected) private var isSelected
+            var body: some View {
+                let _ = (highlights.rows[path] = isSelected)
+                Text(content)
+            }
+        }
+        let highlights = Highlights()
+        let registry = ComponentRegistry.screen.registering("Probe") { context in
+            Probe(path: context.path.description, content: context.props.string("content") ?? "", highlights: highlights)
+        }
+        var spec = list(props: ["selection": ["$bindState": "/ui/selected"]], rows: [["id": 1, "title": "One"], ["title": "Keyless"]])
+        spec = Spec(json: spec.json.setting(["type": "Probe", "props": ["content": ["$item": "title"]]], at: "/elements/row"))
+        let session = FormSession(spec: spec)
+        session.store.set(1, at: "/ui/selected")
+        let host = ScreenHosting.host(session, registry: registry)
+        defer { host.close() }
+        #expect(await eventually { highlights.rows.count == 2 })
+        host.layout()
+        #expect(highlights.rows.filter(\.value).map(\.key) == ["root/row[1]"], "\(highlights.rows)")
+    }
+
     /// Exact matches win over values that only convert to the same string; those still select
     /// when nothing matches exactly (a spec may store `"7"` for a row keyed `7`).
     @Test func aSelectionMatchesItsTypeFirst() {

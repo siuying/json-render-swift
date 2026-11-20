@@ -113,6 +113,8 @@ struct ListRows {
 extension EnvironmentValues {
     /// Set inside a rendered `List` for its rows (cleared inside each row).
     @Entry var jsonRenderListRows: ListRows?
+    /// Whether the enclosing `List` row is the one highlighted for the list's selection.
+    @Entry var jsonRenderListRowIsSelected = false
 }
 
 /// Makes a rendered element a `List` row: tappable, highlighted when selected, deletable.
@@ -136,10 +138,11 @@ struct ListRowModifier: ViewModifier {
                     rows.tap(row: row, value: value)
                 } label: {
                     content.frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
+                        .environment(\.jsonRenderListRowIsSelected, selected)
                 }
                 .buttonStyle(.plain)
             } else {
-                content
+                content.environment(\.jsonRenderListRowIsSelected, selected)
             }
         }
         .listRowBackground(selected ? theme.colors[.accent].opacity(0.18) : nil)
