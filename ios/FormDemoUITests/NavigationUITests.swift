@@ -91,6 +91,44 @@ final class NavigationUITests: XCTestCase {
         screenshot("sheet-dismissed")
     }
 
+    /// Content SwiftUI re-hosts elsewhere works too: a toolbar menu's buttons run their actions, and
+    /// a full-screen cover shows its content (with the screen components) and closes.
+    @MainActor
+    func testToolbarMenuAndFullScreenCover() throws {
+        let app = try launch([
+            "root": "stack",
+            "elements": [
+                "stack": ["type": "NavigationStack", "props": ["path": ["$bindState": "/nav/path"], "title": "Home"], "children": ["home", "toolbar"]],
+                "home": ["type": "VStack", "children": ["homeText", "cover"]],
+                "homeText": text("home: done=${/done} cover=${/ui/cover}"),
+                "toolbar": ["type": "ToolbarItem", "props": ["placement": "trailing"], "children": ["menu"]],
+                "menu": ["type": "Menu", "props": ["label": "More", "systemImage": "ellipsis.circle"], "children": ["markDone", "showCover"]],
+                "markDone": ["type": "Button", "props": ["label": "Mark done"], "on": ["press": ["action": "setState", "params": ["statePath": "/done", "value": true]]], "children": []],
+                "showCover": ["type": "Button", "props": ["label": "Show cover"], "on": ["press": ["action": "present", "params": ["sheet": "cover"]]], "children": []],
+                "cover": ["type": "Sheet", "props": ["isPresented": ["$bindState": "/ui/cover"], "style": "fullScreenCover", "title": "Cover"], "children": ["coverText", "coverBadge", "close"]],
+                "coverText": text("cover: done=${/done}"),
+                "coverBadge": ["type": "Badge", "props": ["label": "Cover badge"], "children": []],
+                "close": ["type": "Button", "props": ["label": "Close cover"], "on": ["press": ["action": "dismiss"]], "children": []],
+            ],
+            "state": ["nav": ["path": []], "ui": ["cover": false], "done": false],
+        ])
+        waitFor(app.staticTexts["home: done=false cover=false"], in: app)
+        let more = app.navigationBars.buttons["More"]
+        waitFor(more, in: app)
+        more.tap()
+        waitFor(app.buttons["Mark done"], in: app)
+        app.buttons["Mark done"].tap()
+        waitFor(app.staticTexts["home: done=true cover=false"], in: app)
+        more.tap()
+        waitFor(app.buttons["Show cover"], in: app)
+        app.buttons["Show cover"].tap()
+        waitFor(app.staticTexts["cover: done=true"], in: app)
+        waitFor(app.staticTexts["Cover badge"], in: app)
+        screenshot("full-screen-cover")
+        app.buttons["Close cover"].tap()
+        waitFor(app.staticTexts["home: done=true cover=false"], in: app)
+    }
+
     /// Tapping a tab in the tab bar shows it and writes the selection.
     @MainActor
     func testTabBarTapSelectsATab() throws {
