@@ -109,7 +109,11 @@ final class ChildPolicyRegistration {
         session = nil
     }
 
+    /// The backstop for a view whose `onDisappear` never ran: its state can be released in the
+    /// middle of a view update, so the withdrawal (which re-plans) runs on the next main-actor turn.
     isolated deinit {
-        session?.withdrawPolicy(for: ObjectIdentifier(self))
+        guard let session else { return }
+        let view = ObjectIdentifier(self)
+        Task { @MainActor in session.withdrawPolicy(for: view) }
     }
 }

@@ -217,7 +217,7 @@ element's `children` only when its component renders them (`ChildPolicy`, from t
 `acceptsChildren`, host components as registered with `acceptsChildren:`, default `true`, unregistered types never).
 Each `JSONRenderView` commits its registry's policy to the session from `onChange(initial:)`/`onAppear` (never during
 `body`) through a registration object it holds in `@State`, and withdraws it in `onDisappear` (deinit is the
-backstop). Reachability is exact per registry: the walk carries, per instance, the committed policies that reach it
+backstop; it can run during a view update, so it withdraws on the next main-actor turn). Reachability is exact per registry: the walk carries, per instance, the committed policies that reach it
 (all of them at the root); a child is reached by those of its parent's policies that render the parent's type, and an
 instance is planned when at least one policy reaches it along its whole path. So with two views whose registries
 disagree (`X` a leaf in one, `Y` a leaf in the other), `X → Y → field` plans no field. Commit and withdrawal both
@@ -319,11 +319,26 @@ a running chain (`ContainerChain`, stopped when the container's lifetime ends or
 
 Navigation (stack, tabs, split view, sheets) should render each route or presentation under its own
 `InstancePath.Scope`, so the same element on two screens keeps separate values, and give plan lookup
-(`RenderPlan.instance(at:)` checks the scope today), `PlanNode`s, `WatcherID`s, container chains and child-policy
-registrations a scope. Values must survive tab switches (no eviction while a scope is retained) and be evicted on
-pop/dismiss (evict by scope prefix). Decide whether a scope shares the root's budget. Keep lazy row realisation
-separate from plan membership, as here. A sidebar `List` will want native `List(selection:)`; the M2 `List` uses its
-own row buttons for selection so taps, highlighting and accessibility behave the same on iOS and macOS.
+(`RenderPlan.instance(at:)` checks the scope today), `PlanNode`s, container chains and child-policy registrations a
+scope. Values must survive tab switches (no eviction while a scope is retained) and be evicted on pop/dismiss (evict
+by scope prefix). Decide whether a scope shares the root's budget. Keep lazy row realisation separate from plan
+membership, as here. A sidebar `List` will want native `List(selection:)`; the M2 `List` uses its own row buttons for
+selection so taps, highlighting and accessibility behave the same on iOS and macOS. From the M2 review fixes:
+
+- `WatcherID` already carries `scope` (always `.main` today); `RenderPlan.add` sets it, so a route scope only has to
+  flow into the walk.
+- `InstanceLifetime` is the unit of eviction and of "acts for this instance": values, `$bindItem` bindings, blur
+  validation, events, `List` row events, container chains and action targets (`ActionOrigin`) all hold one. Evicting a
+  popped route means ending its lifetimes (`LocalValueStore.removeAll(where:lastScope:)` with a scope-prefix
+  predicate); anything still running for it then detaches instead of acting on a later screen at the same path.
+  `FormSession.lifetime(at:)` hands out ended lifetimes for unplanned paths inside a repeat; the same gate should
+  apply to paths in a scope that is not live.
+- Child-policy membership is exact per registration (reach sets in the walk) and changes synchronously on
+  `commit`/`withdrawPolicy`; the last registration leaving keeps the membership. A view's `onDisappear` cannot tell a
+  retained tab from a dismissed route, so make retention explicit: e.g. a registration per scope that the navigation
+  state (not appearance) withdraws, or a "retained" registration state that keeps membership without a visible view.
+  Withdrawing in `deinit` is only a backstop and runs on the next main-actor turn.
+- `endReached` tokens and `ContainerChain`s are keyed by full `InstancePath`s, so they become per-scope automatically.
 
 ## Actions
 
