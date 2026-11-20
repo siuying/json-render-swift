@@ -122,8 +122,8 @@ public final class FormSession {
     @ObservationIgnored private var suppressWatchers = false
     /// Incremented whenever a new root is loaded; stale watcher chains check it.
     @ObservationIgnored var generation = 0
-    @ObservationIgnored var watchTasks: [RenderPlan.WatcherID: (id: UUID, task: Task<Void, Never>)] = [:]
-    @ObservationIgnored var containerTasks: [ContainerChain: (id: UUID, task: Task<Void, Never>)] = [:]
+    @ObservationIgnored var watchTasks: [RenderPlan.WatcherID: ChainTask] = [:]
+    @ObservationIgnored var containerTasks: [ContainerChain: ChainTask] = [:]
     /// The last child each container ran `endReached` for.
     @ObservationIgnored var endReachedTokens: [InstancePath: EndReachedToken] = [:]
     @ObservationIgnored var renderPlanCache: RenderPlan?
@@ -226,10 +226,12 @@ public final class FormSession {
         let plan = rebuildPlan()
         guard let spec else { return }
         reconcileLifetimes(previous: previous, previousState: previousState)
-        cancelWatchers { watcher in
+        // A chain whose own step retired its item goes on (``ActionOrigin``): the re-plan its step
+        // caused doesn't stop it.
+        cancelWatchers(sparingOwnRemovals: true) { watcher in
             spec.elements[watcher.key]?.watch.isEmpty != false || plan.watcherInstances[watcher] == nil
         }
-        cancelContainerChains { plan.instance(at: $0) == nil }
+        cancelContainerChains(sparingOwnRemovals: true) { plan.instance(at: $0) == nil }
         endReachedTokens = endReachedTokens.filter { plan.instance(at: $0.key) != nil }
         var mounts = MountResolver(plan: plan, spec: spec, state: store.peek(at: "") ?? .object([:]))
         let declared = Set(issuedFields(mounts: &mounts, includeHidden: true).map(\.validationKey))

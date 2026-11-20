@@ -39,7 +39,9 @@ final class ActionOrigin {
     private var current: InstanceLifetime?
     private var detached = false
     /// Every lifetime ended during one of the chain's own state built-ins (``runOwnStep(_:)``).
-    private var retiredItself = false
+    private(set) var retiredItself = false
+    /// One of the chain's own state built-ins is running.
+    private(set) var isRunningOwnStep = false
 
     init(lifetimes: [InstanceLifetime], store: StateStore, locate: @escaping (InstanceLifetime) -> RenderPlan.ItemScope?) {
         self.lifetimes = lifetimes
@@ -67,7 +69,10 @@ final class ActionOrigin {
         let live = detached ? [] : lifetimes.filter(\.isLive)
         let depth = store.commitDepth
         let start = store.lastSerial
+        let outer = isRunningOwnStep
+        isRunningOwnStep = true
         body()
+        isRunningOwnStep = outer
         guard !live.isEmpty, !lifetimes.contains(where: \.isLive) else { return }
         retiredItself = live.allSatisfy { lifetime in
             guard let commit = lifetime.endedBy else { return false }

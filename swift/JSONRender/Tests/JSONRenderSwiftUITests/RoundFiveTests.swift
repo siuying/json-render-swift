@@ -362,3 +362,60 @@ extension RoundFiveTests {
         #expect(await eventually { session.store.peek(at: "/last") == ["title": "B"] })
     }
 }
+
+extension RoundFiveTests {
+    // MARK: A8
+
+    private static let removeOwnRow: JSONValue = ["action": "removeState", "params": ["statePath": "/todos", "index": ["$index": true]]]
+    private static let saveTitle: JSONValue = ["action": "save", "params": ["title": ["text": ["$item": "title"]]]]
+
+    /// A repeated watcher running `[removeState, save]` removes its own row and still saves it.
+    @Test func aRepeatedWatcherThatRemovesItsOwnRowGoesOn() async {
+        let session = FormSession(spec: RepeatSpecs.todos(
+            [RepeatSpecs.item("a", "A")],
+            rowChildren: ["w": ["type": "Text", "props": ["content": "w"], "watch": ["/trigger": [Self.removeOwnRow, Self.saveTitle]]]],
+            extraState: ["trigger": 0]
+        ))
+        var saved: [JSONValue] = []
+        session.actions.register("save") { params, _ in saved.append(params["title"] ?? .null) }
+        session.store.set(1, at: "/trigger")
+        #expect(await eventually { saved.count == 1 })
+        #expect(saved == [["text": "A"]])
+        #expect(session.store.peek(at: "/todos") == [])
+    }
+
+    /// The same watcher whose row something else removes while it waits stops.
+    @Test func aRepeatedWatcherWhoseRowIsRemovedElsewhereStops() async {
+        let gate = Gate()
+        let session = FormSession(spec: RepeatSpecs.todos(
+            [RepeatSpecs.item("a", "A")],
+            rowChildren: ["w": ["type": "Text", "props": ["content": "w"], "watch": ["/trigger": [["action": "wait"], Self.saveTitle]]]],
+            extraState: ["trigger": 0]
+        ))
+        var saves = 0
+        session.actions.register("wait") { _, _ in await withCheckedContinuation { gate.continuation = $0 } }
+        session.actions.register("save") { _, _ in saves += 1 }
+        session.store.set(1, at: "/trigger")
+        #expect(await eventually { gate.continuation != nil })
+        session.store.set([], at: "/todos")
+        gate.open()
+        for _ in 0..<50 { await Task.yield() }
+        #expect(saves == 0)
+    }
+
+    /// A container chain (`endReached` of a row's own collection) whose own step removes the row
+    /// goes on too.
+    @Test func aContainerChainThatRemovesItsOwnRowGoesOn() async throws {
+        let session = FormSession(spec: RepeatSpecs.todos(
+            [RepeatSpecs.item("a", "A")],
+            rowChildren: ["inner": ["type": "LazyVStack", "on": ["endReached": [Self.removeOwnRow, Self.saveTitle]]]]
+        ))
+        var saved: [JSONValue] = []
+        session.actions.register("save") { params, _ in saved.append(params["title"] ?? .null) }
+        let container = session.lifetime(at: Self.rowPath("a", "inner"))
+        #expect(container.isLive)
+        session.runContainerEvent("endReached", key: "inner", container: container)
+        #expect(await eventually { saved.count == 1 })
+        #expect(saved == [["text": "A"]])
+    }
+}

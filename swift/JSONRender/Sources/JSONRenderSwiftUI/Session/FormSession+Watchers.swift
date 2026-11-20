@@ -69,11 +69,16 @@ extension FormSession {
             await actions.run(
                 bindings,
                 origin: origin,
-                while: { origin?.isLive != false && self.isWatcherCurrent(watcher, generation: generation) }
+                while: {
+                    // Its own step removed its item: like an event's chain, it goes on with the
+                    // item's last data until a newer run supersedes it or a new root loads.
+                    if origin?.retiredItself == true { return !Task.isCancelled && generation == self.generation }
+                    return origin?.isLive != false && self.isWatcherCurrent(watcher, generation: generation)
+                }
             )
             if watchTasks[watcher]?.id == id { watchTasks[watcher] = nil }
         }
-        watchTasks[watcher] = (id, task)
+        watchTasks[watcher] = ChainTask(id: id, task: task, origin: origin)
     }
 
     /// Whether a watcher chain may go on: same root, the element still watches and one of the
@@ -89,8 +94,10 @@ extension FormSession {
         return mounts.firstMounted(watcher) != nil
     }
 
-    func cancelWatchers(where shouldCancel: (RenderPlan.WatcherID) -> Bool) {
-        for (watcher, entry) in watchTasks where shouldCancel(watcher) {
+    /// Cancels the watcher chains `shouldCancel` picks; with `sparingOwnRemovals`, not those whose
+    /// own step is running or retired their item (``ChainTask/isOwnRemoval``).
+    func cancelWatchers(sparingOwnRemovals: Bool = false, where shouldCancel: (RenderPlan.WatcherID) -> Bool) {
+        for (watcher, entry) in watchTasks where shouldCancel(watcher) && !(sparingOwnRemovals && entry.isOwnRemoval) {
             entry.task.cancel()
             watchTasks[watcher] = nil
         }
@@ -116,13 +123,14 @@ extension FormSession {
                 bindings,
                 origin: origin,
                 while: {
+                    // A chain whose own step removed the container's item goes on (``ActionOrigin``).
                     !Task.isCancelled && generation == self.generation && self.containerTasks[chain]?.id == id
-                        && lifetime.isLive
+                        && (lifetime.isLive || origin?.retiredItself == true)
                 }
             )
             if containerTasks[chain]?.id == id { containerTasks[chain] = nil }
         }
-        containerTasks[chain] = (id, task)
+        containerTasks[chain] = ChainTask(id: id, task: task, origin: origin)
     }
 
     /// Whether every row of the collection at `container` is planned: neither its own children nor,
@@ -188,11 +196,27 @@ extension FormSession {
         return (parent.appending(last.key, item: last.item), visible.count)
     }
 
-    func cancelContainerChains(where shouldCancel: (InstancePath) -> Bool) {
-        for (chain, entry) in containerTasks where shouldCancel(chain.path) {
+    /// Cancels the container chains `shouldCancel` picks; with `sparingOwnRemovals`, not those whose
+    /// own step is running or retired their item (``ChainTask/isOwnRemoval``).
+    func cancelContainerChains(sparingOwnRemovals: Bool = false, where shouldCancel: (InstancePath) -> Bool) {
+        for (chain, entry) in containerTasks where shouldCancel(chain.path) && !(sparingOwnRemovals && entry.isOwnRemoval) {
             entry.task.cancel()
             containerTasks[chain] = nil
         }
+    }
+}
+
+/// A running watcher or container chain.
+struct ChainTask {
+    let id: UUID
+    let task: Task<Void, Never>
+    /// The repeat item it acts for; `nil` outside a repeat.
+    let origin: ActionOrigin?
+
+    /// Whether the chain is in one of its own state steps, or one of them retired its item: a
+    /// re-plan doesn't cancel it then (its currentness check decides, ``ActionOrigin``).
+    @MainActor var isOwnRemoval: Bool {
+        origin.map { $0.isRunningOwnStep || $0.retiredItself } ?? false
     }
 }
 
