@@ -160,7 +160,8 @@ public final class FormSession {
         initialState = seed
         if let spec { repeatDeclarations.declare(spec) }
         store = StateStore(initialState: seed)
-        store.addObserver { [weak self] change in self?.stateDidChange(change) }
+        // Before any host observer, so they see the session reconciled with each change.
+        store.sessionHook = { [weak self] change in self?.stateDidChange(change) }
         // Planned now, so views never build the plan during an update.
         rebuildPlan()
     }
@@ -362,6 +363,10 @@ public final class FormSession {
     /// repeated array) re-plans first, so validation and watchers see the new items.
     private func stateDidChange(_ change: StateStore.Change) {
         guard spec != nil else { return }
+        // Lifetimes ended while reconciling with this change are ended by its commit.
+        let outer = localValues.endingCommit
+        localValues.endingCommit = change.commit
+        defer { localValues.endingCommit = outer }
         endLifetimesOfMovedItems(change)
         if !replacingSpecState, changeAffectsRepeats(change) {
             planDidChange(previous: renderPlanCache, previousState: change.oldState)

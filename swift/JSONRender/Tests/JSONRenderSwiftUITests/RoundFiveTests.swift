@@ -93,3 +93,79 @@ extension RoundFiveTests {
         #expect(session.validation.keysWithState.isEmpty)
     }
 }
+
+extension RoundFiveTests {
+    // MARK: A3
+
+    private static func rowPath(_ id: String, _ key: String) -> InstancePath {
+        InstancePath(scope: .main, steps: [.init(key: "root"), .init(key: "list"), .init(key: key, item: .key(id, occurrence: 0))])
+    }
+
+    /// The context a row's view renders with (its lifetime captured now).
+    static func rowContext(_ session: FormSession, _ id: String, _ key: String) throws -> ComponentContext {
+        let plan = session.renderPlan
+        let path = rowPath(id, key)
+        let instance = try #require(plan.instance(at: path))
+        let element = try #require(session.spec?.elements[key])
+        let scope = try #require(plan.instances[instance].scope)
+        return ComponentContext(
+            key: key, element: element, props: Props([:]), session: session,
+            bindings: Expressions.bindings(in: element.props, scope: scope.repeatScope(in: session.store)), path: path,
+            itemScope: scope
+        )
+    }
+
+    /// A host observer writing through a row's retained `$bindItem` binding when the rows are
+    /// reordered edits that row, wherever the observers run: the session has re-planned before any
+    /// of them. (Observer order once depended on a dictionary, so this checks many sessions.)
+    @Test func anObserverWritingThroughARetainedBindingEditsItsOwnRow() throws {
+        for _ in 0..<64 {
+            let session = FormSession(spec: RepeatSpecs.todos([RepeatSpecs.item("a", "A"), RepeatSpecs.item("b", "B")]))
+            let binding = try Self.rowContext(session, "a", "title").binding("value")
+            var wrote = false
+            session.store.addObserver { change in
+                guard !wrote, change.pointers == ["/todos"] else { return }
+                wrote = true
+                binding.wrappedValue = "edited"
+            }
+            session.store.set([RepeatSpecs.item("b", "B"), RepeatSpecs.item("a", "A")], at: "/todos")
+            #expect(session.store.peek(at: "/todos") == [RepeatSpecs.item("b", "B"), RepeatSpecs.item("a", "edited")])
+        }
+    }
+
+    /// A chain whose own step only sets a flag, while a host observer reacting to that flag removes
+    /// the chain's row: the removal is not the chain's own step, so the chain halts.
+    @Test func aRemovalByAnObserverDuringAChainStepHaltsTheChain() async throws {
+        let press: JSONValue = [["action": "setState", "params": ["statePath": "/flag", "value": true]], ["action": "save"]]
+        let session = FormSession(spec: RepeatSpecs.todos(
+            [RepeatSpecs.item("a", "A"), RepeatSpecs.item("b", "B")],
+            rowChildren: ["button": ["type": "Button", "props": ["label": "Go"], "on": ["press": press]]],
+            extraState: ["flag": false]
+        ))
+        var saves = 0
+        session.actions.register("save") { _, _ in saves += 1 }
+        session.store.addObserver { change in
+            guard change.pointers == ["/flag"] else { return }
+            session.store.set([RepeatSpecs.item("b", "B")], at: "/todos")
+        }
+        try Self.rowContext(session, "a", "button").emit("press")
+        #expect(await eventually { session.store.peek(at: "/flag") == true })
+        for _ in 0..<30 { await Task.yield() }
+        #expect(saves == 0, "the host retired the row, not the chain")
+    }
+
+    /// The chain's own removal still lets later steps run (the self-removal exception).
+    @Test func aChainsOwnRemovalStillRunsLaterSteps() async throws {
+        let press: JSONValue = [["action": "removeState", "params": ["statePath": "/todos", "index": ["$index": true]]], ["action": "save"]]
+        let session = FormSession(spec: RepeatSpecs.todos(
+            [RepeatSpecs.item("a", "A"), RepeatSpecs.item("b", "B")],
+            rowChildren: ["button": ["type": "Button", "props": ["label": "Go"], "on": ["press": press]]]
+        ))
+        var saves = 0
+        session.actions.register("save") { _, _ in saves += 1 }
+        session.store.addObserver { _ in }
+        try Self.rowContext(session, "a", "button").emit("press")
+        #expect(await eventually { saves == 1 })
+        #expect(session.store.peek(at: "/todos") == [RepeatSpecs.item("b", "B")])
+    }
+}

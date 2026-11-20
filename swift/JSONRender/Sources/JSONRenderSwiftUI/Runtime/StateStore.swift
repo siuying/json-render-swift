@@ -25,6 +25,17 @@ public final class StateStore {
         public let pointers: [String]
         public let oldState: JSONValue
         public let newState: JSONValue
+        /// The commit that made the change.
+        var commit = Commit(serial: 0, depth: 0)
+    }
+
+    /// Identifies one commit of a store: a serial number that grows with every commit, and how
+    /// many commits were still notifying when it was made (an observer writing state during a
+    /// notification makes a commit one level deeper). So a caller can tell the commits it made
+    /// itself from those its writes caused observers to make.
+    struct Commit: Hashable, Sendable {
+        let serial: UInt64
+        let depth: Int
     }
 
     @ObservationIgnored private var storage: JSONValue
@@ -35,7 +46,15 @@ public final class StateStore {
     /// Observed slots re-read after writes (instrumentation for the scaling tests).
     @ObservationIgnored var slotsRefreshed = 0
     #endif
-    @ObservationIgnored private var observers: [UUID: @MainActor (Change) -> Void] = [:]
+    /// Host observers, in registration order.
+    @ObservationIgnored private var observers: [(id: UUID, observer: @MainActor (Change) -> Void)] = []
+    /// Runs for every commit before any observer: the session's own reconciliation (identity,
+    /// plan, validation, watchers), so observers always see a session that is current.
+    @ObservationIgnored var sessionHook: (@MainActor (Change) -> Void)?
+    /// The serial of the last commit (``Commit``).
+    @ObservationIgnored private(set) var lastSerial: UInt64 = 0
+    /// How many commits are notifying now.
+    @ObservationIgnored private(set) var commitDepth = 0
 
     public init(initialState: JSONValue = .object([:])) {
         storage = initialState.objectValue != nil ? initialState : .object([:])
@@ -102,15 +121,21 @@ public final class StateStore {
     }
 
     /// Registers a change observer; returns a token for ``removeObserver(_:)``.
+    ///
+    /// Observers run synchronously after every change, in the order they were registered, and
+    /// after the ``FormSession`` owning the store has reconciled with the change (item identity,
+    /// the render plan, validation), so a binding or handle used from an observer acts on the
+    /// items where they are now. A write from an observer is a change of its own, notified (to the
+    /// session first) before the observers after it see the first one.
     @discardableResult
     public func addObserver(_ observer: @escaping @MainActor (Change) -> Void) -> UUID {
         let id = UUID()
-        observers[id] = observer
+        observers.append((id, observer))
         return id
     }
 
     public func removeObserver(_ id: UUID) {
-        observers[id] = nil
+        observers.removeAll { $0.id == id }
     }
 
     // MARK: Private
@@ -130,8 +155,12 @@ public final class StateStore {
             let value = next.value(at: pointer)
             if slot.value != value { slot.value = value }
         }
-        let change = Change(pointers: pointers, oldState: old, newState: next)
-        for observer in observers.values { observer(change) }
+        lastSerial &+= 1
+        let change = Change(pointers: pointers, oldState: old, newState: next, commit: Commit(serial: lastSerial, depth: commitDepth))
+        commitDepth += 1
+        defer { commitDepth -= 1 }
+        sessionHook?(change)
+        for entry in observers { entry.observer(change) }
     }
 
     private func slot(for pointer: String) -> Slot {

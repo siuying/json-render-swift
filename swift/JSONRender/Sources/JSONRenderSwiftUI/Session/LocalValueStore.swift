@@ -44,6 +44,9 @@ final class InstanceLifetime {
     /// Inside a repeat, where the instance's item was and its value just before the lifetime
     /// ended; `nil` while live and outside a repeat.
     @ObservationIgnored private(set) var lastScope: RepeatScope?
+    /// The state commit whose reconciliation ended the lifetime; `nil` while live, or when
+    /// something other than a state change ended it (a spec update, a re-plan for the limits).
+    @ObservationIgnored private(set) var endedBy: StateStore.Commit?
 
     init(path: InstancePath, lineage: [ItemAnchor] = []) {
         Self.nextID &+= 1
@@ -99,8 +102,9 @@ final class InstanceLifetime {
     }
 
     /// Ends the lifetime; views still showing it re-render and pick up a new one.
-    fileprivate func end(lastScope: RepeatScope?) {
+    fileprivate func end(lastScope: RepeatScope?, by commit: StateStore.Commit?) {
         self.lastScope = lastScope
+        endedBy = commit
         isLive = false
         props = [:]
     }
@@ -134,6 +138,9 @@ final class LocalValueStore {
     /// Arrays whose items may have moved since the last revalidation, with the first index that
     /// may have.
     private var moved: [String: Int] = [:]
+    /// The state commit the session is reconciling with: lifetimes ended meanwhile record it
+    /// (``InstanceLifetime/endedBy``).
+    var endingCommit: StateStore.Commit?
     #if DEBUG
     /// Lifetimes and array items that revalidation and change checks looked at (instrumentation for
     /// the scaling tests).
@@ -180,7 +187,7 @@ final class LocalValueStore {
             lifetimeChecks += 1
             #endif
             guard shouldEnd(lifetime) else { continue }
-            lifetime.end(lastScope: lastScope(path))
+            lifetime.end(lastScope: lastScope(path), by: endingCommit)
             instances[path] = nil
             byID[lifetime.id] = nil
             ended.append(lifetime.id)

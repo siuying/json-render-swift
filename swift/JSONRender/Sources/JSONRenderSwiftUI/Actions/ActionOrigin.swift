@@ -58,12 +58,20 @@ final class ActionOrigin {
         detached ? nil : lifetimes.first(where: \.isLive)
     }
 
-    /// Runs one of the chain's own state writes (synchronously: nothing else runs meanwhile), noting
-    /// whether it ended the last live lifetime.
+    /// Runs one of the chain's own state writes (synchronously), noting whether it ended the last
+    /// live lifetimes itself: each was ended by a commit the step made, not by one a state observer
+    /// made while the step's commit was being notified (a host removing the row from an observer
+    /// is not the chain's own step).
     func runOwnStep(_ body: () -> Void) {
-        let wasLive = isLive
+        let live = detached ? [] : lifetimes.filter(\.isLive)
+        let depth = store.commitDepth
+        let start = store.lastSerial
         body()
-        if wasLive, !lifetimes.contains(where: \.isLive) { retiredItself = true }
+        guard !live.isEmpty, !lifetimes.contains(where: \.isLive) else { return }
+        retiredItself = live.allSatisfy { lifetime in
+            guard let commit = lifetime.endedBy else { return false }
+            return commit.depth == depth && commit.serial > start
+        }
     }
 
     /// The item now, or its last snapshot once every lifetime ended.
