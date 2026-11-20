@@ -95,7 +95,7 @@ let token = session.store.addObserver { change in
 session.store.removeObserver(token)
 ```
 
-Observers run synchronously on the main actor after every change, in no particular order. A `FormSession` registers its own observer to re-validate fields and fire `watch` bindings.
+Observers run synchronously on the main actor after every change, in the order they were registered. The `FormSession` that owns the store reconciles with each change first (which items moved or went, the rows its lists render, validation and `watch` bindings), so an observer sees the session up to date: a binding used from an observer edits its item where the item is now. A write from an observer is a change of its own; it is fully notified before the observers after it see the first one.
 
 ### StateStore.Change
 

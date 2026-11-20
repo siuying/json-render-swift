@@ -112,11 +112,11 @@ Assigning `spec` is cheap, so you can assign every partial spec while a stream a
 
 | Assignment | Effect |
 |---|---|
-| The spec the session holds (the same value, see `Spec.isIdentical(to:)`) | Nothing. |
+| A spec with the same document as the one the session holds (the same value, or the same JSON decoded or built again) | Nothing. Specs are told apart by a digest computed once when each is made, never compared element by element. |
 | Root key changed (including to or from `nil`) | Treated as a new form. Cancels every running `watch` chain, sets `initialState` to the new `spec.state`, clears all validation state and the values of unbound inputs, and replaces the store contents with the new `spec.state`. |
 | Same root key (also after a change of `renderLimits`) | Merges the new `spec.state` into the live state when it differs from `initialState`, and sets `initialState` to it. Cancels `watch` chains of elements that were removed, no longer render or no longer declare `watch`. Clears validation state of fields that no longer render (removed, bound to a different pointer, or cut off by `renderLimits`), and the values of unbound inputs that no longer render. Re-validates visible fields that were already validated, because their `checks` may have changed. |
 
-The merge keeps what the user entered, except in a list the stream changes. Arrays that a `repeat` of this or an earlier spec with the same root expands (whether or not their rows render; for nested lists, the outermost one) are never merged item by item:
+The merge keeps what the user entered, except in a list the stream changes. Arrays that a `repeat` of this or an earlier spec with the same root expands (whether or not their rows render; for nested lists, the outermost one; a `repeat` pointed at something that is an object in the live state and both seeds doesn't make it a list) are never merged item by item:
 
 - **The stream left the list alone** (its seed is the same in the old and the new `spec.state`): the live list stays exactly as it is, with the user's edits and any items actions or your code inserted, removed or reordered.
 - **The stream changed the list** (any value in it, or the list appearing, disappearing or changing type): the live list is replaced by the streamed one. Everything that belonged to its items ends: edits in the list, unbound input values, validation errors, and bindings, fields, action and `watch` chains from its rows, which then do nothing.

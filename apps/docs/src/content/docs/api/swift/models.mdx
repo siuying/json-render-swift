@@ -39,7 +39,7 @@ A json-render spec: a flat map of elements plus optional initial state. `Spec` i
 | `init(jsonData:)` | `throws` | The same for UTF-8 data. |
 | `empty` | `Spec` | `Spec(json: .object([:]))`: no root, no elements, no state. Useful as the starting value of a stream. |
 | `rootElement` | `Element?` | The root element, when both the key and the element exist. |
-| `isIdentical(to:)` | `(Spec) -> Bool` | Whether `other` is a copy of this value (made by assignment), in constant time. Two specs parsed from the same document are equal but not identical. `FormSession` uses it to ignore re-assigning the spec it holds. |
+| `isIdentical(to:)` | `(Spec) -> Bool` | Whether `other` is a copy of this value (made by assignment), in constant time. Two specs parsed from the same document are equal but not identical. `FormSession` ignores assigning a spec with the same document as the one it holds, identical or not. |
 
 `Spec` is `Codable`: decoding reads any JSON value into `json` and parses it, and encoding writes `json` back. Equality and hashing compare `json`, from which everything else is derived; identical specs compare equal without looking at the document.
 

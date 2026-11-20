@@ -251,8 +251,9 @@ flowchart LR
 
 The session never recurses through the raw graph. A state change compares only the plan's watched pointers and
 resolves visibility (`MountResolver`, memoized per call) only for the field and watcher instances involved and their
-ancestors, so its cost follows the fields and watchers, not the spec. Assigning `spec` compares identities only
-(`Spec.isIdentical(to:)`; the observation setter is hand-written because the generated one compares specs
+ancestors, so its cost follows the fields and watchers, not the spec. Assigning `spec` compares digests only (a 128-bit
+`Spec.digest` of the document, computed once when the spec is made, so a spec decoded again from the same JSON is no
+change, as before repeats existed; the observation setter is hand-written because the generated one compares specs
 structurally); every plan change (spec, limits, child policy, repeated array) reconciles validation, unbound values,
 watchers and container chains. Same-root state merging is proportional to the state size, not bounded by the limits.
 
@@ -354,7 +355,23 @@ is detached for good, and who ended it decides what happens next:
   (from just before the change, so `[removeState, save]` saves the removed item even when another item slid into its
   index) with no base path; host actions and writes to literal paths run (`[removeState, setState /lastRemoved]`); a
   state built-in whose destination params (`statePath`; `index` for `removeState`; `clearStatePath` for `pushState`)
-  mention `$item`, `$index` or `$bindItem` halts the chain.
+  are an expression rather than a literal (`$item`, `$index`, `$bindItem`, but also `$state`, `$cond`, `$template`,
+  which could resolve to the slot the item left) halts the chain.
+
+Who ended a lifetime is decided by commit. The session reconciles with every `StateStore` commit through an internal hook
+that runs before any host observer (host observers follow in registration order), so an observer always sees the new plan
+and lifetimes, and a binding used from it resolves its item where it is now. Each commit carries a serial number and its
+nesting depth (an observer writing during a notification makes a deeper commit); a lifetime records the commit whose
+reconciliation ended it. A chain's step counts as having retired its item only when a commit the step itself made (same
+depth, after the step started) ended the lifetimes, never one a host observer made while the step's commit was being
+notified. A chain that may not go on (retired by someone else, or a computed destination after its own removal) presents
+no confirmation, so it can't replace the one another chain is waiting for; the rule is checked again once a confirmation
+is answered. Watcher and container chains follow the same rule: a re-plan caused by the chain's own removal of its item
+doesn't cancel it, and it goes on with the item's last data until a newer run supersedes it or a new root loads.
+
+A `FormField` outside a repeat is its element's binding to a pointer: `validate(_:)` and `fieldDidBlur(_:)` act on that
+pointer for any such field, even one issued before a new root (as before repeats existed). Views guard their own callbacks
+with their lifetime, and repeated fields stay fail-closed.
 
 An event of an ended lifetime dispatches nothing, inside a repeat or not; outside a repeat a live event runs a plain
 chain with core's order (params resolve, then confirm). A watcher is identified by `WatcherID` (scope, element key and the identities of its lineage's anchors) and
@@ -369,7 +386,9 @@ element graph of every spec since the root loaded (static walk from the root, ig
 once per enclosing repeat array), which array locations a `repeat` expands (`/groups/*/rows` for an item-relative
 source). `StateMerge` first merges the new seed into the live state as before lists existed (unchanged values take the
 seed, objects merge by member, arrays by index with streamed appends after the user's items, edited values keep the
-user's). Then the list rule has the last word, at each outermost declared location (nested repeated arrays go with
+user's). Then the list rule has the last word, at each outermost declared location that holds an array in live state, the
+old seed or the new seed (a declared location that is an object or absent in all three, such as a `repeat` over `/panel`,
+is not a list, and the lists declared inside it, `/panel/rows`, are decided on their own; nested repeated arrays go with
 their outermost repeated ancestor), comparing the old seed with the new seed there:
 
 - unchanged: the result there is exactly the live value (edits, action-driven inserts, removals, reorders), absent
@@ -384,7 +403,7 @@ A declared location inside an array no repeat expands (`/matrix/0/cells`) is onl
 proves that an item is the same one. So when such a list changed, or an unchanged one can't be put back exactly where
 the live state has it (a streamed item was appended among the user's), the stream wins the whole outermost undeclared
 array around it: the result there is the new seed's, and its lifetimes end. When the walk can't work the declarations
-out (more than 200,000 visits), every outermost array either seed has counts as a changed list, even when the seeds are
+out (more than 200,000 visits, or a `statePath` of more than 64 tokens), every outermost array either seed has counts as a changed list, even when the seeds are
 equal: stream wins. A repeat whose source the walk can't place (not a string or `{ "$item": string }`, item-relative
 outside any repeat, or a non-canonical index token) renders nothing and declares nothing. What users see: editing a
 list while the model streams a change to that list resets the unsaved edits in that list; everything else is kept.
@@ -403,7 +422,10 @@ flowchart TD
 Cost: the lineage is computed after the plan walk, memoized per array and item, so it is linear in planned items. A
 re-plan revalidates each live lifetime once (its anchors compared, O(depth)). A state change compares items of a rewritten
 array only up to the highest index a lifetime holds. Declarations are worked out once per spec assignment of a spec with
-`repeat` elements; specs without any skip it. The stream-wins merge is linear in the state documents.
+`repeat` elements; specs without any skip it. The ordinary merge is linear in the state documents; the list rule walks the
+declaration trie and the documents together, one token per step, and writes its decisions in one more pass over the same
+trie nodes (outermost claims fall out of it), so it grows with declarations plus documents, never their product
+(`RoundFiveTests` counts the steps for 64,000 sibling lists and for many lists under one long prefix).
 
 A write touches only what it can affect, except validation. `PointerIndex` files values under JSON Pointers, with tokens
 `getByPath` reads as array indices filed as that index (`/a/01`, `/a/1foo` → `#1`) and `-` matching any token, and
