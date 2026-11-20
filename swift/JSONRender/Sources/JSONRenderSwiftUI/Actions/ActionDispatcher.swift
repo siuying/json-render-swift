@@ -58,8 +58,8 @@ public final class ActionDispatcher {
     ///   pointers resolve at each binding after the binding's confirmation (and each follow-up
     ///   after the handler before it returned), against where the item is then. Once its lifetime
     ///   ended the chain halts, unless one of its own state built-ins ended it: then later bindings
-    ///   resolve against the item's last value, and state built-ins whose destination depends on
-    ///   the item halt the chain instead of acting on whatever item took its place
+    ///   resolve against the item's last value, and state built-ins whose destination is an
+    ///   expression halt the chain instead of acting on whatever item took its place
     ///   (``ActionOrigin``).
     @discardableResult
     func run(
@@ -119,15 +119,15 @@ public final class ActionDispatcher {
     }
 
     /// Whether a chain whose item resolves to `target` must stop before `binding`: its item was
-    /// retired by something other than the chain, or it is gone and the binding writes where the
-    /// item was (``ActionOrigin``).
+    /// retired by something other than the chain, or it is gone and the binding writes to a
+    /// computed destination, which could be where the item was (``ActionOrigin``).
     private static func stop(_ binding: ActionBinding, at target: ActionTarget) -> Bool {
         if target.halts {
             Logger.jsonRender.info("\(binding.action, privacy: .public) of a repeat item that was retired meanwhile; the chain stops")
             return true
         }
-        if target.isDetached, binding.destinationDependsOnItem {
-            Logger.jsonRender.warning("\(binding.action, privacy: .public) writes where a repeat item that is gone was; the chain stops")
+        if target.isDetached, binding.hasComputedDestination {
+            Logger.jsonRender.warning("\(binding.action, privacy: .public) of a gone repeat item writes to a computed destination; the chain stops")
             return true
         }
         return false

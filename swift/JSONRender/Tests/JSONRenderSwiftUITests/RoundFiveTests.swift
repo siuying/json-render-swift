@@ -326,3 +326,39 @@ extension RoundFiveTests {
         #expect(session.store.peek(at: "/done") == nil)
     }
 }
+
+extension RoundFiveTests {
+    // MARK: A7
+
+    /// After removing its own row, a chain's `setState` to a computed destination that resolves
+    /// to the row's former slot (now another row's) halts; a literal destination still runs.
+    @Test func aSelfRetiredChainWritesOnlyToLiteralDestinations() async throws {
+        let computed: JSONValue = [
+            ["action": "removeState", "params": ["statePath": "/todos", "index": ["$index": true]]],
+            ["action": "setState", "params": ["statePath": ["$state": "/selectedField"], "value": "overwritten"]],
+            ["action": "save"],
+        ]
+        let literal: JSONValue = [
+            ["action": "removeState", "params": ["statePath": "/todos", "index": ["$index": true]]],
+            ["action": "setState", "params": ["statePath": "/last", "value": ["title": ["$item": "title"]]]],
+        ]
+        let session = FormSession(spec: RepeatSpecs.todos(
+            [RepeatSpecs.item("a", "A"), RepeatSpecs.item("b", "B")],
+            rowChildren: [
+                "computed": ["type": "Button", "props": ["label": "C"], "on": ["press": computed]],
+                "literal": ["type": "Button", "props": ["label": "L"], "on": ["press": literal]],
+            ],
+            extraState: ["selectedField": "/todos/0/title"]
+        ))
+        var saves = 0
+        session.actions.register("save") { _, _ in saves += 1 }
+        try Self.rowContext(session, "a", "computed").emit("press")
+        #expect(await eventually { session.store.peek(at: "/todos")?.arrayValue?.count == 1 })
+        for _ in 0..<30 { await Task.yield() }
+        #expect(session.store.peek(at: "/todos") == [RepeatSpecs.item("b", "B")], "b is not overwritten")
+        #expect(saves == 0)
+
+        try Self.rowContext(session, "b", "literal").emit("press")
+        #expect(await eventually { session.store.peek(at: "/last") == ["title": "B"] })
+    }
+}

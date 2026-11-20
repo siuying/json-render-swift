@@ -2,8 +2,8 @@
 struct ActionTarget {
     var scope: RepeatScope?
     /// The chain's lifetime ended: ``scope`` holds the item's last index and value but no base
-    /// path, so item pointers resolve to absent, and state built-ins whose destination depends on
-    /// the item are refused.
+    /// path, so item pointers resolve to absent, and state built-ins with a computed destination
+    /// are refused.
     var isDetached = false
     /// The lifetime ended by anything but one of the chain's own state built-ins: nothing more runs.
     var halts = false
@@ -25,7 +25,8 @@ struct ActionTarget {
 /// - one of the chain's own state built-ins (its `removeState` removed its own row): later bindings
 ///   see the item's last value and index from just before the change (so `[removeState, save]`
 ///   saves the removed item's data) and may run host actions and writes to literal paths, but a
-///   state built-in whose destination depends on the item halts the chain.
+///   state built-in whose destination is an expression (``ActionBinding/hasComputedDestination``)
+///   halts the chain.
 @MainActor
 final class ActionOrigin {
     /// The placements' lifetimes, in render order.
@@ -101,23 +102,18 @@ extension ActionBinding {
         "resetForm": ["statePath"],
     ]
 
-    /// Whether the binding is a state built-in whose destination depends on its repeat item: a
-    /// destination param mentions `$item`, `$index` or `$bindItem`. A value param that does (e.g.
-    /// `setState` of a literal path to `$index`) doesn't decide where the write lands.
-    var destinationDependsOnItem: Bool {
+    /// Whether the binding is a state built-in whose destination is computed: a destination param
+    /// is an expression (any object or array: `$item`, `$index`, `$bindItem`, but also `$state`,
+    /// `$cond` or `$template`, which can resolve to where the chain's gone item was) rather than a
+    /// literal string or number. A value param that is an expression (e.g. `setState` of a literal
+    /// path to `$index`) doesn't decide where the write lands.
+    var hasComputedDestination: Bool {
         guard let params = Self.destinationParams[action] else { return false }
-        return params.contains { name in self.params[name].map(Self.mentionsItem) ?? false }
-    }
-
-    private static func mentionsItem(_ value: JSONValue) -> Bool {
-        switch value {
-        case .object(let members):
-            if members["$item"] != nil || members["$index"] != nil || members["$bindItem"] != nil { return true }
-            return members.values.contains(where: mentionsItem)
-        case .array(let items):
-            return items.contains(where: mentionsItem)
-        default:
-            return false
+        return params.contains { name in
+            switch self.params[name] {
+            case .object?, .array?: true
+            default: false
+            }
         }
     }
 }
