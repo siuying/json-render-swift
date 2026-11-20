@@ -103,10 +103,37 @@ export type SwiftUICatalog = typeof catalog;
  * display and action components plus every forms and chart component, styled with tokens and
  * modifier props. Opt-in; `catalog` (forms) stays the default.
  */
-export const screenCatalog = defineCatalog(screenSchema, {
-  components: screenComponentDefinitions,
-  actions: actionDefinitions,
-  checkTypes: checkTypeDescriptions,
-});
+export const screenCatalog = withRepeatJsonSchema(
+  defineCatalog(screenSchema, {
+    components: screenComponentDefinitions,
+    actions: actionDefinitions,
+    checkTypes: checkTypeDescriptions,
+  }),
+);
+
+/**
+ * States `repeat.statePath` exactly in the catalog's JSON Schema: a JSON Pointer string or
+ * `{ "$item": "field" }`, as the prompt teaches it (the schema builder has no union type, so the
+ * spec grammar declares it as any value).
+ */
+function withRepeatJsonSchema<T extends { jsonSchema(options?: { strict?: boolean }): object }>(catalog: T): T {
+  const coreJsonSchema = catalog.jsonSchema.bind(catalog);
+  catalog.jsonSchema = (options) => {
+    const schema = coreJsonSchema(options) as {
+      properties?: { elements?: { additionalProperties?: { properties?: { repeat?: { properties?: Record<string, unknown> } } } } };
+    };
+    const repeat = schema.properties?.elements?.additionalProperties?.properties?.repeat;
+    if (repeat?.properties?.statePath) {
+      repeat.properties.statePath = {
+        anyOf: [
+          { type: "string" },
+          { type: "object", properties: { $item: { type: "string" } }, required: ["$item"], additionalProperties: false },
+        ],
+      };
+    }
+    return schema;
+  };
+  return catalog;
+}
 
 export type SwiftUIScreenCatalog = typeof screenCatalog;

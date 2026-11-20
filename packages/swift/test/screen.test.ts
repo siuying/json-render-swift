@@ -176,6 +176,26 @@ describe("repeat", () => {
     });
   });
 
+  it("is described in the exported JSON Schema as the prompt teaches it", () => {
+    const repeat = (screenCatalog.jsonSchema() as Record<string, any>).properties.elements.additionalProperties.properties.repeat;
+    expect(repeat).toEqual({
+      type: "object",
+      properties: {
+        statePath: {
+          anyOf: [
+            { type: "string" },
+            { type: "object", properties: { $item: { type: "string" } }, required: ["$item"], additionalProperties: false },
+          ],
+        },
+        key: { type: "string" },
+      },
+      required: ["statePath"],
+      additionalProperties: false,
+    });
+    const elementRequired = (screenCatalog.jsonSchema() as Record<string, any>).properties.elements.additionalProperties.required;
+    expect(elementRequired).not.toContain("repeat");
+  });
+
   it("reports a malformed repeat", () => {
     for (const repeat of [{ statePath: 3 }, { key: "id" }, "todos", { statePath: "/todos", key: 1 }]) {
       expect(validate(list(repeat)).issues.map((i) => i.code), JSON.stringify(repeat)).toContain("invalid_repeat");

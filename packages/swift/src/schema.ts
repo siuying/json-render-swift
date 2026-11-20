@@ -188,9 +188,19 @@ export function swiftUISchemaDefinition(
           on: { ...s.record(s.any()), ...s.optional() },
           /** State path -> action binding(s) */
           watch: { ...s.record(s.any()), ...s.optional() },
-          /** Render children once per item of a state array (screens only) */
+          /**
+           * Render children once per item of a state array (screens only):
+           * `{ statePath, key? }`. `statePath` is a JSON Pointer or `{ "$item": "field" }` (the
+           * builder has no union; the screen catalog's JSON Schema states it exactly, see
+           * `withRepeatJsonSchema`), `key` the item field that identifies each item.
+           */
           ...(options.repeat
-            ? { repeat: { ...s.any(), ...s.optional() } }
+            ? {
+                repeat: {
+                  ...s.object({ statePath: s.any(), key: { ...s.string(), ...s.optional() } }),
+                  ...s.optional(),
+                },
+              }
             : {}),
         }),
       ),
