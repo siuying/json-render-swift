@@ -121,6 +121,35 @@ struct RepeatSessionTests {
     }
     #endif
 
+    /// A million items with a watching, validated field each: planning, validation, the watcher
+    /// index and dispatch all stop at the budget.
+    #if DEBUG
+    @Test func aMillionItemsCostNoMoreThanTheBudget() async {
+        var field = Item.titleField
+        field = field.setting(["/trigger": ["action": "ping"]], at: "/watch")
+        let items = JSONValue.array((0..<1_000_000).map { ["id": .string("i\($0)"), "title": ""] })
+        let spec = Spec(json: Item.todos([], rowChildren: ["title": field]).json.setting(["todos": items], at: "/state"))
+        let session = FormSession(spec: spec, renderLimits: RenderLimits(maxElements: 2_000))
+        let plan = session.renderPlan
+        #expect(plan.elementCount == 2_000)
+        #expect(plan.itemsVisited <= 1_999, "the item at which the budget runs out is started")
+        #expect(session.isRenderTruncated)
+        #expect(plan.watchers["/trigger"]?.count == 1_998, "one watcher per planned item")
+        #expect(session.visibleFields.count == 1_998)
+        #expect(!session.validateAll())
+        #expect(session.validation.count <= 1_998)
+        var pings = 0
+        session.actions.register("ping") { _, _ in pings += 1 }
+        let builds = session.planBuilds
+        session.store.set(true, at: "/trigger")
+        #expect(await eventually { pings == 1_998 })
+        // Dispatch, then three currentness checks of a three-level path, per watcher.
+        #expect(session.watcherMountChecks <= 1_998 * 12, "\(session.watcherMountChecks)")
+        session.store.set("typed", at: "/todos/500000/title")
+        #expect(session.planBuilds == builds, "a write past the budget does not re-plan")
+    }
+    #endif
+
     // MARK: Validation
 
     @Test func rowsOfOneElementHaveIndependentErrorsAndSubmitValidatesEveryRow() async {
