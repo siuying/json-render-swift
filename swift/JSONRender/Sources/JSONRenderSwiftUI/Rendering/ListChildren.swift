@@ -10,24 +10,38 @@ struct ListChildren: View {
 
     @Environment(FormSession.self) private var session
 
+    /// A visible child, identified by its full path: a `List` flattens the rows of its sections,
+    /// so rows of two sections with the same key and item (the same template over arrays sharing
+    /// keys) must not share an identity.
+    private struct Entry: Identifiable {
+        let child: PlannedChild
+        let id: InstancePath
+    }
+
     var body: some View {
         let visible = node.children.filter {
             session.visibleInstance(
                 key: $0.key, item: $0.item, scope: $0.scope, itemFilter: $0.itemFilter, parent: parent, readsItem: false
             ) != nil
         }
+        let entries = visible.map { Entry(child: $0, id: parent.appending($0.key, item: $0.item)) }
         let isSection = { (child: PlannedChild) in session.spec?.elements[child.key]?.type == "Section" }
         // `endReached` follows the last item row (rows from a repeat; a loading or footer row
         // doesn't count): here, or in the last Section that has item rows.
         let endsHere = rows.endReachedContainer == parent
         let itemRows = visible.filter { $0.item != nil && !isSection($0) }
         let lastSection = endsHere && itemRows.isEmpty
-            ? visible.last { isSection($0) && session.planNode(at: parent.appending($0.key, item: $0.item))?.lastRow?.item != nil }
+            ? visible.last { section in
+                let path = parent.appending(section.key, item: section.item)
+                guard isSection(section), let node = session.planNode(at: path) else { return false }
+                return session.lastVisibleRow(of: node, parent: path)?.item != nil
+            }
             : nil
         let last = endsHere ? itemRows.last ?? (lastSection == nil ? visible.last : nil) : nil
         let count = itemRows.isEmpty ? visible.count : itemRows.count
         if visible.contains(where: isSection) {
-            ForEach(visible) { child in
+            ForEach(entries) { entry in
+                let child = entry.child
                 if isSection(child) {
                     ElementView(child: child, parent: parent)
                         .environment(\.jsonRenderListRows, rows.endingIn(
@@ -38,18 +52,17 @@ struct ListChildren: View {
                 }
             }
         } else {
-            ForEach(visible) { child in
-                row(child, isLast: child.id == last?.id, count: count)
+            ForEach(entries) { entry in
+                row(entry.child, isLast: entry.child.id == last?.id, count: count)
             }
         }
     }
 
     private func row(_ child: PlannedChild, isLast: Bool, count: Int) -> some View {
         ListRow(child: child, parent: parent, rows: rows)
-            .onAppear {
-                guard isLast, !node.isCut else { return }
-                rows.lastRowAppeared?(child.id, count)
-            }
+            .modifier(EndReachedTrigger(isLast: isLast && !node.isCut) {
+                rows.lastRowAppeared?(parent.appending(child.key, item: child.item), count)
+            })
     }
 }
 

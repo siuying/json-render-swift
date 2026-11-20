@@ -97,9 +97,9 @@ Show something while the array is empty with a sibling whose condition reads the
 
 The app loads data; the spec asks for it. `on.endReached` of a `List`, `LazyVStack`, `LazyHStack` or `LazyVGrid` runs when the container's last item row appears:
 
-- It follows the last row that comes from `repeat`. A loading row or footer after the items doesn't count, so showing a spinner doesn't load again. In a `List` that ends with `Section`s, it is the last item row of the last `Section` that has them.
-- It runs once per last row: scrolling back and forth, or other state changes, don't run it again until a new item becomes the last one.
-- It doesn't run while the rows are cut off by the [render limits](#limits).
+- It follows the last visible row that comes from `repeat`. Hidden rows (by their own `visible` or the repeat's item filter) don't count, and neither does a loading row or footer after the items, so showing a spinner doesn't load again. In a `List` that ends with `Section`s, it is the last visible item row of the last `Section` that has one.
+- It runs once per last row: scrolling back and forth, or other state changes, don't run it again until another row becomes the last one (a new item at the end, or an earlier row that is already on screen once the rows after it are hidden or removed). Rows in different sections are different rows even when they show items with the same key.
+- It doesn't run while the container, or a `Section` between it and the row, is cut off by the [render limits](#limits).
 - A new run supersedes one that is still running, like a [watcher](/json-render-swift/watchers/): the older chain stops before its next action.
 
 `on.refresh` of a `List` runs on pull to refresh; the indicator stays until its chain finishes.

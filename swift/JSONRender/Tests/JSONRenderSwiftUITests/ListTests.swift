@@ -42,6 +42,53 @@ struct ListTests {
         #expect(await eventually { loads == 2 }, "a new last item loads again")
     }
 
+    /// A list whose last item rows sit in a Section, with more children after it cut off by the
+    /// render limits: the section is complete but the list is not, so it doesn't load more.
+    @Test func aSectionedListDoesNotLoadWhileTheListIsCut() async {
+        var elements: [String: JSONValue] = [
+            "items": ["type": "Section", "repeat": ["statePath": "/rows", "key": "id"], "children": ["row"]],
+            "row": ["type": "Text", "props": ["content": ["$item": "title"]]],
+        ]
+        var children: [JSONValue] = ["items"]
+        for index in 0..<20 {
+            elements["more\(index)"] = ["type": "Section", "children": []]
+            children.append(.string("more\(index)"))
+        }
+        elements["root"] = ["type": "List", "on": ["endReached": ["action": "loadMore"]], "children": .array(children)]
+        let session = FormSession(
+            spec: screenSpec(elements, state: ["rows": [["id": "a", "title": "A"], ["id": "b", "title": "B"]]]),
+            renderLimits: RenderLimits(maxElements: 6)
+        )
+        let plan = session.renderPlan
+        #expect(plan.cut.contains(0) && !plan.cut.contains(1), "the list is cut, its first section is not")
+        var loads = 0
+        session.actions.register("loadMore") { _, _ in loads += 1 }
+        let host = ScreenHosting.host(session)
+        defer { host.close() }
+        host.scroll(to: 1)
+        for _ in 0..<50 { await Task.yield() }
+        #expect(loads == 0)
+    }
+
+    /// The end is a row's full path: when the last section empties, the previous section's last
+    /// row is a new end even with the same key and count.
+    @Test func theEndIsTheLastRowOfTheLastSectionWithVisibleRows() async {
+        let session = FormSession(spec: screenSpec([
+            "root": ["type": "List", "on": ["endReached": ["action": "loadMore"]], "children": ["first", "second"]],
+            "first": ["type": "Section", "repeat": ["statePath": "/first", "key": "id"], "children": ["row"]],
+            "second": ["type": "Section", "repeat": ["statePath": "/second", "key": "id"], "children": ["row"]],
+            "row": ["type": "Text", "props": ["content": ["$item": "title"]], "visible": ["$item": "hidden", "not": true]],
+        ], state: ["first": [["id": "x", "title": "First x"]], "second": [["id": "x", "title": "Second x"]]]))
+        var loads = 0
+        session.actions.register("loadMore") { _, _ in loads += 1 }
+        let host = ScreenHosting.host(session)
+        defer { host.close() }
+        #expect(await eventually { loads == 1 })
+        session.store.set(true, at: "/second/0/hidden")
+        host.layout()
+        #expect(await eventually { loads == 2 }, "the second section has no visible rows: the first's x is the end")
+    }
+
     #if os(macOS)
     @Test func tappingARowStoresItsTypedKeyAndPressResolvesThatRow() async throws {
         let session = FormSession(spec: list(

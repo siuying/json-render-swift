@@ -89,9 +89,9 @@ public struct ElementChildren: View {
     @Environment(\.jsonRenderListRows) private var listRows
     /// The path of the element whose children these are.
     let parent: InstancePath
-    /// Called when the last planned child appears, with its identity and the number of planned
-    /// children (see ``endReached(_:)``).
-    var lastChildAppeared: (@MainActor (_ last: InstancePath.Step, _ count: Int) -> Void)?
+    /// Called when the last visible row appears, with its path, the path of the container it is
+    /// in and the number of planned rows (see ``endReached(_:)``).
+    var lastChildAppeared: (@MainActor (_ last: InstancePath, _ count: Int) -> Void)?
 
     @Environment(FormSession.self) private var session
 
@@ -105,12 +105,14 @@ public struct ElementChildren: View {
                 if let listRows {
                     ListChildren(node: node, parent: parent, rows: listRows)
                 } else if let lastChildAppeared {
+                    // A hidden or filtered row renders nothing and never appears: follow the last
+                    // row that does.
+                    let last = session.lastVisibleRow(of: node, parent: parent)?.id
                     ForEach(node.children) { child in
                         ElementView(child: child, parent: parent)
-                            .onAppear {
-                                guard !node.isCut, let last = node.lastRow, last.id == child.id else { return }
-                                lastChildAppeared(last.id, node.rowCount)
-                            }
+                            .modifier(EndReachedTrigger(isLast: child.id == last && !node.isCut) {
+                                lastChildAppeared(parent.appending(child.key, item: child.item), node.rowCount)
+                            })
                     }
                 } else {
                     ForEach(node.children) { child in
@@ -128,6 +130,27 @@ public struct ElementChildren: View {
     }
 }
 
+/// Runs `reached` when its row is the end of its container while on screen: when it appears as
+/// the end, or becomes the end while shown (a later row hidden or removed). The session decides
+/// whether that end is new (``FormSession/containerEndReached(key:container:last:count:)``).
+struct EndReachedTrigger: ViewModifier {
+    let isLast: Bool
+    let reached: @MainActor () -> Void
+    @State private var isShown = false
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                isShown = true
+                if isLast { reached() }
+            }
+            .onDisappear { isShown = false }
+            .onChange(of: isLast) {
+                if isLast && isShown { reached() }
+            }
+    }
+}
+
 /// Placeholder for component types missing from the registry (DEBUG builds only).
 struct UnknownComponentView: View {
     let type: String
@@ -138,6 +161,21 @@ struct UnknownComponentView: View {
             .font(.caption)
             .foregroundStyle(.secondary)
         #endif
+    }
+}
+
+extension FormSession {
+    /// The row `endReached` waits for among a container's planned children: the last visible
+    /// repeat item, or the last visible child when none of the children come from a repeat.
+    /// Checks children from the end, so usually only the last one.
+    func lastVisibleRow(of node: PlanNode, parent: InstancePath) -> PlannedChild? {
+        let hasItems = node.children.contains { $0.item != nil }
+        return node.children.last { child in
+            (!hasItems || child.item != nil) && visibleInstance(
+                key: child.key, item: child.item, scope: child.scope, itemFilter: child.itemFilter, parent: parent,
+                readsItem: false
+            ) != nil
+        }
     }
 }
 

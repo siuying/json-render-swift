@@ -305,10 +305,13 @@ unchanged or only appended to, else the seed's replace them. The order is built 
 
 Collections: a `List` filters hidden rows itself and gives every row exactly one view (and wraps rows in the
 row modifier for tap/selection/swipe), so SwiftUI creates rows lazily; lazy stacks and `LazyVGrid` are lazy through
-the registry's `AnyView` path. `endReached` follows the container's last repeat item row (a trailing loading/footer
-row doesn't count; in a `List`, the last item row of its last `Section` with items), fires once per distinct last row
-and count, not while the container is cut, and supersedes a running chain (`ContainerChain`, stopped when the
-container leaves the plan or the root changes).
+the registry's `AnyView` path. `List` rows are identified by their full `InstancePath` (a `List` flattens its sections'
+rows, so equal steps in two sections must not collide). `endReached` follows the container's last *visible* repeat
+item row (hidden and filtered rows never appear; a trailing loading/footer row doesn't count; in a `List`, the last
+visible item row of its last `Section` with one). `EndReachedTrigger` fires when that row appears, or becomes the end
+while on screen. The session runs the chain once per distinct last row (its full path, so a row in another section
+is another end) and count, never while the container or any container between it and the row is cut, and supersedes
+a running chain (`ContainerChain`, stopped when the container's lifetime ends or the root changes).
 
 ### Notes for M3
 

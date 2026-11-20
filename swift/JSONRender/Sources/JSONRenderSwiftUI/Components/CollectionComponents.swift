@@ -46,7 +46,7 @@ struct ListRows {
     /// The container (the list, or its last `Section`) whose last visible row runs the list's
     /// `endReached`; `nil` when the list doesn't declare it.
     var endReachedContainer: InstancePath?
-    var lastRowAppeared: (@MainActor (_ last: InstancePath.Step, _ count: Int) -> Void)?
+    var lastRowAppeared: (@MainActor (_ last: InstancePath, _ count: Int) -> Void)?
 
     /// The value a row stores in `selection`: its item's repeat key value, its index when the
     /// item has no key, or its element key outside a repeat.

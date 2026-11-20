@@ -127,12 +127,20 @@ extension FormSession {
         containerTasks[chain] = (id, task)
     }
 
-    /// A container's last planned child appeared: runs its `endReached` bindings, once per
-    /// distinct last child and child count, superseding a run still in progress.
-    func containerEndReached(key: String, container lifetime: InstanceLifetime, last: InstancePath.Step, count: Int) {
+    /// A container's last visible row appeared (`last`, its full path, inside the container or one
+    /// of its sections): runs its `endReached` bindings, once per distinct last row and row count,
+    /// superseding a run still in progress. Nothing runs while the container, or any container
+    /// between it and the row, has children cut off by the render limits: more items could not
+    /// show.
+    func containerEndReached(key: String, container lifetime: InstanceLifetime, last: InstancePath, count: Int) {
         let path = lifetime.path
+        guard lifetime.isLive, last.count > path.count else { return }
+        for depth in path.count..<last.count {
+            let ancestor = InstancePath(scope: last.scope, steps: Array(last.steps.prefix(depth)))
+            if planNode(at: ancestor)?.isCut != false { return }
+        }
         let token = EndReachedToken(last: last, count: count)
-        guard lifetime.isLive, endReachedTokens[path] != token else { return }
+        guard endReachedTokens[path] != token else { return }
         endReachedTokens[path] = token
         runContainerEvent("endReached", key: key, container: lifetime)
     }
@@ -147,7 +155,8 @@ extension FormSession {
 
 /// What `endReached` last ran for, per container.
 struct EndReachedToken: Hashable {
-    let last: InstancePath.Step
+    /// The full path of the last row (so a row in another section is another end).
+    let last: InstancePath
     let count: Int
 }
 

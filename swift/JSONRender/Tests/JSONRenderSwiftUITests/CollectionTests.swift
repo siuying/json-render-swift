@@ -198,6 +198,36 @@ struct CollectionTests {
         #expect(loads == 0, "loading more cannot show anything past the limits")
     }
 
+    /// The last row hidden (by its own `visible` or the repeat's item filter) never appears, so
+    /// `endReached` follows the last row that is visible.
+    @Test(arguments: ["row", "repeat"])
+    func endReachedFollowsTheLastVisibleRow(_ hiddenBy: String) async {
+        var elements: [String: JSONValue] = [
+            "root": ["type": "ScrollView", "children": ["list"]],
+            "list": ["type": "LazyVStack", "on": ["endReached": ["action": "loadMore"]],
+                     "repeat": ["statePath": "/items", "key": "id"], "children": ["row"]],
+            "row": ["type": "Text", "props": ["content": ["$item": "title"]]],
+        ]
+        let hidden: JSONValue = ["$item": "hidden", "not": true]
+        if hiddenBy == "row" {
+            elements["row"] = elements["row"]!.setting(hidden, at: "/visible")
+        } else {
+            elements["list"] = elements["list"]!.setting(hidden, at: "/visible")
+        }
+        let session = FormSession(spec: screenSpec(elements, state: [
+            "items": [["id": "a", "title": "A"], ["id": "b", "title": "B"], ["id": "c", "title": "C", "hidden": true]],
+        ]))
+        var loads = 0
+        session.actions.register("loadMore") { _, _ in loads += 1 }
+        let host = ScreenHosting.host(session, registry: registry(Rows()))
+        defer { host.close() }
+        #expect(await eventually { loads == 1 })
+        // Showing c makes it the new end.
+        session.store.set(false, at: "/items/2/hidden")
+        host.layout()
+        #expect(await eventually { loads == 2 })
+    }
+
     // MARK: Grid columns
 
     @Test func gridColumns() {
