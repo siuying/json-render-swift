@@ -75,8 +75,9 @@ struct RenderPlan: Equatable {
     struct RepeatSource: Equatable {
         /// The `repeat` element's instance.
         let container: Int
-        /// The resolved array pointer, canonical in the state the plan was made with
-        /// (``JSONPointer/canonical(_:in:)``).
+        /// The resolved array pointer. Canonical by construction: a supported `statePath` writes
+        /// its index tokens canonically (``RepeatConfig/hasSupportedPath``) and an item's base
+        /// path is built from indices.
         let pointer: String
         /// How the element identifies its items.
         let config: RepeatConfig
@@ -285,8 +286,14 @@ struct RenderPlan: Equatable {
             }
             // `$item` paths resolve against the enclosing item; outside one they render nothing.
             let scope = added.scope.map { RepeatScope(item: nil, index: $0.index, basePath: $0.basePath) }
-            // Canonical, so a state change matches it whatever alias of the location it writes.
-            guard let pointer = config.resolvedStatePath(in: scope).map({ JSONPointer.canonical($0, in: state) }) else {
+            guard let pointer = config.resolvedStatePath(in: scope) else {
+                #if DEBUG
+                if !config.hasSupportedPath {
+                    Logger.jsonRender.warning(
+                        "repeat \(added.key, privacy: .public): statePath with a non-canonical index token is not supported; it renders nothing"
+                    )
+                }
+                #endif
                 return Frame(instance: instance, children: [], reach: childReach)
             }
             if added.scope == nil, let filter = Visibility.splitRepeat(element.visible).itemFilter {

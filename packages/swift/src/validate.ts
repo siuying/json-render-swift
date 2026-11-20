@@ -383,6 +383,29 @@ function isValidRepeat(repeat: unknown): boolean {
 }
 
 /**
+ * The first token of a repeat `statePath` (or `$item` path) that `getByPath` would read as an
+ * array index but that is not written as a canonical one (`01`, `1st`, ` 1`, `-1`): it names an
+ * index in an array but a member in an object, so the Swift renderer does not support it.
+ */
+function nonCanonicalIndexToken(path: string): string | undefined {
+  if (path === "" || path === "/") return undefined;
+  const body = path.startsWith("/") ? path.slice(1) : path;
+  for (const raw of body.split("/")) {
+    const token = raw.replace(/~1/g, "/").replace(/~0/g, "~");
+    if (!Number.isNaN(Number.parseInt(token, 10)) && !/^(0|[1-9][0-9]*)$/.test(token)) return token;
+  }
+  return undefined;
+}
+
+function repeatPath(repeat: unknown): string | undefined {
+  if (!isRecord(repeat)) return undefined;
+  const { statePath } = repeat;
+  if (typeof statePath === "string") return statePath;
+  if (isRecord(statePath) && typeof statePath.$item === "string") return statePath.$item;
+  return undefined;
+}
+
+/**
  * core's validateSpec / autoFixSpec assume a well-typed spec and enforce repeat/slots
  * semantics. Give them a view with ignored fields removed and malformed fields neutralised;
  * the catalog's Zod grammar (and the repeat check) reports the malformed fields themselves.
@@ -470,6 +493,17 @@ export function validateSpecForCatalog(
         issues.push({
           severity: "error",
           message: `${path}: repeat must be { "statePath": "/array/path" | { "$item": "field" }, "key"?: "field" }.`,
+          path,
+          code: "invalid_repeat",
+        });
+        continue;
+      }
+      const token = isRecord(element) ? nonCanonicalIndexToken(repeatPath(element.repeat) ?? "") : undefined;
+      if (token !== undefined) {
+        const path = pointer(["elements", key, "repeat", "statePath"]);
+        issues.push({
+          severity: "error",
+          message: `${path}: "${token}" reads as an array index; write indices as 0, 1, 2… (the renderer shows nothing for this repeat).`,
           path,
           code: "invalid_repeat",
         });

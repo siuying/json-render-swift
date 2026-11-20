@@ -202,6 +202,15 @@ describe("repeat", () => {
     }
   });
 
+  it("reports a repeat path whose index token is not canonical", () => {
+    for (const statePath of ["/groups/01/rows", "/groups/1st/rows", { $item: "rows/ 1" }, "/groups/-1/rows"]) {
+      expect(validate(list({ statePath })).issues.map((i) => i.code), JSON.stringify(statePath)).toContain("invalid_repeat");
+    }
+    for (const statePath of ["/groups/0/rows", "/groups/10/rows", "/todos", { $item: "rows" }, "/a/-/b"]) {
+      expect(validate(list({ statePath })).issues.map((i) => i.code), JSON.stringify(statePath)).not.toContain("invalid_repeat");
+    }
+  });
+
   it("is not part of the forms grammar", () => {
     const spec = {
       root: "form",

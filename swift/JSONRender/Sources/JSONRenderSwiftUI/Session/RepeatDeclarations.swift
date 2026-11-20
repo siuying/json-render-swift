@@ -7,8 +7,9 @@
 /// Locations are patterns from the state root: an absolute `statePath` is its own tokens; an
 /// item-relative one (`{ "$item": "rows" }`) is the enclosing repeat's array, any item (`*`), then
 /// its path, so `/groups/*/rows`. A repeat whose `statePath` resolves to nothing (not a string or
-/// `{ "$item": string }`, or item-relative outside any repeat) renders nothing, so it declares
-/// nothing and its children are not followed.
+/// `{ "$item": string }`, item-relative outside any repeat, or with a non-canonical index token:
+/// ``RepeatConfig/hasSupportedPath``) renders nothing, so it declares nothing and its children are
+/// not followed.
 ///
 /// The walk follows every child reference from the root (the plan's limits don't apply), visiting
 /// each element once per enclosing repeat array, and never nests a `repeat` element inside itself
@@ -76,6 +77,7 @@ struct RepeatDeclarations: Sendable {
             guard let element = spec.elements[visit.key] else { continue }
             var context = visit.context
             if let config = element.repeat {
+                guard config.hasSupportedPath else { continue }
                 let enclosing = contexts[visit.context]
                 let node: Int?
                 var relative = enclosing.relativeRepeats

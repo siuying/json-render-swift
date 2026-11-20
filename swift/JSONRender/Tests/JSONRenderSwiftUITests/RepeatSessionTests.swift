@@ -114,18 +114,33 @@ struct RepeatSessionTests {
         #expect(!session.visibleFields.contains { $0.instance == path("i1") })
     }
 
-    /// A source path written as an alias of its location (`0foo` reads index 0, like core's
-    /// `getByPath`) is tracked at the canonical location, and so is a write through an alias.
-    @Test func aliasedSourcePathsAndWritesTrackTheSameLocation() throws {
+    /// A source path whose index token is not canonical (`0foo` reads index 0 from an array but a
+    /// member from an object) is not supported: it renders nothing, whatever the state.
+    @Test func aNonCanonicalSourcePathRendersNothing() {
         let session = FormSession(spec: screenSpec([
             "root": ["type": "VStack", "children": ["rows"]],
             "rows": ["type": "VStack", "repeat": ["statePath": "/groups/0foo/rows", "key": "id"], "children": ["row"]],
             "row": ["type": "Text", "props": ["content": ["$item": "title"]]],
         ], state: ["groups": [["rows": [["id": "a", "title": "A"]]]]]))
+        #expect(session.renderPlan.repeatSources.isEmpty)
+        #expect(session.renderPlan.instancesByKey["row"] == nil)
+        session.store.set(["0foo": ["rows": [["id": "b", "title": "B"]]]], at: "/groups")
+        #expect(session.renderPlan.instancesByKey["row"] == nil)
+        #expect(session.repeatDeclarations.outermostArrays.isEmpty)
+    }
+
+    /// A write through an alias of a source's location (`0foo` writes index 0 of an array) is
+    /// tracked at the canonical location.
+    @Test func aliasedWritesTrackTheSourceLocation() throws {
+        let session = FormSession(spec: screenSpec([
+            "root": ["type": "VStack", "children": ["rows"]],
+            "rows": ["type": "VStack", "repeat": ["statePath": "/groups/0/rows", "key": "id"], "children": ["row"]],
+            "row": ["type": "Text", "props": ["content": ["$item": "title"]]],
+        ], state: ["groups": [["rows": [["id": "a", "title": "A"]]]]]))
         #expect(session.renderPlan.repeatSources.map(\.pointer) == ["/groups/0/rows"])
         #expect(session.renderPlan.instancesByKey["row"]?.count == 1)
         session.store.set(.array([["id": "a", "title": "A"], ["id": "b", "title": "B"]]), at: "/groups/0/rows")
-        #expect(session.renderPlan.instancesByKey["row"]?.count == 2, "a write at the canonical location re-plans")
+        #expect(session.renderPlan.instancesByKey["row"]?.count == 2, "a write at the location re-plans")
         session.store.set(["rows": [["id": "c", "title": "C"]]], at: "/groups/0foo")
         let rows = try #require(session.renderPlan.instancesByKey["row"])
         #expect(rows.map { session.renderPlan.instances[$0].item } == [.key("c", occurrence: 0)],

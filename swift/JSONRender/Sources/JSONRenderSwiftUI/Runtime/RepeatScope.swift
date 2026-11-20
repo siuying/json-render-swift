@@ -45,11 +45,30 @@ public struct RepeatConfig: Sendable, Hashable {
     }
 
     /// `resolveRepeatStatePath`: the absolute array pointer, or `nil` for `$item` paths
-    /// outside a repeat scope.
+    /// outside a repeat scope and for an unsupported path (``hasSupportedPath``).
     public func resolvedStatePath(in scope: RepeatScope?) -> String? {
+        guard hasSupportedPath else { return nil }
         if case .string(let path) = statePath { return path }
         guard case .string(let itemPath)? = statePath["$item"], let base = scope?.basePath else { return nil }
         return itemPath.isEmpty || itemPath == "/" ? base : Self.join(base, itemPath)
+    }
+
+    /// Whether `statePath` writes every token that reads as an array index as a canonical index
+    /// (`0`, `12`). A token such as `01`, `1st`, ` 1` or `-1` reads an index from an array but a
+    /// member from an object, so which location it names depends on the state: such a repeat is
+    /// not supported, and renders and declares nothing.
+    var hasSupportedPath: Bool {
+        switch statePath {
+        case .string(let path): return Self.hasCanonicalIndices(path)
+        default: return statePath["$item"]?.stringValue.map(Self.hasCanonicalIndices) ?? true
+        }
+    }
+
+    static func hasCanonicalIndices(_ pointer: String) -> Bool {
+        guard !pointer.isEmpty, pointer != "/" else { return true }
+        return JSONPointer.segments(pointer).allSatisfy { token in
+            JS.parseInt(token) == nil || (JSONPointer.isNumericToken(token) && (token == "0" || !token.hasPrefix("0")))
+        }
     }
 
     /// The scopes for each item of the array at the resolved state path.
