@@ -9,45 +9,58 @@ struct ActionTarget {
 
 /// The repeat item an action chain acts for: the item of the instance whose lifetime
 /// (``InstanceLifetime``) the chain holds: an element's events, a `List` row's, a container's
-/// lifecycle events, a watcher's.
+/// lifecycle events, a watcher's. A watcher's chain holds the lifetimes of every placement of its
+/// logical item (instances that render the same item, ``RenderPlan/WatcherID``) and acts through
+/// whichever of them is still live, so it outlives one placement moving onto another item.
 ///
 /// The chain resolves its item at each binding, after the binding's confirmation and after the
 /// previous binding's handler returned, so it acts on the item where it is then, never where it
-/// was when the chain started. Whether it is still the same item is the lifetime's call: once the
-/// lifetime ended (the item removed, re-pointed, or moved while its identity was ambiguous, even by
+/// was when the chain started. Whether it is still the same item is the lifetimes' call: once all
+/// of them ended (the item removed, re-pointed, or moved while its identity was ambiguous, even by
 /// the chain's own `removeState`), the origin is detached for good. Later bindings then see the
 /// item's last value and index from just before the change (so `[removeState, save]` saves the
 /// removed item's data), and state built-ins whose destination depends on the item halt the chain.
 @MainActor
 final class ActionOrigin {
-    private let lifetime: InstanceLifetime
+    /// The placements' lifetimes, in render order.
+    private let lifetimes: [InstanceLifetime]
     private let store: StateStore
-    /// Where the lifetime's instance is planned now.
-    private let locate: () -> RenderPlan.ItemScope?
+    /// Where a lifetime's instance is planned now.
+    private let locate: (InstanceLifetime) -> RenderPlan.ItemScope?
     private var snapshot: RepeatScope?
+    /// The lifetime the chain last acted through.
+    private var current: InstanceLifetime?
     private var detached = false
 
-    init(lifetime: InstanceLifetime, store: StateStore, locate: @escaping () -> RenderPlan.ItemScope?) {
-        self.lifetime = lifetime
+    init(lifetimes: [InstanceLifetime], store: StateStore, locate: @escaping (InstanceLifetime) -> RenderPlan.ItemScope?) {
+        self.lifetimes = lifetimes
         self.store = store
         self.locate = locate
+        current = lifetimes.first
         _ = target()
+    }
+
+    /// Whether one of the placements' lifetimes is live (always `false` once detached).
+    var isLive: Bool {
+        !detached && lifetimes.contains(where: \.isLive)
     }
 
     /// The lifetime the chain writes as (``FormSession/write(as:_:)``) while it is attached.
     var writer: InstanceLifetime? {
-        detached || !lifetime.isLive ? nil : lifetime
+        detached ? nil : lifetimes.first(where: \.isLive)
     }
 
-    /// The item now, or its last snapshot once the lifetime ended.
+    /// The item now, or its last snapshot once every lifetime ended.
     func target() -> ActionTarget {
-        if !detached, lifetime.isLive, let scope = locate() {
-            snapshot = RepeatScope(item: store.peek(at: scope.basePath), index: scope.index, basePath: scope.basePath)
-            return ActionTarget(scope: snapshot)
-        }
         if !detached {
+            for lifetime in lifetimes where lifetime.isLive {
+                guard let scope = locate(lifetime) else { continue }
+                current = lifetime
+                snapshot = RepeatScope(item: store.peek(at: scope.basePath), index: scope.index, basePath: scope.basePath)
+                return ActionTarget(scope: snapshot)
+            }
             detached = true
-            if let last = lifetime.lastScope { snapshot = last }
+            if let last = current?.lastScope { snapshot = last }
         }
         return ActionTarget(scope: snapshot.map { RepeatScope(item: $0.item, index: $0.index, basePath: nil) }, isDetached: true)
     }

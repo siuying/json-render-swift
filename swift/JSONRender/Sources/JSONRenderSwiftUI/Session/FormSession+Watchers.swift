@@ -8,10 +8,11 @@ extension FormSession {
     ///
     /// A watcher is an element, once per logical repeat item it renders in (an element shared by
     /// several parents, or placed under two repeats that reach the same array, is one watcher).
-    /// Each runs one chain at a time (a newer change cancels the older chain), holding the lifetime
-    /// of the instance it started from; its `$item` / `$index` params resolve, at each binding,
-    /// against where its item is then; and the chain stops once that lifetime ends, no instance of
-    /// it mounts (the element or its item is removed or hidden), or a new root is loaded.
+    /// Each runs one chain at a time (a newer change cancels the older chain), holding the lifetimes
+    /// of its placements (the instance it started from first); its `$item` / `$index` params
+    /// resolve, at each binding, against where its item is then, through a placement still live;
+    /// and the chain stops once all of those lifetimes ended, no instance of it mounts (the element
+    /// or its item is removed or hidden), or a new root is loaded.
     ///
     /// Only the plan's watched pointers are compared and only the instances of watchers of
     /// elements watching a changed one are checked; each element's triggered bindings are worked
@@ -45,26 +46,30 @@ extension FormSession {
             #endif
         }
         for (instance, watcher) in due.sorted(by: { $0.instance < $1.instance }) {
-            // A watcher in a repeat item acts for the item its first mounted instance renders now.
-            let lifetime = watcher.items.isEmpty ? nil : lifetime(at: plan.path(to: instance))
-            startWatcher(watcher, for: lifetime, bindings: triggered[watcher.key] ?? [])
+            // A watcher in a repeat item acts for the item its placements render now: through its
+            // first mounted instance, then through any other placement still rendering that item.
+            var origin: ActionOrigin?
+            if !watcher.items.isEmpty {
+                let others = (plan.watcherInstances[watcher] ?? []).filter { $0 != instance }
+                origin = self.origin(for: ([instance] + others).map { lifetime(at: plan.path(to: $0)) })
+            }
+            startWatcher(watcher, origin: origin, bindings: triggered[watcher.key] ?? [])
         }
         #if DEBUG
         watcherMountChecks += mounts.evaluated
         #endif
     }
 
-    private func startWatcher(_ watcher: RenderPlan.WatcherID, for lifetime: InstanceLifetime?, bindings: [ActionBinding]) {
+    private func startWatcher(_ watcher: RenderPlan.WatcherID, origin: ActionOrigin?, bindings: [ActionBinding]) {
         watchTasks[watcher]?.task.cancel()
         let id = UUID()
         let generation = generation
-        let origin = lifetime.map { origin(for: $0) }
         let task = Task { [weak self] in
             guard let self else { return }
             await actions.run(
                 bindings,
                 origin: origin,
-                while: { lifetime?.isLive != false && self.isWatcherCurrent(watcher, generation: generation) }
+                while: { origin?.isLive != false && self.isWatcherCurrent(watcher, generation: generation) }
             )
             if watchTasks[watcher]?.id == id { watchTasks[watcher] = nil }
         }

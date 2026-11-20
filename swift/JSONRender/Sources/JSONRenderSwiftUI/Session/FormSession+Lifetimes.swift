@@ -25,7 +25,13 @@ extension FormSession {
     /// The origin of an action chain for the instance whose lifetime is `lifetime`: its item, where
     /// the current plan has it, while the lifetime lives; the item's last snapshot after.
     func origin(for lifetime: InstanceLifetime) -> ActionOrigin {
-        ActionOrigin(lifetime: lifetime, store: store) { [weak self] in
+        origin(for: [lifetime])
+    }
+
+    /// The origin of a chain for one logical item rendered by several placements (a watcher's):
+    /// the item where the current plan has the first of their lifetimes that is still live.
+    func origin(for lifetimes: [InstanceLifetime]) -> ActionOrigin {
+        ActionOrigin(lifetimes: lifetimes, store: store) { [weak self] lifetime in
             guard let self, let instance = renderPlan.instance(at: lifetime.path) else { return nil }
             return renderPlan.instances[instance].scope
         }

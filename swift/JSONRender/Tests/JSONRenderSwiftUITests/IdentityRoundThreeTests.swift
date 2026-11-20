@@ -122,4 +122,39 @@ struct IdentityRoundThreeTests {
         #expect(session.localValues.value("value", at: draft("g1", 1)) == nil, "g1's keyless rows moved")
         #expect(session.localValues.value("value", at: draft("g2", 0)) == "g2 c")
     }
+
+    // MARK: C. Watchers with equivalent placements
+
+    final class Gate { var continuations: [CheckedContinuation<Void, Never>] = [] }
+
+    /// Under g1, g1's row renders twice: through `/groups/0/rows` (first, while g1 is at index 0)
+    /// and through `{ "$item": "rows" }`. Its watcher starts from the first placement and suspends;
+    /// reordering the groups moves that placement onto g2's rows, but g1's row still renders under
+    /// g1 through the other placement, so its chain finishes, for g1's row.
+    @Test func aWatcherSurvivesOneOfItsEquivalentPlacementsMoving() async {
+        let gate = Gate()
+        let session = FormSession(spec: screenSpec([
+            "root": ["type": "VStack", "children": ["groups"]],
+            "groups": ["type": "VStack", "repeat": ["statePath": "/groups", "key": "id"], "children": ["first", "rows"]],
+            "first": ["type": "VStack", "repeat": ["statePath": "/groups/0/rows", "key": "id"], "children": ["watcher"]],
+            "rows": ["type": "VStack", "repeat": ["statePath": ["$item": "rows"], "key": "id"], "children": ["watcher"]],
+            "watcher": ["type": "Text", "watch": ["/trigger": [
+                ["action": "wait"],
+                ["action": "setState", "params": ["statePath": ["$item": "seen"], "value": true]],
+            ]]],
+        ], state: ["groups": [["id": "g1", "rows": [["id": "r", "title": "g1 r"]]], ["id": "g2", "rows": [["id": "q", "title": "g2 q"]]]]]))
+        // g1's row under g1 (two placements), g1's row under g2 (`first` there), g2's row.
+        #expect(session.renderPlan.watchers(of: "/trigger").count == 3)
+        session.actions.register("wait") { _, _ in await withCheckedContinuation { gate.continuations.append($0) } }
+        session.store.set(true, at: "/trigger")
+        #expect(await eventually { gate.continuations.count == 3 })
+        let groups = session.store.peek(at: "/groups")?.arrayValue ?? []
+        session.store.set(.array(groups.reversed()), at: "/groups")
+        for continuation in gate.continuations { continuation.resume() }
+        gate.continuations = []
+        #expect(await eventually { session.store.peek(at: "/groups/1/rows/0/seen") == true }, "g1's row (now at index 1) is marked")
+        await settle()
+        #expect(session.store.peek(at: "/groups/0/rows/0/seen") == true, "g2's own watcher marks g2's row")
+        #expect(session.store.peek(at: "/groups/0/rows/0/id") == "q")
+    }
 }
