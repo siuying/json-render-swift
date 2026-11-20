@@ -48,12 +48,16 @@ private struct RouteView: View {
     @Environment(FormSession.self) private var session
 
     var body: some View {
-        if let child = session.planNode(at: stack)?.children.first(where: { $0.id == step }) {
-            ElementView(child: child, parent: stack)
-                .modifier(ScreenEnvironment())
-        } else {
-            UnknownRouteView()
+        Group {
+            if let child = session.planNode(at: stack)?.children.first(where: { $0.id == step }) {
+                ElementView(child: child, parent: stack)
+                    .modifier(ScreenEnvironment())
+            } else {
+                UnknownRouteView()
+            }
         }
+        // A back can only be made on a screen that has appeared (``FormSession/setNavigationPath(_:of:as:)``).
+        .onAppear { session.screenAppeared(step, in: stack) }
     }
 }
 

@@ -240,6 +240,115 @@ extension HostedNavigationTests {
 
 }
 
+extension HostedNavigationTests {
+    // MARK: Sheet content
+
+    /// A sheet's content renders in its own presentation with the session, registry and plan of the
+    /// view presenting it: its probe appears, its field shows and writes state, and it takes over
+    /// presenting the session's dialogs while it is on top.
+    @Test func aSheetsContentRendersInItsPresentation() async throws {
+        let probes = Probes()
+        let session = FormSession(spec: screenSpec([
+            "root": ["type": "VStack", "children": ["rootProbe", "sheet"]],
+            "rootProbe": Self.probe("root"),
+            "sheet": ["type": "Sheet", "props": ["isPresented": ["$bindState": "/ui/sheet"], "title": "Edit"], "children": ["sheetProbe", "nameProbe", "confirm"]],
+            "sheetProbe": Self.probe("sheet"),
+            "nameProbe": ["type": "Probe", "props": ["id": ["$template": "name=${/form/name}"]]],
+            "confirm": ["type": "Button", "props": ["label": "Confirm"], "on": ["press": [
+                "action": "setState", "params": ["statePath": "/confirmed", "value": true], "confirm": ["title": "Sure?", "message": "Really"],
+            ]]],
+        ], state: ["ui": ["sheet": false], "form": ["name": "Ada"]]))
+        let host = NavigationHost(JSONRenderView(session: session).jsonRenderRegistry(Self.registry(probes)))
+        defer { host.close() }
+        #expect(await host.until { probes.shown.contains("root") })
+        #expect(await host.until { session.dialogPresenters.count == 1 }, "\(session.dialogPresenters)")
+
+        session.store.set(true, at: "/ui/sheet")
+        #if canImport(UIKit)
+        let content = try await host.showPresentedContent()
+        #endif
+        #expect(await host.until { probes.shown.contains("sheet") }, "the sheet's content renders with the registry")
+        #expect(await host.until { probes.shown.contains("name=Ada") }, "and reads the session's state")
+        #expect(await host.until { session.dialogPresenters.count == 2 }, "the sheet presents dialogs while on top")
+
+        // A confirmation asked for in the sheet is presented by the sheet.
+        let chain = Task { await session.emit("press", from: "confirm", origin: session.lifetime(at: InstancePath(keys: ["root", "sheet", "confirm"]))) }
+        #expect(await host.until { session.confirmation != nil })
+        #if !canImport(UIKit)
+        #expect(await host.until { host.window.attachedSheet?.attachedSheet != nil }, "the alert hangs off the sheet")
+        #endif
+        session.resolveConfirmation(true)
+        await chain.value
+        #expect(session.store.peek(at: "/confirmed") == true)
+
+        session.store.set(false, at: "/ui/sheet")
+        #if canImport(UIKit)
+        // What a finished dismissal does with the presented view.
+        content.removeFromSuperview()
+        #endif
+        #expect(await host.until { session.dialogPresenters.count == 1 }, "the view presents dialogs again")
+    }
+
+    // MARK: Stream versus back
+
+    /// The system's back is on its way when the stream replaces the path: the late write-back about
+    /// the old path writes nothing, and the stack shows the streamed path.
+    @Test func aBackAfterTheStreamReplacedThePathWritesNothing() async throws {
+        let probes = Probes()
+        // Each screen's probe is its entry's id.
+        let session = FormSession(spec: Spec(json: Self.stackSpec().json.setting(["type": "Probe", "props": ["id": ["$item": "id"]]], at: "/elements/detailProbe")))
+        let host = NavigationHost(JSONRenderView(session: session).jsonRenderRegistry(Self.registry(probes)))
+        defer { host.close() }
+        #expect(await host.until { probes.shown.contains("home") })
+        session.store.set([NavigationTests.entry("a", name: "A"), NavigationTests.entry("b", name: "B")], at: "/nav/path")
+        #expect(await host.until { probes.shown.contains("b") })
+        #if canImport(UIKit)
+        #expect(await host.until { (try? host.navigationDepth()) == 3 })
+        // In one turn: UIKit pops the screen it shows, then the stream replaces the path before
+        // SwiftUI delivers the pop (SwiftUI then applies it to the new path).
+        try host.popNow()
+        #else
+        try await host.goBack()
+        #endif
+        session.store.set([NavigationTests.entry("c", name: "C"), NavigationTests.entry("d", name: "D")], at: "/nav/path")
+        await host.settle(seconds: 1)
+        let ids = session.store.peek(at: "/nav/path")?.arrayValue?.compactMap { $0["id"]?.stringValue }
+        #expect(ids == ["c", "d"], "a back about [a, b] is not applied to [c, d]: \(String(describing: ids))")
+        #if canImport(UIKit)
+        #expect(await host.until { probes.shown.contains("d") }, "the stack shows the session's path: \(probes.shown)")
+        #endif
+        // On macOS the back press is applied at once (it is no late callback there), and the stream
+        // replaces the path while the stack's pop transition runs: SwiftUI drops that change and
+        // shows the path from the next one on, so only the state is checked there.
+    }
+}
+
+#if os(macOS)
+extension HostedNavigationTests {
+    // MARK: Sidebar rows
+
+    /// Rows sharing a value (duplicate keys) and rows beside sections are selected by the table and
+    /// write their values.
+    @Test func aSidebarSelectsDuplicateAndDirectRows() async throws {
+        let session = FormSession(spec: screenSpec([
+            "split": ["type": "NavigationSplitView", "children": ["side", "detail"]],
+            "side": ["type": "List", "props": ["selection": ["$bindState": "/ui/selected"]], "children": ["all", "dupes"]],
+            "all": ["type": "Text", "props": ["content": "All"]],
+            "dupes": ["type": "Section", "props": ["header": "Groups"], "children": ["row"], "repeat": ["statePath": "/items", "key": "group"]],
+            "row": ["type": "Text", "props": ["content": ["$item": "n"]]],
+            "detail": ["type": "Text", "props": ["content": ["$template": "selected ${/ui/selected}"]]],
+        ], root: "split", state: ["ui": ["selected": .null], "items": [["group": "x", "n": "a"], ["group": "x", "n": "b"]]]))
+        let host = NavigationHost(JSONRenderView(session: session).jsonRenderRegistry(.screen))
+        defer { host.close() }
+        try await host.selectSidebarRow(0)
+        #expect(await host.until { session.store.peek(at: "/ui/selected") == "all" }, "a direct row beside a section")
+        let rows = try await host.sidebarRowCount()
+        try await host.selectSidebarRow(rows - 1)
+        #expect(await host.until { session.store.peek(at: "/ui/selected") == "x" }, "the second of two rows sharing a value")
+    }
+}
+#endif
+
 /// A window hosting a view, with the platform's way of going back, switching tabs and dismissing
 /// a sheet as the system does.
 @MainActor
@@ -247,6 +356,8 @@ final class NavigationHost {
     #if canImport(UIKit)
     private let window: UIWindow
     private let controller: UIHostingController<AnyView>
+    /// The hosting controller (for view-hierarchy checks).
+    var rootController: UIViewController { controller }
     #else
     let window: NSWindow
     private let view: NSHostingView<AnyView>
@@ -288,6 +399,18 @@ final class NavigationHost {
         return condition()
     }
 
+    /// Runs the main run loop for `seconds`, laying out.
+    func settle(seconds: Double) async {
+        for _ in 0..<Int(seconds / 0.02) {
+            #if canImport(UIKit)
+            controller.view.layoutIfNeeded()
+            #else
+            view.layoutSubtreeIfNeeded()
+            #endif
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
     /// The system back button (macOS) or the navigation controller popping (iOS).
     func goBack() async throws {
         #if canImport(UIKit)
@@ -311,6 +434,11 @@ final class NavigationHost {
         })
         table.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
     }
+
+    /// The rows of the first natively selecting list's table (section headers included).
+    func sidebarRowCount() async throws -> Int {
+        try #require(await find { Self.subviews(of: self.view).compactMap { $0 as? NSTableView }.first { $0.numberOfRows > 0 } }).numberOfRows
+    }
     #endif
 
     #if !canImport(UIKit)
@@ -323,15 +451,53 @@ final class NavigationHost {
     #endif
 
     #if canImport(UIKit)
-    /// Selects the tab titled `title` as a tap on the tab bar does.
+    /// Selects the tab titled `title` as UIKit handles a tap on the tab bar: asks the controller's
+    /// delegate (SwiftUI) whether to select it, selects it and tells the delegate. SwiftUI uses
+    /// `UITab`s on some iOS versions and view controllers with tab bar items on others (iOS 26.1);
+    /// both are handled.
     func selectTab(titled title: String) async throws {
         let tabs = try #require(await find { Self.all(UITabBarController.self, in: self.controller).first })
-        let tab = try #require(tabs.tabs.first { $0.title == title })
-        let previous = tabs.selectedTab
-        if tabs.delegate?.tabBarController?(tabs, shouldSelectTab: tab) != false {
-            tabs.selectedTab = tab
-            tabs.delegate?.tabBarController?(tabs, didSelectTab: tab, previousTab: previous)
+        if let tab = tabs.tabs.first(where: { $0.title == title }) {
+            let previous = tabs.selectedTab
+            if tabs.delegate?.tabBarController?(tabs, shouldSelectTab: tab) != false {
+                tabs.selectedTab = tab
+                tabs.delegate?.tabBarController?(tabs, didSelectTab: tab, previousTab: previous)
+            }
+            return
         }
+        let controllers = tabs.viewControllers ?? []
+        let selected = try #require(controllers.first { $0.tabBarItem.title == title }, "tabs \(controllers.map { $0.tabBarItem.title ?? "-" })")
+        if tabs.delegate?.tabBarController?(tabs, shouldSelect: selected) != false {
+            tabs.selectedViewController = selected
+            tabs.delegate?.tabBarController?(tabs, didSelect: selected)
+        }
+    }
+
+    /// The controller presented over the host (a sheet's), if any.
+    var presented: UIViewController? { controller.presentedViewController }
+
+    /// Lays out the presented controller's view in the host's window. The SwiftPM test bundle runs
+    /// in a bare `xctest` process (no `UIApplication`, no scene), where UIKit starts a presentation
+    /// but never finishes its transition, so the presented content is never put in a window; this
+    /// puts it there, so its views render and appear as they would once presented.
+    @discardableResult
+    func showPresentedContent() async throws -> UIView {
+        let presented = try #require(await find { self.controller.presentedViewController })
+        presented.view.frame = window.bounds
+        window.addSubview(presented.view)
+        presented.view.layoutIfNeeded()
+        return presented.view
+    }
+
+    /// How many screens the first navigation controller holds.
+    func navigationDepth() throws -> Int {
+        try #require(Self.all(UINavigationController.self, in: controller).max { $0.viewControllers.count < $1.viewControllers.count }).viewControllers.count
+    }
+
+    /// Pops the top screen of the first navigation controller with more than one, right now.
+    func popNow() throws {
+        let navigation = try #require(Self.all(UINavigationController.self, in: controller).first { $0.viewControllers.count > 1 })
+        navigation.popViewController(animated: false)
     }
     #endif
 

@@ -482,13 +482,30 @@ struct NavigationRoundOneTests {
         let session = FormSession(spec: NavigationTests.stackSpec(path: [NavigationTests.entry("a"), NavigationTests.entry("b")]))
         let lifetime = session.lifetime(at: Self.stack)
         let observed = session.navigationPath(of: Self.stack)
+        session.screenAppeared(observed[1], in: Self.stack)
         session.store.set([NavigationTests.entry("c"), NavigationTests.entry("d")], at: "/nav/path")
         session.setNavigationPath(Array(observed.prefix(1)), of: Self.stack, as: lifetime)
         #expect(session.store.peek(at: "/nav/path") == [NavigationTests.entry("c"), NavigationTests.entry("d")])
-        // A current one pops.
+    }
+
+    /// A back is made on the screen shown: applied to the new path (SwiftUI rebases a late pop onto
+    /// the path it has now), it is refused while the screen on top never appeared, and applied
+    /// once it did.
+    @Test func aBackIsAppliedOnlyFromTheScreenShown() {
+        let session = FormSession(spec: NavigationTests.stackSpec(path: [NavigationTests.entry("c"), NavigationTests.entry("d")]))
+        let lifetime = session.lifetime(at: Self.stack)
         let current = session.navigationPath(of: Self.stack)
+        let refusals = session.navigationRefusals
+        session.setNavigationPath(Array(current.prefix(1)), of: Self.stack, as: lifetime)
+        #expect(session.store.peek(at: "/nav/path") == [NavigationTests.entry("c"), NavigationTests.entry("d")])
+        #expect(session.navigationRefusals == refusals + 1, "the stack is told to show the session's path again")
+        session.screenAppeared(current[1], in: Self.stack)
         session.setNavigationPath(Array(current.prefix(1)), of: Self.stack, as: lifetime)
         #expect(session.store.peek(at: "/nav/path") == [NavigationTests.entry("c")])
+        // A screen pushed again with the same id is a new screen: it must appear again.
+        session.store.set([NavigationTests.entry("c"), NavigationTests.entry("d")], at: "/nav/path")
+        session.setNavigationPath(Array(current.prefix(1)), of: Self.stack, as: lifetime)
+        #expect(session.store.peek(at: "/nav/path")?.arrayValue?.count == 2)
     }
 
     // MARK: 14. Sidebar selection

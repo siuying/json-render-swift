@@ -78,6 +78,8 @@ private struct SheetContent: View {
         }
         .modifier(ScreenEnvironment())
         .modifier(DetentsModifier(detents: detents))
+        // On top of the view presenting it, the sheet presents the session's dialogs.
+        .modifier(SessionDialogs(session: session))
         .environment(session)
     }
 }

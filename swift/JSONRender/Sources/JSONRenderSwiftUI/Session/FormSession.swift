@@ -112,6 +112,15 @@ public final class FormSession {
     public var alert: AlertRequest?
     /// Confirmation requested by an action's `confirm`; presented by ``JSONRenderView``.
     public private(set) var confirmation: ConfirmationRequest?
+    /// Destination lifetimes whose screens appeared, and per stack the placeholder entries that did
+    /// (``setNavigationPath(_:of:as:)``).
+    @ObservationIgnored var shownScreens: Set<UInt64> = []
+    @ObservationIgnored var shownPlaceholders: [InstancePath: Set<InstancePath.Step>] = [:]
+    /// Back write-backs refused (observed by stacks, so they show the session's path again).
+    var navigationRefusals = 0
+    /// The places showing the session that can present its dialogs, in the order they appeared:
+    /// the last one presents (``SessionDialogs``).
+    var dialogPresenters: [PolicyRegistrationID] = []
     /// Host actions currently executing (e.g. `"submit"` while the handler awaits). An
     /// action stays listed until every concurrent run of it has finished.
     public var runningActions: Set<String> { Set(runningCounts.keys) }

@@ -42,38 +42,7 @@ public struct JSONRenderView: View {
             }
         }
         .environment(session)
-        .alert(
-            session.alert?.title ?? "",
-            isPresented: Binding(
-                get: { session.alert != nil },
-                set: { if !$0 { session.alert = nil } }
-            ),
-            presenting: session.alert,
-            actions: { _ in Button("OK", role: .cancel) {} },
-            message: { alert in
-                if let message = alert.message { Text(message) }
-            }
-        )
-        .alert(
-            session.confirmation?.title ?? "",
-            isPresented: Binding(
-                get: { session.confirmation != nil },
-                // Deferred so a button's own resolution always wins over dismissal.
-                set: { presented in
-                    if !presented { Task { @MainActor in session.resolveConfirmation(false) } }
-                }
-            ),
-            presenting: session.confirmation,
-            actions: { request in
-                Button(request.confirmLabel, role: request.isDestructive ? .destructive : nil) {
-                    session.resolveConfirmation(true)
-                }
-                Button(request.cancelLabel, role: .cancel) {
-                    session.resolveConfirmation(false)
-                }
-            },
-            message: { request in Text(request.message) }
-        )
+        .modifier(SessionDialogs(session: session))
     }
 
     /// Hands environment-provided handlers to the session's (unobserved) dispatcher.
@@ -81,6 +50,57 @@ public struct JSONRenderView: View {
         session.actions.environmentHandlers = actionHandlers
         let openURL = openURL
         session.openURLAction = { openURL($0) }
+    }
+}
+
+/// Presents the alerts and confirmation dialogs a session's actions request, from the topmost of
+/// the places showing the session: the ``JSONRenderView``, or the content of the sheet presented on
+/// top of it (a view that is presenting a sheet can't present an alert, so a confirmation asked
+/// for by a button in a sheet is presented by the sheet). Each place registers while it is shown;
+/// the last one registered presents.
+struct SessionDialogs: ViewModifier {
+    let session: FormSession
+    @State private var id = PolicyRegistrationID.next()
+
+    func body(content: Content) -> some View {
+        let session = session
+        let id = id
+        let presents = { session.dialogPresenters.last == id }
+        content
+            .onAppear { session.dialogPresenters.append(id) }
+            .onDisappear { session.dialogPresenters.removeAll { $0 == id } }
+            .alert(
+                session.alert?.title ?? "",
+                isPresented: Binding(
+                    get: { session.alert != nil && presents() },
+                    set: { if !$0 { session.alert = nil } }
+                ),
+                presenting: session.alert,
+                actions: { _ in Button("OK", role: .cancel) {} },
+                message: { alert in
+                    if let message = alert.message { Text(message) }
+                }
+            )
+            .alert(
+                session.confirmation?.title ?? "",
+                isPresented: Binding(
+                    get: { session.confirmation != nil && presents() },
+                    // Deferred so a button's own resolution always wins over dismissal.
+                    set: { presented in
+                        if !presented { Task { @MainActor in session.resolveConfirmation(false) } }
+                    }
+                ),
+                presenting: session.confirmation,
+                actions: { request in
+                    Button(request.confirmLabel, role: request.isDestructive ? .destructive : nil) {
+                        session.resolveConfirmation(true)
+                    }
+                    Button(request.cancelLabel, role: .cancel) {
+                        session.resolveConfirmation(false)
+                    }
+                },
+                message: { request in Text(request.message) }
+            )
     }
 }
 

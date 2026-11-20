@@ -304,8 +304,10 @@ extension FormSession {
     /// The path a rendered `NavigationStack` shows: one step per planned entry of its path, in
     /// order (the entry's destination and identity; an entry whose route no destination declares
     /// has an empty key and shows a placeholder). Only entries the plan covers, within the render
-    /// limits. Observes the path in state, so the stack re-renders when it changes.
+    /// limits. Observes the path in state (and refused write-backs), so the stack re-renders when it
+    /// changes.
     func navigationPath(of stack: InstancePath) -> [InstancePath.Step] {
+        _ = navigationRefusals
         let plan = renderPlan
         guard let instance = plan.instance(at: stack), let source = plan.source(of: instance), source.kind == .navigationStack else { return [] }
         _ = store.value(at: source.pointer)
@@ -316,18 +318,44 @@ extension FormSession {
         return source.items.map { InstancePath.Step(key: destinations[$0] ?? "", item: $0) }
     }
 
+    /// A screen of the stack at `stack` (the destination or placeholder of the entry `step`) appeared.
+    func screenAppeared(_ step: InstancePath.Step, in stack: InstancePath) {
+        if step.key.isEmpty {
+            shownPlaceholders[stack, default: []].insert(step)
+        } else {
+            let lifetime = lifetime(at: stack.appending(step.key, item: step.item))
+            if lifetime.isLive { shownScreens.insert(lifetime.id) }
+        }
+    }
+
+    /// Whether the screen of `step` on the stack at `stack` has appeared (its current lifetime's).
+    private func hasAppeared(_ step: InstancePath.Step, in stack: InstancePath) -> Bool {
+        if step.key.isEmpty { return shownPlaceholders[stack]?.contains(step) == true }
+        return shownScreens.contains(lifetime(at: stack.appending(step.key, item: step.item)).id)
+    }
+
     /// The system popped a rendered stack's screens (the back button or gesture) down to `path`,
-    /// what is left of the path the view showed: writes the path, as the stack's handle. Done only
-    /// when `path` is a shorter prefix of the path the stack shows now (``navigationPath(of:)``),
-    /// entry by entry, so a late callback about a path the stream or the host has since replaced
-    /// writes nothing. A longer path is never written from the view.
+    /// what is left of the path the view showed: writes the path, as the stack's handle. A back is
+    /// made on the screen the user sees, so the write-back is applied only when
+    /// - `path` is a shorter prefix of the path the stack has now (``navigationPath(of:)``), entry by
+    ///   entry, and
+    /// - the screen on top of that path has appeared: a back that started on another screen (the
+    ///   stream or the host replaced the path while the system's callback was on its way, and SwiftUI
+    ///   applied it to the new path) writes nothing.
+    /// A refused write-back makes the stack show the session's path again. A longer path is never
+    /// written from the view.
     func setNavigationPath(_ path: [InstancePath.Step], of stack: InstancePath, as lifetime: InstanceLifetime) {
         let plan = renderPlan
         guard lifetime.isLive, let instance = plan.instance(at: stack), let source = plan.source(of: instance),
               source.kind == .navigationStack, let entries = store.peek(at: source.pointer)?.arrayValue else { return }
         let current = navigationPath(of: stack)
-        guard path.count < current.count, current.starts(with: path) else {
-            if path != current { Logger.jsonRender.info("stack \(stack.description, privacy: .public): a back callback for a path that changed meanwhile is ignored") }
+        shownScreens = shownScreens.filter { localValues.live($0) != nil }
+        shownPlaceholders[stack] = shownPlaceholders[stack]?.intersection(current)
+        guard path.count < current.count, current.starts(with: path), let top = current.last, hasAppeared(top, in: stack) else {
+            if path != current {
+                Logger.jsonRender.info("stack \(stack.description, privacy: .public): a back that didn't start on the screen shown now is ignored")
+                navigationRefusals &+= 1
+            }
             return
         }
         write(as: lifetime) { store.set(.array(Array(entries.prefix(path.count))), at: source.pointer) }
