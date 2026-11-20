@@ -258,6 +258,63 @@ struct IdentityRegressionTests {
         #expect(pings == [["row": ["id": "r1"]], ["row": ["id": "r2"]]])
     }
 
+    // MARK: 8. Sectioned pagination
+
+    /// A list whose limit admits its trailing Section but none of that section's rows: the list is
+    /// not complete, so the preceding section's last row doesn't load more; once the limit admits
+    /// them, the trailing section's last row does.
+    @Test func aTrailingSectionWhoseRowsAreCutKeepsTheListFromLoading() async {
+        let session = FormSession(spec: screenSpec([
+            "root": ["type": "List", "on": ["endReached": ["action": "loadMore"]], "children": ["first", "second"]],
+            "first": ["type": "Section", "repeat": ["statePath": "/rows", "key": "id"], "children": ["row"]],
+            "second": ["type": "Section", "repeat": ["statePath": "/more", "key": "id"], "children": ["row"]],
+            "row": ["type": "Text", "props": ["content": ["$item": "id"]]],
+        ], state: ["rows": [["id": "a"], ["id": "b"]], "more": [["id": "c"], ["id": "d"]]]), renderLimits: RenderLimits(maxElements: 5))
+        let plan = session.renderPlan
+        #expect(plan.cut == [4], "only the trailing section is cut: \(plan.cut)")
+        var loads = 0
+        session.actions.register("loadMore") { _, _ in loads += 1 }
+        let host = ScreenHosting.host(session)
+        defer { host.close() }
+        await settle()
+        host.layout()
+        await settle()
+        #expect(loads == 0)
+        session.renderLimits = .standard
+        host.layout()
+        #expect(await eventually { loads == 1 }, "the trailing section's rows complete the list")
+    }
+
+    /// The list is cut after its only item section, whose last row is on screen: clearing the cut
+    /// (a higher limit) loads more without the row reappearing.
+    @Test func clearingTheListsCutWhileItsLastRowStaysOnScreenLoads() async {
+        var elements: [String: JSONValue] = [
+            "items": ["type": "Section", "repeat": ["statePath": "/rows", "key": "id"], "children": ["row"]],
+            "row": ["type": "Text", "props": ["content": ["$item": "title"]]],
+        ]
+        var children: [JSONValue] = ["items"]
+        for index in 0..<20 {
+            elements["more\(index)"] = ["type": "Section", "children": []]
+            children.append(.string("more\(index)"))
+        }
+        elements["root"] = ["type": "List", "on": ["endReached": ["action": "loadMore"]], "children": .array(children)]
+        let session = FormSession(
+            spec: screenSpec(elements, state: ["rows": [["id": "a", "title": "A"], ["id": "b", "title": "B"]]]),
+            renderLimits: RenderLimits(maxElements: 6)
+        )
+        var loads = 0
+        session.actions.register("loadMore") { _, _ in loads += 1 }
+        let host = ScreenHosting.host(session)
+        defer { host.close() }
+        await settle()
+        host.layout()
+        await settle()
+        #expect(loads == 0, "the list is cut")
+        session.renderLimits = .standard
+        host.layout()
+        #expect(await eventually { loads == 1 })
+    }
+
     // MARK: 9. Detached writes that don't depend on the item
 
     /// After its keyed row is removed, a chain may still write to a literal path, with the row's

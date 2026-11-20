@@ -120,14 +120,26 @@ extension FormSession {
         containerTasks[chain] = (id, task)
     }
 
+    /// Whether every row of the collection at `container` is planned: neither its own children nor,
+    /// in a `List`, the rows of any of its `Section`s (a trailing one included) are cut off by the
+    /// render limits. Reading it observes those cut-offs, so an end trigger re-checks when a limit
+    /// change clears one while its row stays on screen.
+    func collectionIsComplete(_ container: InstancePath) -> Bool {
+        guard let node = planNode(at: container), !node.isCut else { return false }
+        for child in node.children where spec?.elements[child.key]?.type == "Section" {
+            if planNode(at: container.appending(child.key, item: child.item))?.isCut == true { return false }
+        }
+        return true
+    }
+
     /// A container's last visible row appeared (`last`, its full path, inside the container or one
     /// of its sections): runs its `endReached` bindings, once per distinct last row and row count
     /// (per container lifetime), superseding a run still in progress. Nothing runs while the
-    /// container, or any container between it and the row, has children cut off by the render
-    /// limits: more items could not show.
+    /// collection is incomplete (``collectionIsComplete(_:)``) or any container between it and the
+    /// row has children cut off: more items could not show.
     func containerEndReached(key: String, container lifetime: InstanceLifetime, last: InstancePath, count: Int) {
         let path = lifetime.path
-        guard lifetime.isLive, last.count > path.count else { return }
+        guard lifetime.isLive, last.count > path.count, collectionIsComplete(path) else { return }
         for depth in path.count..<last.count {
             let ancestor = InstancePath(scope: last.scope, steps: Array(last.steps.prefix(depth)))
             if planNode(at: ancestor)?.isCut != false { return }

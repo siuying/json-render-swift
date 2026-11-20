@@ -27,8 +27,11 @@ struct ListChildren: View {
         let entries = visible.map { Entry(child: $0, id: parent.appending($0.key, item: $0.item)) }
         let isSection = { (child: PlannedChild) in session.spec?.elements[child.key]?.type == "Section" }
         // `endReached` follows the last item row (rows from a repeat; a loading or footer row
-        // doesn't count): here, or in the last Section that has item rows.
+        // doesn't count): here, or in the last Section that has item rows; and only while every
+        // row of the list, every Section's included, is planned (observed, so a limit change that
+        // completes the list re-arms a last row that stays on screen).
         let endsHere = rows.endReachedContainer == parent
+        let complete = parent == rows.list.path ? session.collectionIsComplete(parent) : rows.endIsComplete
         let itemRows = visible.filter { $0.item != nil && !isSection($0) }
         let lastSection = endsHere && itemRows.isEmpty
             ? visible.last { section in
@@ -45,18 +48,20 @@ struct ListChildren: View {
                 if isSection(child) {
                     ElementView(child: child, parent: parent)
                         .environment(\.jsonRenderListRows, rows.endingIn(
-                            child.id == lastSection?.id ? parent.appending(child.key, item: child.item) : nil
+                            child.id == lastSection?.id ? parent.appending(child.key, item: child.item) : nil,
+                            complete: complete
                         ))
                 } else {
-                    row(child, isLast: child.id == last?.id, count: count)
+                    row(child, isLast: complete && child.id == last?.id, count: count)
                 }
             }
         } else {
             ForEach(entries) { entry in
-                row(entry.child, isLast: entry.child.id == last?.id, count: count)
+                row(entry.child, isLast: complete && entry.child.id == last?.id, count: count)
             }
         }
     }
+
 
     private func row(_ child: PlannedChild, isLast: Bool, count: Int) -> some View {
         ListRow(child: child, parent: parent, rows: rows)

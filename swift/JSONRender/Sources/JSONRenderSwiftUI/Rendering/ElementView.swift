@@ -108,9 +108,11 @@ public struct ElementChildren: View {
                     // A hidden or filtered row renders nothing and never appears: follow the last
                     // row that does.
                     let last = session.lastVisibleRow(of: node, parent: parent)?.id
+                    let complete = session.collectionIsComplete(parent)
                     ForEach(node.children) { child in
                         ElementView(child: child, parent: parent)
-                            .modifier(EndReachedTrigger(isLast: child.id == last && !node.isCut) {
+                            .modifier(EndReachedTrigger(isLast: complete && child.id == last) {
+
                                 lastChildAppeared(parent.appending(child.key, item: child.item), node.rowCount)
                             })
                     }

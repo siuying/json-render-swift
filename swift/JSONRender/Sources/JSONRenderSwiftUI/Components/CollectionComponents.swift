@@ -52,6 +52,9 @@ struct ListRows {
     /// The container (the list, or its last `Section`) whose last visible row runs the list's
     /// `endReached`; `nil` when the list doesn't declare it.
     var endReachedContainer: InstancePath?
+    /// Whether every row of the list is planned (``FormSession/collectionIsComplete(_:)``), as the
+    /// list worked it out for its sections.
+    var endIsComplete = true
     var lastRowAppeared: (@MainActor (_ last: InstancePath, _ count: Int) -> Void)?
 
     /// The value a row stores in `selection`: its item's repeat key value, its index when the
@@ -77,10 +80,12 @@ struct ListRows {
         }
     }
 
-    /// These rows with `endReached` following the last visible row of `container` (`nil`: none).
-    func endingIn(_ container: InstancePath?) -> ListRows {
+    /// These rows with `endReached` following the last visible row of `container` (`nil`: none),
+    /// of a list that is `complete`.
+    func endingIn(_ container: InstancePath?, complete: Bool) -> ListRows {
         var copy = self
         copy.endReachedContainer = container
+        copy.endIsComplete = complete
         return copy
     }
 
@@ -164,6 +169,7 @@ extension ListComponent {
         )
         if let value = selection?.wrappedValue {
             rows.selectedRow = context.session.selectedListRow(list: context.path, value: value, tapped: memory.tappedPath)
+
         }
         if element.on["endReached"] != nil {
             let context = context
