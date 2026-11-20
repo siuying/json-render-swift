@@ -285,7 +285,11 @@ the enclosing item of an `$item` one, so one template over `/todos` and `/done` 
 keys, two `repeat` elements over one array share their items' watchers, and a nested watcher keeps its identity when
 its group moves. `ElementView` re-resolves its scope from
 the current plan and renders nothing once its instance is gone. Validation eligibility is plan membership, never
-which lazy rows exist. Streamed state merges arrays the previous plan expands with a key by key (`StateMerge`).
+which lazy rows exist. Streamed state merges arrays the previous plan expands with a key by key (`StateMerge`), at any depth: the plan's
+source pointers are live-state locations, and the merge recurses with live indices, so a nested array is found through
+its parent's matched item. In a keyed array, ambiguous items (no usable key, or a key listed twice in the live state,
+the old seed or the new seed) never pair with another item: the user's stand while the seed's ambiguous items are
+unchanged or only appended to, else the seed's replace them. The order is built in one linear interleave.
 
 Collections: a `List` filters hidden rows itself and gives every row exactly one view (and wraps rows in the
 row modifier for tap/selection/swipe), so SwiftUI creates rows lazily; lazy stacks and `LazyVGrid` are lazy through
