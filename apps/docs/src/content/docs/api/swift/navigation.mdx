@@ -5,7 +5,7 @@ description: The Swift side of navigation in swiftui-screen specs - FormSession.
 
 import { Aside } from "@astrojs/starlight/components";
 
-Navigation in a `swiftui-screen` spec is state: a `NavigationStack`'s `path`, a `TabView`'s `selection` and a `Sheet`'s `isPresented` or `item` live at the pointers the spec binds. The navigation actions `push`, `pop`, `popToRoot`, `selectTab`, `present` and `dismiss` are validated writes to that state. This page covers the Swift API around them. [Navigation and Presentation](/json-render-swift/screens/navigation/) describes the behaviour from the spec author's side.
+Navigation in a `swiftui-screen` spec is state: a `NavigationStack`'s `path`, a `TabView`'s `selection` and a `Sheet`'s `isPresented` or `item` live at the pointers the spec binds. The navigation actions `push`, `pop`, `popToRoot`, `selectTab`, `present` and `dismiss` are validated writes to that state, in a session with [screen semantics](/json-render-swift/api/swift/form-session/#screen-semantics): one a `JSONRenderView` renders with `ComponentRegistry.screen`, or one you create with `FormSession(spec:screenSemantics: true)`. Without them (plain forms) those names are ordinary host actions. This page covers the Swift API around them. [Navigation and Presentation](/json-render-swift/screens/navigation/) describes the behaviour from the spec author's side.
 
 ## Navigation state
 
@@ -62,7 +62,7 @@ Performs a navigation action the way the built-in does, as one state write (dism
 
 ### Intercepting navigation
 
-A host handler registered under a navigation action's name, with [`onJSONRenderAction(_:perform:)`](/json-render-swift/api/swift/json-render-view/#onjsonrenderaction) or [`session.actions.register(_:handler:)`](/json-render-swift/api/swift/action-dispatcher/), takes precedence over the built-in. It receives the resolved params plus the target the built-in resolved for the element that ran the action:
+In a session with screen semantics, a host handler registered under a navigation action's name, with [`onJSONRenderAction(_:perform:)`](/json-render-swift/api/swift/json-render-view/#onjsonrenderaction) or [`session.actions.register(_:handler:)`](/json-render-swift/api/swift/action-dispatcher/), takes precedence over the built-in. It receives the resolved params plus the target the built-in resolved for the element that ran the action:
 
 | Param | Value |
 |---|---|
@@ -132,11 +132,11 @@ Some refusals don't throw, because nothing is wrong with the action itself: the 
 
 ## Submitting from a screen
 
-The screen catalog's `submit` validates the fields of the screen the element that ran it is on: the nearest enclosing `Sheet`, pushed `NavigationDestination`, `Tab` or `NavigationSplitView` column, else the whole spec. Inside that scope it skips fields on a nested sheet or pushed screen and fields in a `Tab` that isn't shown. Its `scope` param names an element (a `Form` or `Section` included) whose fields to validate instead; a name that isn't rendered is logged and the default scope applies. `session.perform("submit", params:)` from your code has no element behind it: it validates the whole spec except fields in sheets, on pushed screens and in tabs that aren't shown. [`FormSession.validateAll()`](/json-render-swift/api/swift/form-session/#validateall) still validates every visible field. See [Submitting one screen](/json-render-swift/screens/navigation/#submitting-one-screen).
+With screen semantics, `submit` validates the fields of the screen the element that ran it is on: the nearest enclosing `Sheet`, pushed `NavigationDestination`, `Tab` or `NavigationSplitView` column, else the whole spec. Inside that scope it skips fields on a nested sheet or pushed screen and fields in a `Tab` that isn't shown. Its `scope` param names an element (a `Form` or `Section` included) whose fields to validate instead; a name that isn't rendered is logged and the default scope applies. `session.perform("submit", params:)` from your code has no element behind it: it validates the whole spec except fields in sheets, on pushed screens and in tabs that aren't shown. [`FormSession.validateAll()`](/json-render-swift/api/swift/form-session/#validateall) still validates every visible field. See [Submitting one screen](/json-render-swift/screens/navigation/#submitting-one-screen).
 
 ## Running actions for a screen
 
-Chains act for the instance whose event ran them. A chain from a pushed screen or a sheet stops once something else pops or dismisses it; one that dismisses its own sheet goes on (`[dismiss, save]` saves). [`FormSession.emit(_:from:datum:)`](/json-render-swift/api/swift/form-session/#emit_fromdatum) runs an element's bindings as its first rendered instance, and dispatches nothing for an element in a `Sheet` or on a pushed screen that isn't rendered.
+Chains act for the instance whose event ran them. A chain from a pushed screen, a sheet, a `Tab` or a split-view column stops once something else pops or dismisses it, or a spec update removes it; one that dismisses its own sheet goes on (`[dismiss, save]` saves). Switching tabs or hiding a column stops nothing: every tab and column stays part of the session whatever is shown. [`FormSession.emit(_:from:datum:)`](/json-render-swift/api/swift/form-session/#emit_fromdatum) runs an element's bindings as its first rendered instance, and dispatches nothing for an element in a `Sheet`, on a pushed screen, in a `Tab` or in a split-view column that isn't rendered.
 
 ## Next
 

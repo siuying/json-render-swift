@@ -5,18 +5,19 @@ description: What an app that renders forms notices when it updates to the relea
 
 This page is for apps that render forms: specs generated with the `swiftui` catalog, shown by `JSONRenderView` with `ComponentRegistry.standard`. The release that adds the [screen catalog](/json-render-swift/screens/), `repeat` lists and navigation keeps the forms catalog, its prompt and the API you call. The runtime underneath now bounds how much of a spec it renders, plans each element instance once for rendering, validation and `watch`, and refuses some hostile input.
 
-Most forms render and behave exactly as before. The differences below show up only with specs that nest more than 16 levels, list fields under components that don't render children, use `repeat`, bind a navigation action name, or write far past the end of an array. A few affect custom components and state observers.
+Most forms render and behave exactly as before. The differences below show up only with specs that nest more than 16 levels, list fields under components that don't render children, use `repeat`, or write far past the end of an array. A few affect custom components and state observers.
 
 ## What stays the same
 
 - **The forms catalog.** The same components, props, events, actions and check types. `validateSpec` and `autoFixSpec` report the same issues for a forms spec: the new checks (a `repeat` path with a non-canonical index, navigation warnings) apply only to catalogs that declare `repeat` or `NavigationStack`.
 - **The system prompt.** The forms prompt is byte for byte the same, so generation doesn't change.
 - **The spec format** and the [JSONL stream](/json-render-swift/streaming/). `SpecStreamCompiler` is unchanged.
-- **The public API.** Nothing was removed, renamed or deprecated. New parameters have defaults, so existing calls compile: `FormSession(spec:validators:renderLimits:)`, `register(_:acceptsChildren:content:)`, `.jsonRenderComponent(_:acceptsChildren:content:)`, and `Validation.run(..., scope:)`. `FieldValidation.path` is now a read-only `var` instead of a `let`.
+- **The public API.** Nothing was removed, renamed or deprecated. New parameters have defaults, so existing calls compile: `FormSession(spec:validators:renderLimits:screenSemantics:)`, `register(_:acceptsChildren:content:)`, `.jsonRenderComponent(_:acceptsChildren:content:)`, and `Validation.run(..., scope:)`. `FieldValidation.path` is now a read-only `var` instead of a `let`.
 - **Session behaviour.** These scenarios produce the same results as the previous release, checked by tests that replay them through the public API:
   - `change`, `blur` and `submit` validation, including cross-field checks, `requiredIf` and hidden fields;
   - every visible field that has been validated is re-checked on each state change, plus `validateOn: "change"` fields whose value changed;
-  - `submit` in a spec without navigation validates every visible field, including fields beside the `Form` (a `Form` is not a boundary); a throwing handler runs `onError`;
+  - `submit` validates every visible field, including fields beside the `Form` (a `Form` is not a boundary), and passes every param to your handler unchanged, a param named `scope` included; a throwing handler runs `onError`;
+  - the action names `push`, `pop`, `popToRoot`, `selectTab`, `present` and `dismiss` are ordinary host actions: a handler you register under one of them gets the resolved params unchanged (a `$target` param included), and without a handler the action is logged and ignored and the chain goes on;
   - `resetForm`, with and without `statePath`;
   - same-root streamed updates merge new state without overwriting what the user entered;
   - assigning a spec equal to the current one does nothing (it is now a constant-time check);
@@ -92,16 +93,6 @@ This renders three `Guest` lines where the previous release rendered one. A fiel
 
 A `statePath` with an index written non-canonically, such as `/groups/01/rows`, renders nothing. This also applies to `repeat` in PDF specs, which the previous release rendered; the TypeScript validator reports it as `invalid_repeat` for catalogs that declare `repeat`. See [Lists and repeat](/json-render-swift/screens/lists/).
 
-### Navigation action names
-
-`push`, `pop`, `popToRoot`, `selectTab`, `present` and `dismiss` are now built-in actions. Before, a binding to one of these names with no host handler logged `No handler registered for action` and completed: the chain went on and `onSuccess` ran. Now the action looks for a `NavigationStack`, `TabView` or `Sheet`. A forms spec has none, so the action throws a `NavigationError` (for example `dismiss: no Sheet "editor"`): the binding's `onError` runs with that message in `$error.message`, or, without `onError`, the chain stops and the failure is logged.
-
-A handler you register under one of these names still runs first and gets the same params as before. The forms validator reports these names as `unknown_action` unless you pass them in `hostActions`. See [Navigation actions](/json-render-swift/actions/#navigation-actions).
-
-### `submit` reads a `scope` param
-
-Before, `submit` passed every param through to your handler and validated every visible field. Now a `scope` param that names a rendered element limits validation to the visible fields inside that element. A `scope` that names nothing rendered logs a warning and validates as before. Your handler still receives `scope` among the params. The forms catalog doesn't define `scope`, so this matters only if your specs or handlers already used a param with that name.
-
 ### State writes
 
 `StateStore.set(_:at:)`, `update(_:)` and `JSONPointer.setting(_:at:in:)` now refuse some writes instead of applying them:
@@ -133,19 +124,19 @@ An input whose value prop has no `$bindState` keeps what the user types. Before,
 
 ### New public names
 
-The module adds `JSONRenderSession` (another name for `FormSession`), `RenderLimits`, `NavigationError`, `JSONRenderTheme`, `TokenValues`, `SpacingToken`, `CornerRadiusToken`, `ColorToken` and `JSONRenderURLPolicy`, the view modifiers `jsonRenderTheme(_:)`, `jsonRenderURLPolicy(_:)` and `jsonRenderImageBundle(_:)`, `ComponentRegistry.screen` and `JSONRenderBridge.Catalog.screen`. Your own types keep precedence in your module; qualify a name with `JSONRenderSwiftUI.` only where another imported module declares the same one. `JSONRenderBridge.Catalog.allCases` now lists three catalogs.
+The module adds `JSONRenderSession` (another name for `FormSession`), `RenderLimits`, `NavigationError`, `JSONRenderTheme`, `TokenValues`, `SpacingToken`, `CornerRadiusToken`, `ColorToken` and `JSONRenderURLPolicy`, the view modifiers `jsonRenderTheme(_:)`, `jsonRenderURLPolicy(_:)` and `jsonRenderImageBundle(_:)`, `ComponentRegistry.screen`, `ComponentRegistry.hasScreenSemantics`, `FormSession.hasScreenSemantics` and `JSONRenderBridge.Catalog.screen`. Your own types keep precedence in your module; qualify a name with `JSONRenderSwiftUI.` only where another imported module declares the same one. `JSONRenderBridge.Catalog.allCases` now lists three catalogs.
 
 ## Opting in to screens
 
-Forms keep working with no changes. To render general screens and whole apps (scroll views, cards, lists, tabs, stacks and sheets) from the same session type, generate with the `swiftui-screen` catalog and render with `.jsonRenderRegistry(.screen)`. Start with [Screens](/json-render-swift/screens/) and [Your first screen](/json-render-swift/screens/first-screen/).
+Forms keep working with no changes. To render general screens and whole apps (scroll views, cards, lists, tabs, stacks and sheets) from the same session type, generate with the `swiftui-screen` catalog and render with `.jsonRenderRegistry(.screen)`.
+
+Rendering a session with `ComponentRegistry.screen` gives it [screen semantics](/json-render-swift/api/swift/form-session/#screen-semantics), for good: from then on `push`, `pop`, `popToRoot`, `selectTab`, `present` and `dismiss` are navigation actions (a handler under one of those names intercepts it and gets the resolved target as `$target`), and `submit` validates the fields of the screen it runs on, or of the element its `scope` param names. A session only ever rendered with `ComponentRegistry.standard` keeps the forms behaviour above. If your app runs navigation actions on a screen session before its view appears, or without a view (in tests), create it with `FormSession(spec: spec, screenSemantics: true)`. Start with [Screens](/json-render-swift/screens/) and [Your first screen](/json-render-swift/screens/first-screen/).
 
 ## Checklist
 
 1. Update the package, build, and run your tests. Existing code compiles unchanged.
 2. If your specs can nest more than 16 levels, set `renderLimits` when you create the session, and check `session.isRenderTruncated` (or the logged warning) while testing. If a watcher workflow of yours runs more than 1,000 watcher runs for one change, raise `renderLimits.maxCascadeRuns`.
 3. Look for fields or `watch` bindings listed under components that don't render children, such as `Text` or `Button`: they are no longer validated or watched.
-4. Search your specs and handlers for the action names `push`, `pop`, `popToRoot`, `selectTab`, `present` and `dismiss`, and register a handler for any you rely on.
-5. Search for a `submit` param named `scope`.
-6. If a state observer read validation or other session state, it now always sees them after the change; remove any workaround for the old order.
-7. In custom components, don't rely on a binding or `emit` from a `ComponentContext` after its element has gone. Register leaf components with `acceptsChildren: false`, and apply registry modifiers on or above `JSONRenderView`.
-8. If you embed `JSONRenderView` in your own `List` or `Form`, or snapshot its view hierarchy, check the layout.
+4. If a state observer read validation or other session state, it now always sees them after the change; remove any workaround for the old order.
+5. In custom components, don't rely on a binding or `emit` from a `ComponentContext` after its element has gone. Register leaf components with `acceptsChildren: false`, and apply registry modifiers on or above `JSONRenderView`.
+6. If you embed `JSONRenderView` in your own `List` or `Form`, or snapshot its view hierarchy, check the layout.

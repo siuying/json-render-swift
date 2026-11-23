@@ -16,10 +16,12 @@ public final class FormSession {
     public init(
         spec: Spec? = nil,
         validators: [String: ValidationFunction] = [:],
-        renderLimits: RenderLimits = .standard
+        renderLimits: RenderLimits = .standard,
+        screenSemantics: Bool = false
     )
 
     public let store: StateStore
+    @ObservationIgnored public private(set) var hasScreenSemantics: Bool
     @ObservationIgnored public let validation: ValidationStore
     @ObservationIgnored public private(set) lazy var actions: ActionDispatcher
     @ObservationIgnored public var validators: [String: ValidationFunction]
@@ -76,13 +78,14 @@ Another name for `FormSession`, for code that renders screens and apps rather th
 @State private var session = JSONRenderSession(spec: appSpec)
 ```
 
-### init(spec:validators:renderLimits:)
+### init(spec:validators:renderLimits:screenSemantics:)
 
 ```swift
 public init(
     spec: Spec? = nil,
     validators: [String: ValidationFunction] = [:],
-    renderLimits: RenderLimits = .standard
+    renderLimits: RenderLimits = .standard,
+    screenSemantics: Bool = false
 )
 ```
 
@@ -91,6 +94,7 @@ public init(
 | `spec` | `Spec?` | The spec to render. `nil` starts an empty session, for example before a stream begins. |
 | `validators` | `[String: ValidationFunction]` | Custom check types available to `checks`, keyed by `type`. |
 | `renderLimits` | [`RenderLimits`](/json-render-swift/api/swift/json-render-view/#renderlimits) | How much of the spec renders and takes part in validation and `watch`. Defaults to 16 levels, 10,000 elements and 8 nested frames. See [Render limits](/json-render-swift/rendering/#render-limits). |
+| `screenSemantics` | `Bool` | `true` gives the session [screen semantics](#screen-semantics) from the start. Pass it for a screen session you drive with `perform` or `emit` before a `JSONRenderView` renders it with the screen registry, or without any view (tests, for example). Default `false`: the session gets them once a view renders it with `ComponentRegistry.screen`. |
 
 The store is seeded with `spec.state`, or `{}` when there is no spec or its `state` is missing or not an object. `initialState` gets the same value. The `spec` observer does not run during initialization.
 
@@ -110,6 +114,7 @@ A spec can then use `{ "type": "zipCode", "message": "Enter a 5-digit zip code" 
 | Member | Type | Description |
 |---|---|---|
 | `store` | [`StateStore`](/json-render-swift/api/swift/state-store/) | The state document. Seeded from `spec.state`, then changed by inputs, actions and spec updates. |
+| `hasScreenSemantics` | `Bool` | Whether the session has [screen semantics](#screen-semantics). Not observed. |
 | `validation` | [`ValidationStore`](#validationstore) | Validation state per field: keyed by the field's bound state pointer, or per item for a field inside a `repeat`. |
 | `actions` | [`ActionDispatcher`](/json-render-swift/api/swift/action-dispatcher/) | Runs action bindings. Register host handlers here. Created on first access. |
 | `validators` | `[String: ValidationFunction]` | Custom check types. Built-in check types take precedence, so a custom `email` never runs. Not observed: a change applies from the next validation run. |
@@ -126,6 +131,17 @@ A spec can then use `{ "type": "zipCode", "message": "Enter a 5-digit zip code" 
 ### Which children take part
 
 Each `JSONRenderView` tells its session which component types render their children, from the registry it renders with ([`rendersChildren(of:)`](/json-render-swift/api/swift/component-registry/#componentregistry)). The session plans, and so validates and watches, an element when at least one of its live views renders every container on the way to it. Before any view has rendered the session (for example in a unit test), the built-in components that never render children don't, and every other type, unknown ones included, does. When the last view goes away, the session keeps planning with the views it last had.
+
+### Screen semantics
+
+One rule decides what the action names `push`, `pop`, `popToRoot`, `selectTab`, `present` and `dismiss`, and `submit`'s `scope` param, mean for a session. A session has screen semantics from the first time a `JSONRenderView` renders it with a registry whose [`hasScreenSemantics`](/json-render-swift/api/swift/component-registry/#componentregistry) is `true` (`ComponentRegistry.screen`), or from the start when you create it with `screenSemantics: true`. It never loses them.
+
+| | With screen semantics | Without (every plain form) |
+|---|---|---|
+| `push`, `pop`, `popToRoot`, `selectTab`, `present`, `dismiss` | Navigation built-ins. A host handler under one of these names intercepts it and gets the params with the resolved target added as `$target` (see [Intercepting navigation](/json-render-swift/api/swift/navigation/#intercepting-navigation)). | Ordinary host actions: a handler gets the resolved params unchanged, a spec's `$target` included. Without a handler the action is logged and ignored, like any unknown action. |
+| `submit` | Validates the fields of its scope: its `scope` param, else the screen it runs on. | Validates every visible field (the same set as `validateAll()`), and passes `scope` to your handler like any other param. |
+
+A session rendered only with `ComponentRegistry.standard`, or a registry built from it, behaves for these names exactly as plain forms always have.
 
 ### Spec updates
 
@@ -173,7 +189,7 @@ Runs the field's checks against the value at `field.path`, with the current stat
 public func validateAll() -> Bool
 ```
 
-Validates every field in `visibleFields` and returns `true` when all pass. It doesn't stop at the first failure, so every invalid field shows its error. The `submit` action validates a narrower set before running your handler: the fields of the screen it runs on, or of its `scope` param, and never fields in a `Tab` that isn't shown (see [Submitting from a screen](/json-render-swift/api/swift/navigation/#submitting-from-a-screen)). In a spec without navigation that is every visible field, the same as `validateAll()`.
+Validates every field in `visibleFields` and returns `true` when all pass. It doesn't stop at the first failure, so every invalid field shows its error. Without [screen semantics](#screen-semantics) the `submit` action validates exactly this set, and a `scope` param is passed to your handler like any other. With screen semantics it validates a narrower set: the fields of the screen it runs on, or of its `scope` param, and never fields in a `Tab` that isn't shown (see [Submitting from a screen](/json-render-swift/api/swift/navigation/#submitting-from-a-screen)). In a spec without navigation that is every visible field too.
 
 ### fieldDidBlur(_:)
 
@@ -214,7 +230,7 @@ The write doesn't trigger change-validation. `watch` bindings on the reset value
 public func emit(_ event: String, from elementKey: String, datum: JSONValue? = nil) async
 ```
 
-Dispatches the action bindings that element `elementKey` declares for `event` in its `on` field, and returns when the chain finishes. `datum` is what `{ "$datum": "<pointer>" }` params read, such as the pressed point of a chart; without it they resolve to `null`. Does nothing when the element or the event binding doesn't exist. The chain runs as the element's first rendered instance, as a tap on it would: navigation actions and `submit` act for the screen it is on, and a chain from a `repeat` item, a pushed screen or a sheet stops once something else removes, pops or dismisses it. An element inside a `repeat` or on a screen (a `Sheet`, a `NavigationDestination`) that isn't rendered dispatches nothing; any other element dispatches whether rendered or not. Components call it through [`ComponentContext.emit(_:datum:)`](/json-render-swift/api/swift/component-registry/#componentcontext).
+Dispatches the action bindings that element `elementKey` declares for `event` in its `on` field, and returns when the chain finishes. `datum` is what `{ "$datum": "<pointer>" }` params read, such as the pressed point of a chart; without it they resolve to `null`. Does nothing when the element or the event binding doesn't exist. The chain runs as the element's first rendered instance, as a tap on it would: with [screen semantics](#screen-semantics), navigation actions and `submit` act for the screen it is on. A chain from a `repeat` item, a pushed screen, a sheet, a `Tab` or a split-view column stops once something else removes, pops or dismisses it (a stream update that removes its tab or column included); switching tabs or hiding a column stops nothing. An element inside a `repeat`, a `Sheet`, a `NavigationDestination`, a `Tab` or a split-view column that isn't rendered dispatches nothing; any other element dispatches whether rendered or not. Components call it through [`ComponentContext.emit(_:datum:)`](/json-render-swift/api/swift/component-registry/#componentcontext).
 
 ### perform(_:params:)
 
@@ -236,7 +252,7 @@ Button("Submit from the toolbar") {
 public func navigate(_ action: String, params: [String: JSONValue]) throws
 ```
 
-Performs a navigation action (`push`, `pop`, `popToRoot`, `selectTab`, `present`, `dismiss`) the way the built-in does, as a write to the navigation state the spec binds. For a handler that intercepts one of them: the params it gets carry `$target`, a token for the exact stack, tab view, sheet or pushed screen the built-in resolved for the element that ran the action, so passing them on unchanged acts on exactly that one, even after the handler awaited. Once that target is gone (its screen popped, its sheet dismissed) it throws instead. Without `$target`, the target is resolved from the params alone. Throws [`NavigationError`](/json-render-swift/api/swift/navigation/#navigationerror) when the action can't be performed. The [Navigation API](/json-render-swift/api/swift/navigation/#navigate_params) page lists each action's params and targets, and every error.
+Performs a navigation action (`push`, `pop`, `popToRoot`, `selectTab`, `present`, `dismiss`) the way the built-in does, as a write to the navigation state the spec binds. It acts whatever the session's [screen semantics](#screen-semantics): you call it explicitly. For a handler that intercepts one of them: the params it gets carry `$target`, a token for the exact stack, tab view, sheet or pushed screen the built-in resolved for the element that ran the action, so passing them on unchanged acts on exactly that one, even after the handler awaited. Once that target is gone (its screen popped, its sheet dismissed) it throws instead. Without `$target`, the target is resolved from the params alone. Throws [`NavigationError`](/json-render-swift/api/swift/navigation/#navigationerror) when the action can't be performed. The [Navigation API](/json-render-swift/api/swift/navigation/#navigate_params) page lists each action's params and targets, and every error.
 
 ### resolveConfirmation(_:)
 
