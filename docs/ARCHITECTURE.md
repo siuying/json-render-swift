@@ -378,8 +378,9 @@ Every handle holds a lifetime and resolves it when it is used: `ComponentContext
 validation records of per-instance fields are keyed by it), `List` row events and the tapped-row memory,
 `ActionOrigin` (event, row, container and watcher chains), container chains and `endReached` tokens. Views read
 `isLive`, so a view showing an ended lifetime re-renders and picks up a new one. `lifetime(at:)` hands out an already
-ended lifetime for an unplanned path inside a repeat item (a stack's route entries included) or a `Sheet`, so a view
-rendering a removed row, a popped screen or a dismissed sheet once more can't start one.
+ended lifetime for an unplanned path that acts as an instance (`actsAsInstance`: inside a repeat item, a stack's route
+entries included, or inside a navigation boundary: a `Sheet`'s content, a `Tab`, a split-view column), so a view
+rendering a removed row, a popped screen, a dismissed sheet or a removed tab once more can't start one.
 
 ### When a lifetime ends
 
@@ -441,12 +442,12 @@ a `Sheet` is per instance, its validation record keyed by its lifetime, and fail
 row, a dismissed sheet or a popped screen validates and marks nothing, even when a new instance renders at the same
 place.
 
-An event of an ended lifetime dispatches nothing, inside a repeat or not; outside a repeat and a `Sheet`, a live event
-runs a plain chain with core's order (params resolve, then confirm). The host's `emit(_:from:)` runs as the element's
-first planned instance (`run(_:as:)`), so it follows the same rules. An element with no planned instance dispatches
-nothing when it renders only as an instance of a repeat item or a screen (it is a `NavigationDestination`, or an
-element whose children lead to it in the element graph repeats them or is a `Sheet` or `NavigationDestination`); any
-other element dispatches, planned or not.
+An event of an ended lifetime dispatches nothing, inside a repeat or not; outside a repeat and every navigation
+boundary, a live event runs a plain chain with core's order (params resolve, then confirm). The host's `emit(_:from:)`
+runs as the element's first planned instance (`run(_:as:)`), so it follows the same rules. An element with no planned
+instance dispatches nothing when it renders only as an instance of a repeat item or inside a navigation boundary (it
+is a `NavigationDestination` or a `Tab`, or an element whose children lead to it in the element graph repeats them or
+is a `Sheet`, `NavigationDestination`, `Tab` or `NavigationSplitView`); any other element dispatches, planned or not.
 
 ### Cost
 
@@ -583,25 +584,43 @@ against the live state, so later bindings see earlier writes.
 | `pushState` | `statePath`, `value`, `clearStatePath`? | appends `value` to the array; clears `clearStatePath` to `""` in the same commit |
 | `removeState` | `statePath`, `index` | removes the item at `index` |
 | `resetForm` | `statePath`?, `value`? | restores the initial `spec.state` (or writes `value`, else the initial value, at `statePath`) and clears the affected validation; `watch` bindings still fire |
-| `submit` | `data` (usually `{ "$state": "/form" }`), `scope`? (screen catalog) | validates the visible fields with checks in the action's scope (see [Submit scope](#submit-scope); without navigation, all of them); if any fail, marks them touched and validated (errors show) and halts; else invokes the host's `submit` handler with the resolved params |
+| `submit` | `data` (usually `{ "$state": "/form" }`), `scope`? (screen semantics) | validates the visible fields with checks: with [screen semantics](#screen-semantics) those in the action's scope (see [Submit scope](#submit-scope)), otherwise all of them, `scope` being an ordinary param; if any fail, marks them touched and validated (errors show) and halts; else invokes the host's `submit` handler with the resolved params |
 | `showAlert` | `title`, `message` | SwiftUI alert |
 | `openURL` | `url` | opens the URL through `FormSession.urlOpener`, else the SwiftUI environment's `openURL`, else the system |
-| `push` / `pop` / `popToRoot` | `route`, `params`?, `stack`?, `id`? / `count`? (whole number at least 1), `stack`? / `stack`? | screen catalog: writes a stack's path |
-| `selectTab` | `tab`, `tabView`? | screen catalog: writes a tab view's selection |
-| `present` / `dismiss` | `sheet`, `item`? / `sheet`? | screen catalog: writes a sheet's `isPresented` / `item`; `dismiss` clears both, or pops the pushed screen it is on |
+| `push` / `pop` / `popToRoot` | `route`, `params`?, `stack`?, `id`? / `count`? (whole number at least 1), `stack`? / `stack`? | screen semantics: writes a stack's path |
+| `selectTab` | `tab`, `tabView`? | screen semantics: writes a tab view's selection |
+| `present` / `dismiss` | `sheet`, `item`? / `sheet`? | screen semantics: writes a sheet's `isPresented` / `item`; `dismiss` clears both, or pops the pushed screen it is on |
 
 Precedence for an action name: the state built-ins (`setState`, `pushState`, `removeState`, `resetForm`) and
 `submit`'s validation always run natively; then host handlers (`ActionDispatcher.register`, or
 `.onJSONRenderAction(_:)` in the environment, which takes precedence); then the built-ins a host handler can override:
-`showAlert`, `openURL` and the navigation actions. Anything else is logged and ignored, never a crash.
+`showAlert`, `openURL` and, with screen semantics, the navigation actions. Anything else is logged and ignored, never a
+crash.
+
+#### Screen semantics
+
+One gate decides what the navigation names and `submit`'s `scope` mean: `FormSession.hasScreenSemantics`. A session
+has screen semantics from the first time a `JSONRenderView` renders it with a registry whose `hasScreenSemantics` is
+`true` (`ComponentRegistry.screen`; `false` for `.standard` and a new registry), committed with the view's child
+policy (`ChildPolicyRegistration`), or from the start when created with `FormSession(screenSemantics: true)` (a session
+the host drives before or without a view). It never loses them. With them, `push`, `pop`, `popToRoot`, `selectTab`,
+`present` and `dismiss` are built-ins a host handler can intercept ([Host interception](#host-interception): `$target`
+added, a spec's own `$target` dropped), and `submit` validates its scope. Without them, as for every plain form,
+those six names are ordinary host actions whose handlers get the resolved params unchanged (unhandled, logged and
+ignored like any unknown action), and `submit` validates every visible field and passes `scope` to its handler like
+any other param, exactly as at `fdc07f2` (`PlainFormCompatibilityTests`, `PlainFormDifferentialTests`). The
+navigation names' destination params count as computed destinations of a detached chain only with screen semantics.
 `FormSession.runningActions` lists host actions in flight (e.g. `"submit"` while its handler awaits).
 `FormSession.perform(_:params:)` runs an action by name from the host.
 
 ### Chains for an instance
 
-An event, `List` row, watcher or container chain from inside a repeat item (a stack's route entries included) or a
-`Sheet` acts through an `ActionOrigin`, which holds a lifetime. Outside both, an event runs a plain chain whose params
-resolve before the confirmation, as in core. An `ActionOrigin` resolves `$item`/`$index` at each binding, after its
+An event, `List` row, watcher or container chain from an instance that acts for itself (`actsAsInstance`: inside a
+repeat item, a stack's route entries included, or inside a navigation boundary: a `Sheet`'s content, a `Tab` and what
+it holds, a `NavigationSplitView` column and what it holds) acts through an `ActionOrigin`, which holds that instance's
+lifetime. A boundary instance stays planned across a tab switch, a hidden column or a re-render; it leaves the plan
+(ending every lifetime in it) only when the spec, a dismissal or a pop removes it, so those chains halt then and only
+then. Outside them all, an event runs a plain chain whose params resolve before the confirmation, as in core. An `ActionOrigin` resolves `$item`/`$index` at each binding, after its
 confirmation and after the previous handler returned, against where the current plan has the instance. Once the
 lifetime ended the origin is detached for good, and who ended it decides what happens next:
 
@@ -634,13 +653,14 @@ A `watch` binding fires when the value at its pointer changes, for mounted (visi
 render order. A watcher (`WatcherID`: scope, element key and the identities of its lineage's anchors) is an element
 once per logical repeat item it renders in: an element shared by several parents, or placed under two repeats that
 reach the same array, is one watcher; the same template under two different arrays is one watcher per array. Each
-watcher runs one chain at a time; a newer change cancels the older chain. Inside a repeat or a `Sheet` its
+watcher runs one chain at a time; a newer change cancels the older chain. Inside a repeat or a navigation boundary its
 `ActionOrigin` holds the lifetimes of the placements of the watcher (the instances with that `WatcherID`) on the screen
 it started from: the instance it started from first, then the others whose nearest navigation boundary
 (`navigationBoundary(of:)`) is the same instance. It resolves the item through the first that is still live, so the
 chain survives one placement moving onto another item (an absolute `/groups/0/rows` repeat after the groups were
 reordered) while another on the same screen still renders it; a placement in a sibling sheet, another pushed screen,
-tab or column never carries it on. Each placement keeps its own lineage check, and the chain stops once all of them
+tab or column never carries it on (an element shared by two tabs runs for the tab of its first mounted placement, and
+halts once that tab leaves the plan). Each placement keeps its own lineage check, and the chain stops once all of them
 ended, no instance of it mounts, or a new root loads.
 
 **Cascades.** Every commit made while a watcher chain runs (its own steps across their awaits, the chains and
@@ -739,7 +759,8 @@ gives per-entry identity and eviction.
 A `Sheet`'s children are planned only while it is presented (`RenderPlan.Presentation`: presented while its
 `isPresented` or its `item` presents it; a state change that flips a presentation pointer re-plans, via
 `changeAffectsRepeats`). Dismissing (a write, `dismiss`, the system) removes them from the plan, so their lifetimes
-end. `lifetime(at:)` hands out ended lifetimes for unplanned paths under a `Sheet`, so a view rendering dismissed
+end. `lifetime(at:)` hands out ended lifetimes for unplanned paths under a `Sheet` (as for every navigation boundary),
+so a view rendering dismissed
 content once more can't start one; fields under a `Sheet` are per instance. Chains from inside a sheet (events,
 watchers and container chains alike) act through an `ActionOrigin`, whose `locate` tells "planned outside any repeat"
 from "not planned", so they halt when something else dismisses the sheet, and the own-step rule applies to
@@ -748,7 +769,9 @@ from "not planned", so they halt when something else dismisses the sheet, and th
 ### Retention
 
 Every `Tab` of a `TabView` and every column of a `NavigationSplitView` is a plain child and stays planned whatever is
-selected; views disappearing never end lifetimes, so switching tabs keeps drafts, errors and running chains. Watchers in
+selected or hidden; views disappearing never end lifetimes, so switching tabs keeps drafts, errors and running chains.
+A tab or column the spec removes leaves the plan: its lifetimes end and its chains halt
+([Chains for an instance](#chains-for-an-instance)). Watchers in
 tabs that are not shown run. Child-policy registrations are per `JSONRenderView`: a tab's view going away withdraws
 nothing.
 
@@ -796,7 +819,8 @@ A `NavigationLink` runs its `press` bindings, then a `push` of its `route`, `par
 
 ### Host interception
 
-A host handler registered under a navigation action's name takes precedence over the built-in. Its params carry the
+With [screen semantics](#screen-semantics), a host handler registered under a navigation action's name takes
+precedence over the built-in. Its params carry the
 resolved target as `$target` (the target instance's lifetime id as a string) and its element key (`stack`, `tabView`
 or `sheet`, filled in when missing) for reading. `FormSession.navigate(_:params:)` with those params acts on exactly
 that instance while its lifetime lives (even after the handler awaited, and for the second of two stacks of one
@@ -809,13 +833,13 @@ spec's own `$target` param is dropped before dispatch.
 
 ### Submit scope
 
-`FormSession+Scopes`. The scope is the planned instance of `params.scope` nearest the trigger (any element, a `Form`
+`FormSession+Scopes`, with [screen semantics](#screen-semantics) only (otherwise `submit` validates every visible
+field and `scope` is an ordinary param). The scope is the planned instance of `params.scope` nearest the trigger (any element, a `Form`
 included; a key that isn't rendered logs a warning and uses the default), else the nearest navigation boundary
 enclosing the trigger (`navigationBoundary(of:)`: a `Sheet`, a `NavigationDestination`, a `Tab`, or a column of a
 `NavigationSplitView`), else the whole plan. Validated: the visible field instances inside the scope, minus those under
 a `Sheet` or `NavigationDestination` nested below it, minus those in a `Tab` that is not its `TabView`'s shown tab
-(anywhere on the path). A `Form` is no boundary, so a spec without navigation validates every visible field
-(`PlainFormCompatibilityTests` pins a submit inside a `Form` with a required field beside it). Two forms on one screen
+(anywhere on the path). A `Form` is no boundary, so a spec without navigation validates every visible field. Two forms on one screen
 that submit separately each name their `scope`. `validateAll()` validates every visible field.
 
 ### Streaming
@@ -860,19 +884,23 @@ code `navigation`: as errors (`valid: false`) a push or link naming a literal st
   environment.
 - The session's alerts and confirmations are presented by one presenter, chosen by one rule
   (`FormSession+Dialogs`, `SessionDialogs`). Every `JSONRenderView` is a root presenter, and the content of every
-  sheet presented from it a presenter under that root (`DialogPresenter`: id, root, sheet path, ready). A chain
-  started by a view (a button, a row, a link, refresh) carries its root in a task-local `DialogOrigin`, recorded with
-  the dialog it asks for; the host's own requests have none and use the root registered last. The presenter of a
-  dialog is the top of its root: starting at the root, the registered presenter of a sheet the plan presents directly
-  under the current one, then under that one, and so on. The dialog waits (no presenter) while that top is not ready:
-  a sheet presenter mid-transition (iOS: until its view controller's `viewDidAppear`, and again from
-  `viewWillDisappear`), or a sheet that state presents whose content hasn't registered yet, for
-  `presentationGrace` (1 s) after it was presented; a sheet that never shows stops holding dialogs back after that. So
-  a button that runs `present` and then a confirmed action gets the confirmation from the new sheet once it is up,
-  not from the view under it (which would close the sheet). The first presenter to show a dialog keeps it while it is
-  registered (`dialogBindings`), and only that presenter's buttons or dismissal callback answer it, and only for the
-  request it displayed: a late dismissal callback never answers another request or one shown elsewhere. With two
-  windows on one session, a dialog is shown in the window whose view asked for it.
+  sheet presented from it a presenter under that root (`DialogPresenter`: id, root, sheet path, ready). A presenter
+  registers with the session its view shows (`DialogPresenterRegistration`, from `onChange(of:initial:)` on the
+  session's identity and from `onAppear`), so a view given another session moves its registration to it; it withdraws
+  in `onDisappear` (deinit is the backstop, on the next main-actor turn). A chain started by a view (a button, a row,
+  a link, refresh) carries its root in a task-local `DialogOrigin`, recorded with the dialog it asks for; the host's
+  own requests have none and use the root registered last. The presenter of a dialog is the topmost of its root:
+  starting at the root, the registered presenter of a sheet the plan presents directly under the current one, then
+  under that one, and so on, whatever the readiness of those in between (a full-screen cover takes the sheet under it
+  off screen, so that sheet stops being ready while the cover is up). Only the topmost's readiness counts: the dialog
+  waits (no presenter) while it is not ready: a sheet presenter mid-transition (iOS: until its view controller's
+  `viewDidAppear`, and again from `viewWillDisappear`), or a sheet that state presents whose content hasn't
+  registered yet, for `presentationGrace` (1 s) after it was presented; a sheet that never shows stops holding dialogs
+  back after that. So a button that runs `present` and then a confirmed action gets the confirmation from the new
+  sheet once it is up, not from the view under it (which would close the sheet). The first presenter to show a dialog
+  keeps it while it is registered (`dialogBindings`), and only that presenter's buttons or dismissal callback answer
+  it, and only for the request it displayed: a late dismissal callback never answers another request or one shown
+  elsewhere. With two windows on one session, a dialog is shown in the window whose view asked for it.
 - `Form` in the screen registry sets the navigation title and subtitle only when it has them, so a `Form` on a pushed
   screen or in a sheet keeps that screen's title; in the forms registry it always sets them (empty when unset), as at
   `fdc07f2`.
@@ -938,7 +966,8 @@ component. Components:
 
 Screen-only props: `VStack`/`HStack` `spacing` takes tokens, `Text` gains `weight`/`alignment`/`lineLimit` and drops
 `color` (colour it with `foreground`), `Button` gains `fullWidth`. Screen-only actions: `push`, `pop`, `popToRoot`,
-`selectTab`, `present`, `dismiss`; `submit` takes `scope`.
+`selectTab`, `present`, `dismiss`; `submit` takes `scope`. They act as such in a session with
+[screen semantics](#screen-semantics), which rendering with `ComponentRegistry.screen` gives.
 
 ### Styling
 
@@ -1089,8 +1118,11 @@ contract is `docs/PDF.md`; fillable AcroForm fields are `docs/PDF-FORMS.md`. It 
 - **Plain forms**: `PlainFormCompatibilityTests` drive scripted scenarios through the public API (change, blur and
   submit validation, a throwing submit with `onError`, a scoped reset, hidden fields, a same-root streamed update with
   local edits, the same document assigned again, watchers, confirmations with follow-ups, state observation, fields
-  kept across a new root, a submit inside a `Form`, a watcher's 20-step async workflow) and compare them with recorded
-  baseline traces.
+  kept across a new root, a submit inside a `Form`, a watcher's 20-step async workflow, a submit with a `scope` param,
+  host actions named like the navigation actions) and compare them with baseline traces recorded from `fdc07f2`.
+  `PlainFormDifferentialTests` run 200 seeded random plain forms whose chains use the navigation names as host
+  actions and `scope`/`$target`-like params against a reference of the `fdc07f2` semantics (handler calls, validation
+  records and state after every step).
 - **Scaling**: `KeystrokeScalingTests` count the write path for 1,000 and 4,000 rows; `PointerIndexTests` check
   `PointerIndex` against full scans; `RoundFiveTests` count the list-rule steps.
 - **Prompts**: the TS tests compare `docs/system-prompt*.sample.txt` with the generated prompts (`gen:prompt`).
