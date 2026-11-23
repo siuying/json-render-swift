@@ -68,13 +68,14 @@ extension FormSession {
                 #endif
                 continue
             }
-            // A watcher in a repeat item acts for the item its placements render now: through its
-            // first mounted instance, then through any other placement still rendering that item
-            // on the same screen (inside the same navigation boundary instance, so it ends with
-            // it: a sheet, a pushed screen, a tab, a split-view column). In a sheet it acts for its
-            // presentation, so its own dismissal is its own step.
+            // A watcher in a repeat item or a navigation boundary (``actsAsInstance(_:)``) acts for
+            // the item its placements render now: through its first mounted instance, then through
+            // any other placement still rendering that item on the same screen (inside the same
+            // navigation boundary instance, so it ends with it: a sheet, a pushed screen, a tab, a
+            // split-view column). In a sheet it acts for its presentation, so its own dismissal is
+            // its own step.
             var origin: ActionOrigin?
-            if !watcher.items.isEmpty || isInsidePresentation(plan.path(to: instance)) {
+            if actsAsInstance(plan.path(to: instance)) {
                 let screen = navigationBoundary(of: instance, in: plan, spec: spec)
                 let others = (plan.watcherInstances[watcher] ?? []).filter {
                     $0 != instance && navigationBoundary(of: $0, in: plan, spec: spec) == screen
@@ -150,7 +151,7 @@ extension FormSession {
         containerTasks[chain]?.task.cancel()
         let id = UUID()
         let generation = generation
-        let origin = path.items.isEmpty && !isInsidePresentation(path) ? nil : origin(for: lifetime)
+        let origin = actsAsInstance(path) ? origin(for: lifetime) : nil
         let task = Task { [weak self] in
             guard let self else { return }
             await actions.run(

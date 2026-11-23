@@ -4,10 +4,10 @@ extension FormSession {
     // MARK: Lifetimes
 
     /// The lifetime of the instance at `path` (``InstanceLifetime``): its live lifetime, started
-    /// with the instance's current lineage the first time it is asked for. A path inside a repeat
-    /// item (a stack's route entries included) or a `Sheet` that is not planned gets an ended
-    /// lifetime, so a view rendering a removed row, a popped screen or a dismissed sheet once more
-    /// can't start one. Reading it observes whether it is live, so a view rendering the instance
+    /// with the instance's current lineage the first time it is asked for. A path that acts as an
+    /// instance (``actsAsInstance(_:)``: inside a repeat item, a stack's route entries included, or
+    /// a navigation boundary) and is not planned gets an ended lifetime, so a view rendering a
+    /// removed row, a popped screen, a dismissed sheet or a removed tab once more can't start one. Reading it observes whether it is live, so a view rendering the instance
     /// re-renders (and picks up a new lifetime) when it ends.
     func lifetime(at path: InstancePath) -> InstanceLifetime {
         let lifetime: InstanceLifetime
@@ -16,7 +16,7 @@ extension FormSession {
         } else {
             let plan = renderPlan
             let instance = plan.instance(at: path)
-            if instance == nil, !path.items.isEmpty || isInsidePresentation(path) { return .ended(at: path) }
+            if instance == nil, actsAsInstance(path) { return .ended(at: path) }
             lifetime = localValues.lifetime(at: path, lineage: instance.map { plan.lineage(of: $0) } ?? [])
         }
         _ = lifetime.isLive
@@ -27,6 +27,25 @@ extension FormSession {
     func isInsidePresentation(_ path: InstancePath) -> Bool {
         guard let spec = storedSpecValue else { return false }
         return path.steps.dropLast().contains { spec.elements[$0.key]?.type == NavigationElements.sheet }
+    }
+
+    /// Whether the instance at `path` acts for itself: its chains (events, watchers, container
+    /// chains) hold its lifetime (``ActionOrigin``) and halt once something else ends it. That is
+    /// every instance inside a repeat item (a pushed screen is an item of its stack's path) or a
+    /// navigation boundary: the content of a `Sheet`, a `Tab` and what it holds, a column of a
+    /// `NavigationSplitView` and what it holds. Such a boundary's instance stays planned across a
+    /// tab switch, a hidden column or a re-render, and leaves the plan (ending every lifetime in it)
+    /// only when the spec or a dismissal removes it, so its chains halt then and only then.
+    func actsAsInstance(_ path: InstancePath) -> Bool {
+        guard path.items.isEmpty else { return true }
+        guard let spec = storedSpecValue else { return false }
+        let types = path.steps.map { spec.elements[$0.key]?.type }
+        for (index, type) in types.enumerated() {
+            if type == NavigationElements.tab || type == NavigationElements.destination { return true }
+            if type == NavigationElements.sheet, index < types.count - 1 { return true }
+            if index > 0, types[index - 1] == NavigationElements.splitView { return true }
+        }
+        return false
     }
 
     /// The origin of an action chain for the instance whose lifetime is `lifetime`: its item, where

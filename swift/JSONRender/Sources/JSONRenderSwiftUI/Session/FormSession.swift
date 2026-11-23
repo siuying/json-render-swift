@@ -471,10 +471,12 @@ public final class FormSession {
 
     /// Dispatches the bindings an element declares for `event` (e.g. `"press"`), as an event of the
     /// element's first planned instance does (``emit(_:from:origin:datum:)``): navigation actions
-    /// and `submit` act for the screen it is on, and a chain from a repeat item, a pushed screen or a
-    /// sheet halts once something else retires that instance (a pop, a dismissal). An element inside
-    /// a repeat or on a screen (a `Sheet`, a `NavigationDestination`) with no planned instance
-    /// dispatches nothing; any other element dispatches, planned or not, as it always did.
+    /// and `submit` act for the screen it is on, and a chain from a repeat item or a navigation
+    /// boundary (a pushed screen, a sheet, a tab, a split-view column) halts once something else
+    /// retires that instance (a pop, a dismissal, the stream removing its tab). An element inside a
+    /// repeat or a navigation boundary with no planned instance dispatches nothing
+    /// (``rendersOnlyAsInstance(_:in:)``); any other element dispatches, planned or not, as it
+    /// always did.
     public func emit(_ event: String, from elementKey: String, datum: JSONValue? = nil) async {
         guard let spec = storedSpecValue, let bindings = spec.elements[elementKey]?.on[event] else { return }
         let plan = renderPlan
@@ -489,12 +491,13 @@ public final class FormSession {
         await actions.run(bindings, datum: datum, trigger: nil, while: { true })
     }
 
-    /// Whether `key` renders only as an instance of a repeat item or of a screen: it is a
-    /// `NavigationDestination`, or one of the elements whose children lead to it (in the element
-    /// graph, through any parent) repeats them or is a `Sheet` or a `NavigationDestination`.
+    /// Whether `key` renders only as an instance of a repeat item or inside a navigation boundary:
+    /// it is a `NavigationDestination` or a `Tab`, or one of the elements whose children lead to it
+    /// (in the element graph, through any parent) repeats them or is a `Sheet`, a
+    /// `NavigationDestination`, a `Tab` or a `NavigationSplitView` (whose children are its columns).
     static func rendersOnlyAsInstance(_ key: String, in spec: Spec) -> Bool {
-        let screens: Set<String> = [NavigationElements.sheet, NavigationElements.destination]
-        if spec.elements[key]?.type == NavigationElements.destination { return true }
+        let screens: Set<String> = [NavigationElements.sheet, NavigationElements.destination, NavigationElements.tab, NavigationElements.splitView]
+        if let type = spec.elements[key]?.type, type == NavigationElements.destination || type == NavigationElements.tab { return true }
         var parents: [String: [String]] = [:]
         for (parent, element) in spec.elements {
             for child in element.children { parents[child, default: []].append(parent) }
@@ -528,12 +531,14 @@ public final class FormSession {
 
     /// Runs `bindings` as a chain of the instance whose lifetime is `lifetime` (see
     /// ``emit(_:from:origin:datum:)``); `false` when it halted. Nothing runs once the lifetime ended.
-    /// A chain from a repeat item or a route entry, or from inside a `Sheet`, acts for its instance
-    /// (``ActionOrigin``): it halts once something else ends that lifetime (a pop, a dismissal).
+    /// A chain from a repeat item or a route entry, or from inside a navigation boundary (a `Sheet`,
+    /// a `Tab`, a split-view column), acts for its instance (``actsAsInstance(_:)``,
+    /// ``ActionOrigin``): it halts once something else ends that lifetime (a pop, a dismissal, the
+    /// stream removing its tab).
     @discardableResult
     func run(_ bindings: [ActionBinding], as lifetime: InstanceLifetime, datum: JSONValue? = nil) async -> Bool {
         guard lifetime.isLive else { return false }
-        guard !lifetime.path.items.isEmpty || isInsidePresentation(lifetime.path) else {
+        guard actsAsInstance(lifetime.path) else {
             return await actions.run(bindings, datum: datum, trigger: lifetime.path, while: { true })
         }
         return await actions.run(bindings, datum: datum, origin: origin(for: lifetime), trigger: lifetime.path, while: { true })
