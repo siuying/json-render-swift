@@ -82,7 +82,7 @@ Go back with the system back button or swipe, `pop` (`count` screens, a whole nu
 
 A path entry is identified by its `id` and its `route`. Editing an entry's `params` keeps its screen; changing its `route` (same `id`) replaces the screen with the new route's, and what the old one held is dropped.
 
-The system's back writes the path only when it was made on the screen that is shown: if the stream or your app replaces the path while a back gesture is on its way, the late gesture writes nothing and the stack shows the new path.
+The system's back writes the path only when it was made on the path that is shown: each back carries the revision of the path the stack showed, and if the stream, your app or an action changed the path since, the late back writes nothing and the stack shows the new path. Backs made one after the other all apply. When the path changes while a back is still animating, the stack shows the new path once the animation is over.
 
 ## Deep links
 
@@ -129,7 +129,7 @@ A `Sheet` is a child of the screen that presents it, but it is not laid out ther
 
 Open it with `present` and close it with `dismiss` (from inside the sheet, or naming it with `sheet`; a name no `Sheet` has is refused). Dismissing, by `dismiss`, a swipe down or the Escape key, clears every binding that keeps the sheet up in one change: a bound `isPresented` becomes `false` and a bound `item` `null`. What the sheet held is dropped when it closes: typed text, errors (a sheet's fields have their own, which a closed sheet never shows again), and actions still running from it, unless the action closed the sheet itself (`[dismiss, save]` saves). Presenting it again starts afresh.
 
-A confirmation or alert asked for by a button in a sheet appears over the sheet.
+A confirmation or alert appears over the topmost sheet of the window whose button asked for it, once that sheet has finished presenting. A button that presents a sheet and then asks for a confirmation gets it over the new sheet; confirming runs the action with the sheet still open.
 
 `style` is `"sheet"` (the default), `"fullScreenCover"` (iOS; a sheet elsewhere) or `"popover"`. `detents` `["medium", "large"]` make a half-height sheet on iPhone.
 
@@ -137,11 +137,11 @@ A confirmation or alert asked for by a button in a sheet appears over the sheet.
 
 <ActionTable catalog="swiftui-screen" />
 
-`push`, `pop` and `popToRoot` act on the stack named by `stack`, else the stack nearest to the element that ran them; `selectTab` on the tab view named by `tabView`, else the nearest. `present` needs the `sheet` to present. `dismiss` closes the sheet named by `sheet`, else the sheet the element is in, else the pushed screen it is on. Each is a write to navigation state, so the result is the same as writing the state yourself, and the system's back button and swipe write the same state. An action whose route, tab or sheet the spec doesn't declare throws a `NavigationError` instead, and validation warns about it (code `navigation`) before anything renders.
+`push`, `pop` and `popToRoot` act on the stack named by `stack`, else the stack nearest to the element that ran them; `selectTab` on the tab view named by `tabView`, else the nearest. `present` needs the `sheet` to present. `dismiss` closes the sheet named by `sheet`, else the sheet the element is in, else the pushed screen it is on. Each is a write to navigation state, so the result is the same as writing the state yourself, and the system's back button and swipe write the same state. An action whose route, tab or sheet the spec doesn't declare throws a `NavigationError` instead, and validation reports it (code `navigation`) before anything renders: as an error when the action names a literal stack without that literal route, or a literal tab view without that literal tab, and as a warning otherwise.
 
 ## Titles, toolbars and menus
 
-`title` names a screen: the `NavigationStack`'s root screen, a `NavigationDestination` or a `Sheet` (a `Form`'s own `title` also works). `titleDisplayMode` (`"inline"`, `"large"`) applies on iOS.
+`title` names a screen: the `NavigationStack`'s root screen, a `NavigationDestination` or a `Sheet`. A `Form`'s own `title` also works, and a `Form` without one leaves the screen's title as it is. `titleDisplayMode` (`"inline"`, `"large"`) applies on iOS.
 
 A `ToolbarItem` puts its child, a `Button` or a `Menu`, in the toolbar of the screen it is a child of, at `placement`: `"leading"`, `"trailing"`, `"principal"`, `"bottom"`, or `"cancellation"` and `"confirmation"` for a sheet's Cancel and Save. A `Menu` shows its child `Button`s and `Divider`s as a menu.
 
@@ -172,7 +172,7 @@ Partial specs render: a `NavigationLink` whose destination hasn't streamed in is
 
 ## Intercepting navigation
 
-Register a handler under a navigation action's name to intercept it. It takes precedence over the built-in, and gets the params with the target the built-in resolved: `$target`, a token for that exact stack, tab view, sheet or pushed screen, and its element key as `stack`, `tabView` or `sheet`. Return to veto, or pass the params on unchanged to `FormSession.navigate(_:params:)`, which performs exactly that navigation (even after your handler awaited, and from the second of two stacks built from one element), or throws once that target is gone:
+Register a handler under a navigation action's name to intercept it. It takes precedence over the built-in, and gets the params with the target the built-in resolved: `$target`, a token for that exact stack, tab view, sheet or pushed screen, and its element key as `stack`, `tabView` or `sheet`. Return to veto, or pass the params on unchanged to `FormSession.navigate(_:params:)`, which performs exactly that navigation (even after your handler awaited, and from the second of two stacks built from one element), or throws once that target is gone. When the built-in found no target (the stack is in a closed sheet, or the screen that ran the action is gone), `$target` says so, and passing the params on throws as the built-in would have, even if a target appears while your handler awaits:
 
 ```swift
 JSONRenderView(session: session)

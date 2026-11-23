@@ -205,10 +205,13 @@ is hidden. An element hidden by its own or an ancestor's `visible` takes no part
 | `maxDepth` | 16 | levels that render, the root's included |
 | `maxElements` | 10,000 | element instances counted depth-first from the root, hidden ones included, an element once per place it appears; the same number bounds child references that render nothing (repeated, missing or cyclic keys) |
 | `maxNestedFrames` | 8 | `frame` style modifiers applied along one path (screen registry); a frame nested deeper is ignored and logged at debug level in DEBUG builds |
+| `maxCascadeRuns` | 1,000 | watcher runs one cascade may start in total (see [Watchers](#watchers)) |
 
-They are traversal ceilings, normalized on every write (`maxDepth` and `maxElements` at least 1, `maxNestedFrames` at
-least 0), so they can't be switched off; a host that trusts its specs raises them. Set them with
-`FormSession(renderLimits:)` or assign `session.renderLimits`; a change re-plans and reconciles like a spec update.
+The first three are traversal ceilings; `maxCascadeRuns` bounds work. All are normalized on every write (`maxDepth`,
+`maxElements` and `maxCascadeRuns` at least 1, `maxNestedFrames` at least 0), so they can't be switched off; a host
+that trusts its specs raises them. Set them with `FormSession(renderLimits:)` or assign `session.renderLimits`; a
+change re-plans and reconciles like a spec update, except that a change of `maxCascadeRuns` alone re-plans nothing
+(`RenderLimits.plansLike`) and applies from the next watcher run.
 Past a limit the renderer stops descending and draws `RenderLimitPlaceholder` in place of the cut-off children (a
 caption in DEBUG builds, nothing in release builds).
 
@@ -276,7 +279,9 @@ their repeat's `visible`, and reference cycles.
 A state change compares only the plan's watched pointers and resolves visibility (`MountResolver`, memoized per call)
 only for the field and watcher instances involved and their ancestors, so its cost follows the fields and watchers,
 not the spec. Watcher dispatch compares the watched pointers, then looks only at the watchers of elements watching a
-changed one, working out each element's triggered bindings once. Every plan change (spec, limits, child policy,
+changed one, working out each element's triggered bindings once. A state change also compares the paths of the stacks
+whose path pointer is at, above or below a written pointer (found through the repeat-source index), for the path
+revision ([Rendering](#rendering)). Every plan change (spec, limits, child policy,
 repeated array) reconciles validation, unbound values, watchers and container chains. Merging the state of a same-root
 spec is proportional to the state size, not bounded by the limits (see [State store and merge](#state-store-and-merge)).
 
@@ -629,19 +634,28 @@ A `watch` binding fires when the value at its pointer changes, for mounted (visi
 render order. A watcher (`WatcherID`: scope, element key and the identities of its lineage's anchors) is an element
 once per logical repeat item it renders in: an element shared by several parents, or placed under two repeats that
 reach the same array, is one watcher; the same template under two different arrays is one watcher per array. Each
-watcher runs one chain at a time; a newer change cancels the older chain. Inside a repeat its `ActionOrigin` holds the
-lifetimes of every placement of the watcher (the instances with that `WatcherID`, the one it started from first) and
-resolves the item through the first that is still live, so the chain survives one placement moving onto another item
-(an absolute `/groups/0/rows` repeat after the groups were reordered) while another still renders it; each placement
-keeps its own lineage check, and the chain stops once all of them ended, no instance of it mounts, or a new root loads.
+watcher runs one chain at a time; a newer change cancels the older chain. Inside a repeat or a `Sheet` its
+`ActionOrigin` holds the lifetimes of the placements of the watcher (the instances with that `WatcherID`) on the screen
+it started from: the instance it started from first, then the others whose nearest navigation boundary
+(`navigationBoundary(of:)`) is the same instance. It resolves the item through the first that is still live, so the
+chain survives one placement moving onto another item (an absolute `/groups/0/rows` repeat after the groups were
+reordered) while another on the same screen still renders it; a placement in a sibling sheet, another pushed screen,
+tab or column never carries it on. Each placement keeps its own lineage check, and the chain stops once all of them
+ended, no instance of it mounts, or a new root loads.
 
-**Cascades.** Every commit made while a watcher chain runs (its own steps, and observers' commits during their
-notification) belongs to that chain's cascade, a task-local `WatcherCascade` the chain's task carries; any other
-commit (the user, the host, a stream update, an event's chain) starts a new cascade. Within a cascade each watcher runs
-at most `FormSession.watcherRunsPerCascade` (16) times; a watcher due once more is not started and a warning is logged,
-leaving state as the last chain wrote it. That bounds a cascade by the plan's watchers (two watchers toggling each
-other's state, or presenting and dismissing a sheet, stop after 16 runs each) without a depth or count limit that a
-long chain of watchers or a wide fan-out (one change watched by every row) would hit.
+**Cascades.** Every commit made while a watcher chain runs (its own steps across their awaits, the chains and
+unstructured tasks they start, and observers' commits during their notification) belongs to that chain's cascade, a
+task-local `WatcherCascade` the chain's task carries; any other commit (the user, the host, a stream update, an event's
+chain) starts a new cascade. One cascade starts at most `RenderLimits.maxCascadeRuns` (default 1,000) watcher runs in
+total, whichever watchers they are. Past that no watcher run starts in the cascade, a warning is logged once, state
+stays as the last chain left it, and the next outside commit starts a fresh cascade. Counting runs rather than
+watchers bounds loops that make new watchers (a pushed screen whose watcher pops it and pushes the route again: a new
+entry id, so a new `WatcherID`, each time) as well as watchers toggling each other's state or presenting and
+dismissing a sheet, while finite workflows within the budget (a counter advanced one step per run to 500, a long chain
+of watchers, a fan-out to a few hundred rows) run to their end; one change watched by more rows than the limit needs a
+higher limit (each row's watcher is a run). Each run is its own task, enqueued on the main actor, so the run loop
+gets a turn between runs and the UI keeps handling input. For plain forms this is an accepted exception to
+`fdc07f2`, where such a loop ran forever.
 
 ### Container chains
 
@@ -759,7 +773,9 @@ One resolver (`navigationTarget`) finds what an action acts on:
 Refusals:
 
 - `push` refuses an unknown route, a duplicate `id` and a path already at 64 entries
-  (`NavigationElements.maxPathLength`, so a chain pushing in a loop stops); without `id` it generates a UUID.
+  (`NavigationElements.maxPathLength`, so a chain pushing in a loop stops); without `id` it generates a UUID. Ids
+  compare as the plan identifies entries (`NavigationElements.entryID`: JS `String(value)` of a string, number or
+  boolean), so an entry with id `1` refuses a push of `"1"`.
 - `pop`'s `count` (default 1) must be a whole number of at least 1 that converts to an `Int` (`Int(exactly:)`);
   anything else (fractional, zero, negative, `1e100`, infinite, not a number) is refused before conversion, and a count
   past the path pops it all.
@@ -784,9 +800,12 @@ A host handler registered under a navigation action's name takes precedence over
 resolved target as `$target` (the target instance's lifetime id as a string) and its element key (`stack`, `tabView`
 or `sheet`, filled in when missing) for reading. `FormSession.navigate(_:params:)` with those params acts on exactly
 that instance while its lifetime lives (even after the handler awaited, and for the second of two stacks of one
-element) and throws once it ended. The handler vetoes the navigation by returning without calling `navigate`. Without
-`$target`, `navigate` resolves the target from the params alone. A spec's own `$target` param is dropped before
-dispatch.
+element) and throws once it ended. When the built-in resolves no target (a stack inside a closed sheet; a chain whose
+trigger instance is gone and whose params name no target), `$target` is the token `"unresolved"`
+(`FormSession.unresolvedTarget`) and `navigate` throws, even if a target appeared while the handler awaited: forwarding
+fails closed as the built-in would have. The handler vetoes the navigation by returning without calling `navigate`.
+Without `$target` (a host navigating with its own params), `navigate` resolves the target from the params alone. A
+spec's own `$target` param is dropped before dispatch.
 
 ### Submit scope
 
@@ -805,28 +824,58 @@ A stack's path is declared by `RepeatDeclarations` like a repeated array (`$bind
 repeat), so the list rule applies: an unchanged seed path keeps the user's screens, a changed one wins and ends their
 lifetimes. Tab selection and sheet flags are scalars and merge like values. Partial specs render: unknown routes show a
 placeholder, links to routes not streamed yet are refused, tabs may have no content. `navigation-validate.ts` reports
-structure the runtime would ignore and routes, tabs and sheets that actions name but the spec doesn't declare, as
-warnings with code `navigation`.
+structure the runtime would ignore and routes, tabs and sheets that actions name but the spec doesn't declare, with
+code `navigation`: as errors (`valid: false`) a push or link naming a literal stack without the literal route and a
+`selectTab` naming a literal tab view without the literal tab, which can never work; everything else as warnings.
 
 ### Rendering
 
 - `NavigationStack(path:)` binds to the planned entries (`navigationPath(of:)`: one `InstancePath.Step` per entry the
-  plan covers, built from the plan, so the SwiftUI path never holds an entry past the budget). The setter only ever
-  shortens state, and only for a back made on the screen shown: SwiftUI applies a late back callback to the path it has
-  by then (after the stream replaced `[a, b]` with `[c, d]`, the pop of `b` arrives as `[c]`), so the write-back is
-  applied when the new path is a shorter prefix of the current one and the screen on top of the current one has
-  appeared (each `RouteView` reports it: per destination lifetime, per entry for placeholders); otherwise nothing is
-  written and `navigationRefusals` makes the stack read the session's path again.
+  plan covers, built from the plan, so the SwiftUI path never holds an entry past the budget). Each stack path has a
+  revision (`PathRevision`: its pointer and a counter the session bumps on every change it makes to that path: the
+  host, the stream, actions, observers; never a back written from the view). The setter only ever shortens state, and
+  only for a back made on the path the session has now: a write-back carries a revision and is applied only when that
+  revision is the current one and the new path is a shorter prefix of the current one. SwiftUI applies a late back
+  callback to the path it has by then (after the stream replaced `[a, b]` with `[c, d]`, the pop of `b` arrives as
+  `[c]`, through the binding of SwiftUI's latest update, even once `d` has appeared), so the revision is taken where
+  the native transition starts: on iOS each pushed screen renders a probe (`BackStartProbe`, a child view controller
+  of the screen's hosting controller) with the revision it rendered with (pushed screens observe the revisions), and
+  when UIKit takes the screen off its stack (seen when it starts to disappear, or when SwiftUI updates it first,
+  reusing it for a path changed in the same turn) the probe reports that revision (`backStarted`); the next
+  write-back uses it, and a cancelled interactive pop withdraws it. Otherwise (macOS, where the back button writes
+  at once) the write-back carries the revision the stack's update captured with its path. A refused write-back
+  writes nothing, and `navigationRefusals` makes the stack read the session's path again. Write-backs don't bump the
+  revision, so backs in a row all apply.
+- While a pop's transition runs, SwiftUI can drop a path change (macOS shows the title of the new top, not its
+  screen, until the next change; UIKit finishes popping a screen SwiftUI reused for the new path). So when the view
+  and the session disagree during a pop (a refused write-back, or a change the session makes within `popTransition`,
+  0.5 s, of a pop), the stack is rebuilt (`.id(stackRebuild(of:))`) from the session's path once the transition is
+  over. Changes made in the same main-actor job as a pop by the session (`[popToRoot, push]`) reach SwiftUI with the
+  pop in one update and rebuild nothing.
 - `Sheet` and `ToolbarItem` children are attachments (`AttachedChildren`): left out of in-place layout, `List` rows and
   `endReached`. Sheets hang off the parent's background; toolbar items go in the parent's `.toolbar` (a
   `NavigationStack` and a `Sheet` put theirs inside the navigation they create). `Sheet.style` is `sheet`,
   `fullScreenCover` (iOS) or `popover`; `detents` apply on iOS.
 - Presentation content (a pushed destination, a sheet, a tab) resets the `jsonRenderInsideForm` and list-row
   environment.
-- The session's alerts and confirmations are presented by the topmost place showing the session (`SessionDialogs`:
-  the `JSONRenderView` and each presented sheet register while shown, the last registered presents), because a view
-  that is presenting a sheet can't present an alert; a confirmation asked for by a button in a sheet is presented by
-  the sheet.
+- The session's alerts and confirmations are presented by one presenter, chosen by one rule
+  (`FormSession+Dialogs`, `SessionDialogs`). Every `JSONRenderView` is a root presenter, and the content of every
+  sheet presented from it a presenter under that root (`DialogPresenter`: id, root, sheet path, ready). A chain
+  started by a view (a button, a row, a link, refresh) carries its root in a task-local `DialogOrigin`, recorded with
+  the dialog it asks for; the host's own requests have none and use the root registered last. The presenter of a
+  dialog is the top of its root: starting at the root, the registered presenter of a sheet the plan presents directly
+  under the current one, then under that one, and so on. The dialog waits (no presenter) while that top is not ready:
+  a sheet presenter mid-transition (iOS: until its view controller's `viewDidAppear`, and again from
+  `viewWillDisappear`), or a sheet that state presents whose content hasn't registered yet, for
+  `presentationGrace` (1 s) after it was presented; a sheet that never shows stops holding dialogs back after that. So
+  a button that runs `present` and then a confirmed action gets the confirmation from the new sheet once it is up,
+  not from the view under it (which would close the sheet). The first presenter to show a dialog keeps it while it is
+  registered (`dialogBindings`), and only that presenter's buttons or dismissal callback answer it, and only for the
+  request it displayed: a late dismissal callback never answers another request or one shown elsewhere. With two
+  windows on one session, a dialog is shown in the window whose view asked for it.
+- `Form` in the screen registry sets the navigation title and subtitle only when it has them, so a `Form` on a pushed
+  screen or in a sheet keeps that screen's title; in the forms registry it always sets them (empty when unset), as at
+  `fdc07f2`.
 - A sidebar `List` (environment `jsonRenderInSidebar`) uses `List(selection:)` with rows tagged by their
   `InstancePath` (sections' rows and direct rows alike); a native selection looks the path up among the list's planned
   rows (`listRow(at:of:)`), writes that row's value, remembers it as the tapped row (rows sharing a value stay apart)
@@ -1040,7 +1089,8 @@ contract is `docs/PDF.md`; fillable AcroForm fields are `docs/PDF-FORMS.md`. It 
 - **Plain forms**: `PlainFormCompatibilityTests` drive scripted scenarios through the public API (change, blur and
   submit validation, a throwing submit with `onError`, a scoped reset, hidden fields, a same-root streamed update with
   local edits, the same document assigned again, watchers, confirmations with follow-ups, state observation, fields
-  kept across a new root, a submit inside a `Form`) and compare them with recorded baseline traces.
+  kept across a new root, a submit inside a `Form`, a watcher's 20-step async workflow) and compare them with recorded
+  baseline traces.
 - **Scaling**: `KeystrokeScalingTests` count the write path for 1,000 and 4,000 rows; `PointerIndexTests` check
   `PointerIndex` against full scans; `RoundFiveTests` count the list-rule steps.
 - **Prompts**: the TS tests compare `docs/system-prompt*.sample.txt` with the generated prompts (`gen:prompt`).
@@ -1048,16 +1098,20 @@ contract is `docs/PDF.md`; fillable AcroForm fields are `docs/PDF-FORMS.md`. It 
   `xcrun swift test` on macOS.
   - On macOS 26, synthesizing input on the toolbar tab bar (an accessibility press or a mouse event) makes the test
     process exit silently a little later, so tests drive the macOS tab bar only through state.
-  - The iOS SwiftPM test bundle runs in a bare `xctest` process (no `UIApplication`, no scene): UIKit starts a
-    presentation there but never finishes it, a plain SwiftUI sheet included, so hosted iOS tests put a presented
-    controller's view in the window themselves to check its content. Real input (presenting, typing, confirming,
+  - In the iOS SwiftPM test bundle's host process UIKit starts a presentation (the host controller gets a presented
+    controller) but its transition never runs, so the presented content is never attached to a window, whether or not
+    the process reports a window scene; a plain SwiftUI sheet behaves the same. Hosted iOS tests put a presented
+    controller's view in the window themselves to check its content; such a sheet never appears, so its dialog
+    presenter never becomes ready there. Real input (presenting, typing, confirming,
     swiping a sheet away, the tab bar, a link and the back button, a sidebar on a compact width, a toolbar menu, a
     full-screen cover) is covered by `ios/FormDemoUITests/NavigationUITests` on the demo app, launched with a screen
     spec in `JSONRENDER_SCREEN_FIXTURE` (the app then shows only that spec, `ScreenFixtureView`).
   - SwiftUI's `TabView` uses `UITab`s on iOS 27 and view controllers on iOS 26.1; the hosted tab test drives either
     through the tab bar controller's delegate.
-  - On macOS, a path change made while a stack's pop transition runs is dropped by SwiftUI until the next change: state
-    is right, and the view catches up on the next path change.
+  - A path change made while a stack's pop transition runs is dropped by SwiftUI; the session rebuilds the stack once
+    the transition is over ([Rendering](#rendering)), and the hosted tests assert the visible destination on both
+    platforms. The iOS hosted tests pop with the back button's animation (`popNow`), since UIKit starts a popped
+    screen's disappearance at once only then.
 
 ## Demo app (`ios/FormDemo`)
 

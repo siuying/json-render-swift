@@ -127,7 +127,7 @@ struct HostedNavigationTests {
         let host = NavigationHost(JSONRenderView(session: session).jsonRenderRegistry(Self.registry(probes)))
         defer { host.close() }
         #if canImport(UIKit)
-        // The iOS test host never finishes presenting a sheet: dismiss as the sheet's Cancel does.
+        // The iOS test host never attaches a presented sheet: dismiss as the sheet's Cancel does.
         await session.perform("dismiss", params: ["sheet": "sheet"])
         session.store.set(false, at: "/ui/shown")
         #else
@@ -489,10 +489,12 @@ final class NavigationHost {
     /// The controller presented over the host (a sheet's), if any.
     var presented: UIViewController? { controller.presentedViewController }
 
-    /// Lays out the presented controller's view in the host's window. The SwiftPM test bundle runs
-    /// in a bare `xctest` process (no `UIApplication`, no scene), where UIKit starts a presentation
-    /// but never finishes its transition, so the presented content is never put in a window; this
-    /// puts it there, so its views render and appear as they would once presented.
+    /// Lays out the presented controller's view in the host's window. In the SwiftPM test bundle's
+    /// host process UIKit starts a presentation (the host controller gets a presented controller)
+    /// but its transition never runs, so the presented content is never attached to a window,
+    /// whether or not the process reports a window scene; this puts it there, so its views render
+    /// and appear as they would once presented. The presented controller never appears (no
+    /// `viewDidAppear`), so a sheet's dialog presenter never becomes ready here.
     @discardableResult
     func showPresentedContent() async throws -> UIView {
         let presented = try #require(await find { self.controller.presentedViewController })

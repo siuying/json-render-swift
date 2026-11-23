@@ -57,7 +57,8 @@ public actor JSONRenderBridge {
 
         /// SwiftUI forms (`@json-render/swift`).
         public static let swiftui = Self("swiftui")
-        /// Documents (`@json-render/react-pdf` standard components).
+        /// PDF documents: pages, text, images, tables, lists, charts and fillable form fields,
+        /// rendered by `JSONRenderPDF`.
         public static let pdf = Self("pdf")
         /// General screens (`swiftui-screen`): layout, display and action components, style
         /// tokens and modifiers, plus every forms and chart component. Render with

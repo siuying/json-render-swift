@@ -495,7 +495,7 @@ Input that isn't an object with an `elements` object returns one `schema` error 
    - Props the component doesn't declare produce warnings.
    - When the catalog declares `on`: each `on` event must be one the component emits. Each binding in a declared `on` or `watch` must name an action; catalog actions have their `params` checked the same way as props.
 4. **Form fields**: for `pdfCatalog` only, the [form rules](/json-render-swift/pdf/forms/#validation) (field names, duplicates, options). A catalog of your own with a `FieldSet` component doesn't get them.
-5. **Navigation**: for catalogs with a `NavigationStack` component (`screenCatalog`), the [navigation warnings](#navigation-warnings).
+5. **Navigation**: for catalogs with a `NavigationStack` component (`screenCatalog`), the [navigation checks](#navigation-checks).
 
 ### Issue codes
 
@@ -525,13 +525,13 @@ Input that isn't an object with an `elements` object returns one `schema` error 
 | `action_params` | error | 3 | A binding that isn't `{ "action": "<name>", "params"?: {...} }`, `params` that aren't an object, or params that don't match the action's schema. |
 | `duplicate_field_name`, `invalid_field_name`, `reserved_value`, `duplicate_option` | error | 4 | `pdfCatalog` only. See [Fillable forms](/json-render-swift/pdf/forms/#validation). |
 | `repeated_field_name`, `invalid_option_value` | warning | 4 | `pdfCatalog` only. |
-| `navigation` | warning | 5 | Catalogs with `NavigationStack` only. See [Navigation warnings](#navigation-warnings). |
+| `navigation` | warning, error | 5 | Catalogs with `NavigationStack` only. See [Navigation checks](#navigation-checks). |
 
 Core's `orphaned_element` never occurs, because orphan checking is off.
 
-### Navigation warnings
+### Navigation checks
 
-For a catalog whose components include `NavigationStack`, the validator reports navigation the runtime would ignore or refuse, all as `navigation` warnings: the runtime renders such specs safely and refuses the navigation with a [`NavigationError`](/json-render-swift/api/swift/navigation/#navigationerror). Every message starts with the issue's path.
+For a catalog whose components include `NavigationStack`, the validator reports navigation the runtime would ignore or refuse, with code `navigation`: the runtime renders such specs safely and refuses the navigation with a [`NavigationError`](/json-render-swift/api/swift/navigation/#navigationerror). Two are errors, so `valid` is `false`, because the navigation can never work: a `push` or `NavigationLink` that names a literal `stack` and a literal `route` that stack doesn't declare, and a `selectTab` that names a literal `tabView` and a literal `tab` it doesn't have. The rest are warnings (the target may still stream in, or another stack may declare the route). Every message starts with the issue's path.
 
 | Path | Reported when |
 |---|---|
@@ -539,10 +539,10 @@ For a catalog whose components include `NavigationStack`, the validator reports 
 | `/elements/<destination>/props/route` | Two `NavigationDestination` children of one stack declare the same route; the first is shown. |
 | `/elements/<key>` | A `NavigationDestination` is not a child of any `NavigationStack`, a `Tab` is not a child of any `TabView`, or a child of a `TabView` isn't a `Tab` (it isn't shown). |
 | `/elements/<sheet>` | A `Sheet` binds neither `isPresented` nor `item`, so `present` and `dismiss` can't show or hide it. |
-| `/elements/<link>/props/route` or `.../stack` | A `NavigationLink` pushes a route no destination declares, or names a `stack` that isn't a `NavigationStack` (or a route that stack doesn't declare). |
-| `.../params/route` or `.../params/stack` of a binding | A `push` names a route no destination declares, or a `stack` that isn't a `NavigationStack` (or a route it doesn't declare). |
+| `/elements/<link>/props/route` or `.../stack` | A `NavigationLink` pushes a route no destination declares, or names a `stack` that isn't a `NavigationStack`. A route the named stack doesn't declare is an error. |
+| `.../params/route` or `.../params/stack` of a binding | A `push` names a route no destination declares, or a `stack` that isn't a `NavigationStack`. A route the named stack doesn't declare is an error. |
 | `.../params/stack` | A `pop` or `popToRoot` names a `stack` that isn't a `NavigationStack`. |
-| `.../params/tab` or `.../params/tabView` | A `selectTab` names a tab no `Tab` has (as a string or number, by `value` or element key), or a `tabView` that isn't a `TabView` (or a tab it doesn't have). |
+| `.../params/tab` or `.../params/tabView` | A `selectTab` names a tab no `Tab` has (as a string or number, by `value` or element key), or a `tabView` that isn't a `TabView`. A tab the named tab view doesn't have is an error. |
 | `.../params/sheet` | A `present` or `dismiss` names a `sheet` that isn't a `Sheet`. |
 
 A target named by a literal key (`stack`, `tabView`) is checked against that element only; otherwise against the whole spec. Bindings are checked in `on` and `watch`, follow-ups (`onSuccess`, `onError`) included. Params written as expressions aren't checked.

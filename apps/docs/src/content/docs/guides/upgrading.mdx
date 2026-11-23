@@ -49,6 +49,16 @@ session.renderLimits.maxDepth = 32
 
 Values below 1 are raised to 1, so the limits can't be switched off. See [Render limits](/json-render-swift/rendering/#render-limits).
 
+### Watcher cascades
+
+Before, watchers that kept changing each other's state ran forever. Now one change from outside the watchers (the user, your app, a streamed update, a button's action) may set off at most `renderLimits.maxCascadeRuns` watcher runs in total, 1,000 by default, counting every run of every watcher it leads to, across the handlers they await. Past that no watcher starts for that change, a warning is logged once, and state stays as the last chain left it; the next change starts afresh. A form whose watchers reach a fixed point within 1,000 runs behaves as before. If one of yours runs longer on purpose, raise the limit:
+
+```swift
+session.renderLimits.maxCascadeRuns = 10_000
+```
+
+See [Watchers](/json-render-swift/watchers/#cascades).
+
 ### Children of components that don't render children
 
 Before, every child reference counted for validation and `watch`, whether or not its parent drew it. A `TextField` listed under a `Text` wasn't drawn, but it was validated (a required one blocked `submit`) and its `watch` fired.
@@ -132,7 +142,7 @@ Forms keep working with no changes. To render general screens and whole apps (sc
 ## Checklist
 
 1. Update the package, build, and run your tests. Existing code compiles unchanged.
-2. If your specs can nest more than 16 levels, set `renderLimits` when you create the session, and check `session.isRenderTruncated` (or the logged warning) while testing.
+2. If your specs can nest more than 16 levels, set `renderLimits` when you create the session, and check `session.isRenderTruncated` (or the logged warning) while testing. If a watcher workflow of yours runs more than 1,000 watcher runs for one change, raise `renderLimits.maxCascadeRuns`.
 3. Look for fields or `watch` bindings listed under components that don't render children, such as `Text` or `Button`: they are no longer validated or watched.
 4. Search your specs and handlers for the action names `push`, `pop`, `popToRoot`, `selectTab`, `present` and `dismiss`, and register a handler for any you rely on.
 5. Search for a `submit` param named `scope`.

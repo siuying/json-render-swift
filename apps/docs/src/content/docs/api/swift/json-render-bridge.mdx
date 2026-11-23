@@ -306,7 +306,7 @@ public struct SpecValidation: Sendable, Hashable, Decodable {
 | `unknown_event` | warning | Bindings | An `on` event the component never emits. |
 | `unknown_action` | warning | Bindings | An action that isn't in the catalog. The path points at the `action` string. Filtered by `hostActions`. |
 | `action_params` | error | Bindings | A binding that isn't `{ "action": "<name>", ... }`, `params` that aren't an object, or params that don't match the action's schema. Applies to `on` and `watch` bindings. |
-| `navigation` | warning | Navigation | Screen only. Structure the runtime would ignore or refuse, see [Navigation warnings](/json-render-swift/api/typescript/swift/#navigation-warnings). |
+| `navigation` | warning, error | Navigation | Screen only. Structure the runtime would ignore or refuse, see [Navigation checks](/json-render-swift/api/typescript/swift/#navigation-checks). |
 | `duplicate_field_name`, `invalid_field_name`, `reserved_value`, `duplicate_option` | error | Form fields | PDF only. See [Fillable forms](/json-render-swift/pdf/forms/#validation). |
 | `repeated_field_name`, `invalid_option_value` | warning | Form fields | PDF only. See [Fillable forms](/json-render-swift/pdf/forms/#validation). |
 

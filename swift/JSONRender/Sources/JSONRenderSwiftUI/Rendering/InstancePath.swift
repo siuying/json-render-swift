@@ -7,8 +7,9 @@
 ///
 /// A child of a `repeat` element renders once per item of a state array; its ``Step`` carries
 /// the item's ``ItemIdentity``, so values and validation stay with the item when items are
-/// inserted, removed or reordered. The structure leaves room for navigation routes and
-/// presentations, which will render their elements under their own ``Scope``.
+/// inserted, removed or reordered. Navigation uses the same steps: a pushed screen is an item of
+/// its stack's path (its step carries the entry's identity), and a sheet's content is planned
+/// under the sheet's own path while it is presented.
 struct InstancePath: Hashable, Sendable, CustomStringConvertible {
     /// One level of the path.
     struct Step: Hashable, Sendable, CustomStringConvertible {
@@ -28,9 +29,8 @@ struct InstancePath: Hashable, Sendable, CustomStringConvertible {
         }
     }
 
-    /// The tree a path belongs to. Everything renders in ``main`` today; routes and
-    /// presentations will each get their own scope, so the same element shown on two screens
-    /// keeps separate instance data.
+    /// The tree a path belongs to. Everything renders in ``main``, pushed screens and sheets
+    /// included: their item steps and sheet steps keep the same element on two screens apart.
     struct Scope: Hashable, Sendable {
         let rawValue: String
         static let main = Scope(rawValue: "")

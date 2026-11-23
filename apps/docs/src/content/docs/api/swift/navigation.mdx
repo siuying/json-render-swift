@@ -66,7 +66,7 @@ A host handler registered under a navigation action's name, with [`onJSONRenderA
 
 | Param | Value |
 |---|---|
-| `$target` | An opaque string token for that exact stack, tab view, sheet or pushed screen instance. A `$target` written in the spec is removed before the handler sees the params. |
+| `$target` | An opaque string token for that exact stack, tab view, sheet or pushed screen instance, or a token saying the built-in resolved no target (a stack inside a closed sheet, a screen that ran the action and is gone). A `$target` written in the spec is removed before the handler sees the params. |
 | `stack`, `tabView` or `sheet` | The target's element key, filled in when the params don't already name it, so you can read which element is affected. Not added when the target is a pushed screen (`dismiss` outside a sheet). |
 
 Return without calling anything to veto the navigation. To let it happen, pass the params on unchanged:
@@ -83,7 +83,7 @@ JSONRenderView(session: session)
     }
 ```
 
-With `$target`, `navigate` acts on exactly that instance, even after the handler awaited and even when one element renders several instances (two stacks built from one element in two tabs). Once that instance is gone (its screen popped, its sheet dismissed, its element removed) it throws `<action>: its target is gone` instead of acting on another one. Without `$target`, the target is resolved from the params alone, as for a call from your code.
+With `$target`, `navigate` acts on exactly that instance, even after the handler awaited and even when one element renders several instances (two stacks built from one element in two tabs). Once that instance is gone (its screen popped, its sheet dismissed, its element removed) it throws `<action>: its target is gone` instead of acting on another one. When the built-in resolved no target, it throws `<action>: it had no target when it was intercepted`, even if a matching target appeared while the handler awaited (the user opened the sheet meanwhile). Without `$target`, the target is resolved from the params alone, as for a call from your code.
 
 The handler runs like any host handler: its name is in [`session.runningActions`](/json-render-swift/api/swift/form-session/#properties) while it runs, and an error it throws runs the binding's `onError` or stops the chain. The navigation built-ins themselves don't appear in `runningActions`.
 
@@ -108,13 +108,14 @@ Why a navigation action did nothing. The built-in actions throw it, so a binding
 | `<action>: no spec` | The session has no spec. |
 | `<action>: not a navigation action` | `action` isn't one of the six navigation actions (only from `navigate`). |
 | `<action>: its target is gone` | The `$target` token names an instance that no longer exists, or isn't a stack, tab view, sheet or pushed screen the action can act on. |
+| `<action>: it had no target when it was intercepted` | The `$target` token says the built-in resolved no target for the intercepted action. |
 | `<action>: the screen that started it is gone` | The element whose event, watcher or lifecycle ran the action is no longer rendered and the params don't name a target. A built-in only: a later step of a chain never acts on a screen it can't place. |
 | `<action>: no NavigationStack`, followed by the key when `stack` names one | `push`, `pop` or `popToRoot` with no stack rendered, or with `stack` naming an element that isn't a rendered `NavigationStack`. |
 | `<action>: the stack's path binds no state array` | The target stack's `path` isn't bound with `$bindState` (or `$bindItem`). |
 | `push: no route` | `route` is missing or empty. |
 | `push: unknown route "<route>"` | No `NavigationDestination` child of the stack declares the route. |
 | `push: the path already has <n> entries` | The path has 64 or more entries. This stops a chain or watcher that pushes in a loop. |
-| `push: an entry with id "<id>" is already on the path` | The `id` param equals the `id` of an entry already on the path. |
+| `push: an entry with id "<id>" is already on the path` | The `id` param equals the `id` of an entry already on the path. Ids compare as strings, as entries are identified: `1` and `"1"` are the same id. |
 | `pop: count must be a number, not <json>` | `count` is present and not a number or `null`. |
 | `pop: count must be a whole number of at least 1, not <n>` | `count` is fractional, zero, negative, infinite or too large for an integer. |
 | `selectTab: no TabView`, followed by the key when `tabView` names one | No tab view is rendered, or `tabView` names an element that isn't a rendered `TabView`. |

@@ -158,7 +158,7 @@ sequenceDiagram
 
 ## Watchers
 
-A `watch` on an element inside a repeat runs once per item: each item's instance is its own watcher, and its `$item` / `$index` params resolve against that item. Each runs one chain at a time, and a chain stops once its item is removed or hidden. An element shared by several parents (outside a repeat, or within one item) is still one watcher, and so is one item rendered by two repeats over the same array: its chain keeps running while either placement still renders that item. See [Watchers](/json-render-swift/watchers/).
+A `watch` on an element inside a repeat runs once per item: each item's instance is its own watcher, and its `$item` / `$index` params resolve against that item. Each runs one chain at a time, and a chain stops once its item is removed or hidden. An element shared by several parents (outside a repeat, or within one item) is still one watcher, and so is one item rendered by two repeats over the same array: its chain keeps running while either placement on the same screen (the same sheet, pushed screen, tab or split-view column as the placement it started from) still renders that item. A placement on another screen never carries it on. See [Watchers](/json-render-swift/watchers/).
 
 ## Limits
 
