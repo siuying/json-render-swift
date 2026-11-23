@@ -1,16 +1,15 @@
 /**
- * Reads the SwiftUI catalog straight from packages/swift/src at build time, so the
- * component, action and check tables can never drift from the catalog the LLM sees.
+ * Reads the catalogs straight from packages/swift/src at build time, so the component,
+ * action and check tables can never drift from the catalogs the LLM sees.
  */
 import {
   actionDefinitions,
   bindableProps,
   builtInCheckTypes,
   checkTypeDescriptions,
-  componentDefinitions,
 } from "../../../../packages/swift/src/catalog";
-import { pdfComponentDefinitions } from "../../../../packages/swift/src/pdf";
-import { screenBindableProps, screenComponentDefinitions } from "../../../../packages/swift/src/screen-catalog";
+import { catalog as formsCatalog, pdfCatalog, screenCatalog } from "../../../../packages/swift/src/index";
+import { screenBindableProps } from "../../../../packages/swift/src/screen-catalog";
 import {
   alignmentTokens,
   colorTokens,
@@ -107,40 +106,203 @@ function rows(schema: unknown): PropRow[] {
   });
 }
 
-export interface ComponentInfo {
-  name: string;
+// -----------------------------------------------------------------------------
+// Components: read from each catalog as packages/swift exports it (`catalog`,
+// `screenCatalog`, `pdfCatalog`), so every table shows that catalog's effective
+// definitions. A component the screen or PDF catalog shares with the forms catalog is
+// documented once, in the forms reference, and the build fails unless its table there is
+// exactly what that catalog's own definition would show.
+// -----------------------------------------------------------------------------
+
+export type CatalogId = "swiftui" | "swiftui-screen" | "pdf";
+
+/** A set of reference entries: one per catalog, and the PDF form fields on their own page. */
+export type TableId = "swiftui" | "swiftui-screen" | "pdf" | "pdf-forms";
+
+export const catalogIds: CatalogId[] = ["swiftui", "swiftui-screen", "pdf"];
+
+export const catalogLabels: Record<CatalogId, string> = { swiftui: "forms", "swiftui-screen": "screen", pdf: "PDF" };
+
+/** The catalog whose components a table shows. */
+export const tableCatalog: Record<TableId, CatalogId> = {
+  swiftui: "swiftui",
+  "swiftui-screen": "swiftui-screen",
+  pdf: "pdf",
+  "pdf-forms": "pdf",
+};
+
+interface Definition {
+  props: unknown;
   description: string;
-  props: PropRow[];
-  events: string[];
-  acceptsChildren: boolean;
-  /** Props the native runtime binds two-way with `$bindState` (SwiftUI catalogs only). */
-  bindable: string[];
+  events?: string[];
+  slots?: string[];
   example?: unknown;
 }
 
-function componentInfos(
-  definitions: Record<string, unknown>,
-  omit: ReadonlySet<string> = new Set(),
-  bindable: Partial<Record<string, string[]>> = {},
-): ComponentInfo[] {
-  return Object.entries(definitions).map(([name, def]) => {
-    const d = def as {
-      props: unknown;
-      description: string;
-      events?: string[];
-      slots?: string[];
-      example?: unknown;
-    };
-    return {
-      name,
-      description: d.description,
-      props: rows(d.props).filter((p) => !omit.has(p.name)),
-      events: d.events ?? [],
-      acceptsChildren: (d.slots?.length ?? 0) > 0,
-      bindable: bindable[name] ?? [],
-      example: d.example,
-    };
+/** Each catalog's component definitions, as the catalog holds them. */
+const effectiveDefinitions: Record<CatalogId, Record<string, Definition>> = {
+  swiftui: formsCatalog.data.components as Record<string, Definition>,
+  "swiftui-screen": screenCatalog.data.components as Record<string, Definition>,
+  pdf: pdfCatalog.data.components as Record<string, Definition>,
+};
+
+/**
+ * The expressions that bind a bindable prop two-way, by catalog: `{ "$bindState": "/path" }`,
+ * and in the screen catalog also `{ "$bindItem": "field" }`, which binds a field of the item a
+ * `repeat` renders the element for (only the screen catalog has `repeat`; outside a repeat item
+ * `$bindItem` binds nothing). PDF documents are static.
+ */
+const bindingExpressions: Record<CatalogId, string[]> = {
+  swiftui: ["$bindState"],
+  "swiftui-screen": ["$bindState", "$bindItem"],
+  pdf: [],
+};
+
+const bindableByCatalog: Record<CatalogId, Partial<Record<string, string[]>>> = {
+  swiftui: bindableProps,
+  "swiftui-screen": screenBindableProps,
+  pdf: {},
+};
+
+export interface ComponentInfo {
+  name: string;
+  catalog: CatalogId;
+  description: string;
+  /** Props, without the screen style modifiers (documented once, on the styling page). */
+  props: PropRow[];
+  events: string[];
+  acceptsChildren: boolean;
+  /** Two-way bindable props, each with the expressions that bind it in this catalog. */
+  twoWay: Record<string, string[]>;
+  example?: unknown;
+}
+
+function componentInfo(catalog: CatalogId, name: string): ComponentInfo {
+  const d = effectiveDefinitions[catalog][name];
+  if (!d) throw new Error(`The ${catalog} catalog has no component ${name}`);
+  let props = rows(d.props);
+  if (catalog === "swiftui-screen") {
+    const missing = styleModifierNames.filter((m) => !props.some((p) => p.name === m));
+    if (missing.length > 0) throw new Error(`Screen component ${name} lacks the style modifiers ${missing.join(", ")}`);
+    props = props.filter((p) => !(styleModifierNames as readonly string[]).includes(p.name));
+  }
+  const bindable = bindableByCatalog[catalog][name] ?? [];
+  const unknown = bindable.filter((prop) => !props.some((p) => p.name === prop));
+  if (unknown.length > 0) throw new Error(`${catalog} ${name}: bindable ${unknown.join(", ")} not among its props`);
+  return {
+    name,
+    catalog,
+    description: d.description,
+    props,
+    events: d.events ?? [],
+    acceptsChildren: (d.slots?.length ?? 0) > 0,
+    twoWay: Object.fromEntries(bindable.map((prop) => [prop, bindingExpressions[catalog]])),
+    example: d.example,
+  };
+}
+
+/** Every component of each catalog, in catalog order. */
+export const catalogComponents: Record<CatalogId, ComponentInfo[]> = {
+  swiftui: Object.keys(effectiveDefinitions.swiftui).map((name) => componentInfo("swiftui", name)),
+  "swiftui-screen": Object.keys(effectiveDefinitions["swiftui-screen"]).map((name) => componentInfo("swiftui-screen", name)),
+  pdf: Object.keys(effectiveDefinitions.pdf).map((name) => componentInfo("pdf", name)),
+};
+
+const chartNames = Object.keys(chartComponentDefinitions);
+
+/**
+ * Components the screen and PDF catalogs share with the forms catalog. Their reference entry is
+ * the forms one (catalog.mdx), which lists every catalog that shares it.
+ */
+export const sharedWithForms: Record<Exclude<CatalogId, "swiftui">, readonly string[]> = {
+  "swiftui-screen": ["Form", "Section", "TextField", "SecureField", "Toggle", "Picker", "DatePicker", "Stepper", "Slider", ...chartNames],
+  pdf: chartNames,
+};
+
+/** The site base path; links built here carry it, as links in MDX do. */
+export const docsBase = "/json-render-swift";
+const base = docsBase;
+const tablePages: Record<TableId, string> = {
+  swiftui: `${base}/catalog/`,
+  "swiftui-screen": `${base}/screens/components/`,
+  pdf: `${base}/pdf/catalog/`,
+  "pdf-forms": `${base}/pdf/forms/`,
+};
+
+/** Where a catalog documents a component: the table holding its reference entry, and the link to it. */
+export function referenceOf(catalog: CatalogId, name: string): { table: TableId; href: string } {
+  let table: TableId;
+  if (catalog !== "swiftui" && sharedWithForms[catalog].includes(name)) table = "swiftui";
+  else if (catalog === "pdf" && name in pdfFormComponentDefinitions) table = "pdf-forms";
+  else table = catalog;
+  return { table, href: `${tablePages[table]}#${name.toLowerCase()}` };
+}
+
+/** What a reference table shows of a component, apart from its events and binding expressions (shown per catalog). */
+function tableContent(c: ComponentInfo): string {
+  return JSON.stringify({
+    props: c.props.map(({ name, type, required, values }) => ({ name, type, required, values })),
+    twoWay: Object.keys(c.twoWay).sort(),
+    acceptsChildren: c.acceptsChildren,
+    example: c.example,
   });
+}
+
+export interface TableEntry {
+  /** The component as the table's catalog defines it. */
+  component: ComponentInfo;
+  /** Every catalog this entry documents the component for (the table's first), each as it defines it. */
+  catalogs: ComponentInfo[];
+}
+
+/**
+ * The reference entry of `name` in `table`, or undefined when that table doesn't document it.
+ * Throws when a catalog that shares the entry defines the component differently.
+ */
+export function tableEntry(table: TableId, name: string): TableEntry | undefined {
+  const own = tableCatalog[table];
+  const component = catalogComponents[own].find((c) => c.name === name);
+  if (!component || referenceOf(own, name).table !== table) return undefined;
+  const sharing = catalogIds
+    .filter((catalog) => catalog !== own && referenceOf(catalog, name).table === table)
+    .map((catalog) => componentInfo(catalog, name));
+  for (const other of sharing) {
+    if (tableContent(other) !== tableContent(component)) {
+      throw new Error(
+        `${name}: the ${other.catalog} catalog shares the ${table} reference entry but defines it differently; give it its own entry or make the definitions agree.\n${other.catalog}: ${tableContent(other)}\n${own}: ${tableContent(component)}`,
+      );
+    }
+  }
+  return { component, catalogs: [component, ...sharing] };
+}
+
+/** The expressions that bind `prop` two-way in any catalog of an entry, `$bindState` first. */
+export function twoWayExpressions(entry: TableEntry, prop: string): string[] {
+  return [...new Set(entry.catalogs.flatMap((c) => c.twoWay[prop] ?? []))];
+}
+
+/** An entry's events, grouped by the catalogs that emit the same ones (one group when all agree). */
+export function eventsByCatalog(entry: TableEntry): { catalogs: CatalogId[]; events: string[] }[] {
+  const groups: { catalogs: CatalogId[]; events: string[] }[] = [];
+  for (const c of entry.catalogs) {
+    const group = groups.find((g) => g.events.join() === c.events.join());
+    if (group) group.catalogs.push(c.catalog);
+    else groups.push({ catalogs: [c.catalog], events: c.events });
+  }
+  return groups;
+}
+
+/** The components a table documents, in catalog order. */
+export function tableComponents(table: TableId): ComponentInfo[] {
+  return catalogComponents[tableCatalog[table]].filter((c) => referenceOf(tableCatalog[table], c.name).table === table);
+}
+
+// Every component of every catalog has a reference entry whose content matches its definition:
+// importing this module (the docs build) fails otherwise.
+for (const catalog of catalogIds) {
+  for (const { name } of catalogComponents[catalog]) {
+    if (!tableEntry(referenceOf(catalog, name).table, name)) throw new Error(`No reference entry for ${catalog} ${name}`);
+  }
 }
 
 /** Compact JSON on one line, with a space after each colon and comma. */
@@ -161,25 +323,6 @@ export function exampleElementCode(component: Pick<ComponentInfo, "name" | "exam
   return `{ "type": ${JSON.stringify(component.name)}, "props": ${inline(component.example)}, "children": [] }`;
 }
 
-/** The SwiftUI forms catalog (packages/swift/src/catalog.ts). */
-export const components = componentInfos(componentDefinitions, new Set(), bindableProps);
-
-/**
- * The screen catalog's own components (packages/swift/src/screen-catalog.ts), without the style
- * modifier props every component shares and without the forms and chart components it reuses.
- */
-export const screenComponents = componentInfos(
-  screenComponentDefinitions as Record<string, unknown>,
-  new Set(styleModifierNames),
-  screenBindableProps,
-).filter(
-  (c) =>
-    !["Form", "Section", "TextField", "SecureField", "Toggle", "Picker", "DatePicker", "Stepper", "Slider", "BarChart", "LineChart", "AreaChart", "PieChart"].includes(c.name),
-);
-
-/** Every component name in the screen catalog, in catalog order. */
-export const screenComponentNames = Object.keys(screenComponentDefinitions);
-
 /** The screen style modifiers with their types and descriptions. */
 export const styleModifiers = rows({ shape: styleModifierProps }).map((row) => ({
   ...row,
@@ -192,12 +335,6 @@ export const styleTokens = {
   color: [...colorTokens],
   alignment: [...alignmentTokens],
 };
-
-/** The 14 PDF document components (packages/swift/src/pdf.ts). */
-export const pdfComponents = componentInfos(pdfComponentDefinitions as Record<string, unknown>);
-
-/** The PDF fillable form-field components (packages/swift/src/pdf-forms.ts). */
-export const pdfFormComponents = componentInfos(pdfFormComponentDefinitions as Record<string, unknown>);
 
 export interface ActionInfo {
   name: string;
@@ -231,8 +368,6 @@ export const checkTypes = builtInCheckTypes.map((type) => ({
 // the catalog doesn't have) fails the docs build, so the overview can't drift.
 // -----------------------------------------------------------------------------
 
-export type CatalogId = "swiftui" | "swiftui-screen" | "pdf";
-
 export interface OverviewEntry {
   name: string;
   summary: string;
@@ -252,9 +387,6 @@ export function firstSentence(text: string): string {
   return (match?.[1] ?? text).trim();
 }
 
-const base = "/json-render-swift";
-const chartNames = Object.keys(chartComponentDefinitions);
-const formsOwn = Object.keys(componentDefinitions).filter((n) => !chartNames.includes(n));
 const navigationNames = Object.keys(navigationComponentDefinitions);
 
 const groupSpec: Record<CatalogId, { label: string; names: string[] }[]> = {
@@ -283,34 +415,9 @@ const groupSpec: Record<CatalogId, { label: string; names: string[] }[]> = {
   ],
 };
 
-function definitionsOf(catalog: CatalogId): Record<string, unknown> {
-  switch (catalog) {
-    case "swiftui":
-      return componentDefinitions;
-    case "swiftui-screen":
-      return screenComponentDefinitions as Record<string, unknown>;
-    case "pdf":
-      return { ...pdfComponentDefinitions, ...pdfFormComponentDefinitions, ...chartComponentDefinitions };
-  }
-}
-
-/** Where a component's reference entry lives. */
-function hrefOf(catalog: CatalogId, name: string): string {
-  const anchor = name.toLowerCase();
-  if (chartNames.includes(name)) return `${base}/catalog/#${anchor}`;
-  if (catalog === "swiftui") return `${base}/catalog/#${anchor}`;
-  if (catalog === "swiftui-screen") {
-    // The screen catalog reuses the forms inputs, Form and Section unchanged.
-    const sharedWithForms = formsOwn.includes(name) && !screenComponents.some((c) => c.name === name);
-    return sharedWithForms ? `${base}/catalog/#${anchor}` : `${base}/screens/components/#${anchor}`;
-  }
-  if (name in pdfFormComponentDefinitions) return `${base}/pdf/forms/#${anchor}`;
-  return `${base}/pdf/catalog/#${anchor}`;
-}
-
 /** Every component of a catalog, in groups. Throws when the groups and the catalog disagree. */
 export function catalogOverview(catalog: CatalogId): OverviewGroup[] {
-  const definitions = definitionsOf(catalog);
+  const definitions = effectiveDefinitions[catalog];
   const grouped = groupSpec[catalog].flatMap((g) => g.names);
   const unknown = grouped.filter((n) => !(n in definitions));
   const missing = Object.keys(definitions).filter((n) => !grouped.includes(n));
@@ -323,11 +430,11 @@ export function catalogOverview(catalog: CatalogId): OverviewGroup[] {
   return groupSpec[catalog].map((group) => ({
     label: group.label,
     entries: group.names.map((name) => {
-      const d = definitions[name] as { description: string; events?: string[]; slots?: string[] };
+      const d = definitions[name]!;
       return {
         name,
         summary: firstSentence(d.description),
-        href: hrefOf(catalog, name),
+        href: referenceOf(catalog, name).href,
         events: d.events ?? [],
         acceptsChildren: (d.slots?.length ?? 0) > 0,
       };

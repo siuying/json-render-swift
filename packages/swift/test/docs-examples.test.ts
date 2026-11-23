@@ -12,13 +12,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
-import {
-  components as formComponents,
-  exampleElementCode,
-  pdfComponents,
-  pdfFormComponents,
-  screenComponents,
-} from "../../../apps/docs/src/lib/catalog";
+import { catalogComponents, exampleElementCode, tableCatalog, tableEntry, type TableId } from "../../../apps/docs/src/lib/catalog";
 import { repoFileView } from "../../../apps/docs/src/lib/repo-file";
 import {
   type CatalogName,
@@ -103,19 +97,6 @@ const swiftExamples: Example[] = pages.flatMap(({ file, text }) =>
     ),
 );
 
-const tableComponents = {
-  swiftui: formComponents,
-  "swiftui-screen": screenComponents,
-  pdf: pdfComponents,
-  "pdf-forms": pdfFormComponents,
-} as const;
-const tableCatalog: Record<keyof typeof tableComponents, CatalogName> = {
-  swiftui: "swiftui",
-  "swiftui-screen": "swiftui-screen",
-  pdf: "pdf",
-  "pdf-forms": "pdf",
-};
-
 /**
  * The generated examples of the app-structure components name each other (a NavigationLink's
  * route is the one the NavigationDestination example declares), so they are checked in a context
@@ -130,7 +111,7 @@ const navigationExampleKeys: Record<string, string> = {
 };
 const navigationExampleContext = "(the screen catalog's app-structure examples)";
 function navigationContext(): string {
-  const props = (name: string) => screenComponents.find((c) => c.name === name)?.example ?? {};
+  const props = (name: string) => catalogComponents["swiftui-screen"].find((c) => c.name === name)?.example ?? {};
   return JSON.stringify({
     root: "app",
     elements: {
@@ -148,8 +129,8 @@ const componentTableExamples: Example[] = pages.flatMap(({ file, text }) =>
   tags(text, "ComponentTable").flatMap((tag): Example[] => {
     const { name, example } = tag.attributes;
     if (typeof name !== "string" || example === false) return [];
-    const table = (tag.attributes.catalog ?? "swiftui") as keyof typeof tableComponents;
-    const component = tableComponents[table].find((c) => c.name === name);
+    const table = (tag.attributes.catalog ?? "swiftui") as TableId;
+    const component = tableEntry(table, name)?.component;
     if (!component) throw new Error(`${file}:${tag.line}: ComponentTable has no ${table} component ${name}`);
     const code = exampleElementCode(component);
     if (code === undefined) return [];
