@@ -71,12 +71,13 @@ public final class FormSession {
 
     /// How much of the spec renders. The single source of the limits: the renderer draws, and
     /// validation, `submit` and `watch` cover, only the elements within them. Changing them
-    /// reconciles validation like a spec update.
+    /// reconciles validation like a spec update (changing only
+    /// ``RenderLimits/maxCascadeRuns`` re-plans nothing; it applies from the next watcher run).
     public var renderLimits: RenderLimits {
         didSet {
             guard renderLimits != oldValue else { return }
             planningLimits = renderLimits
-            planDidChange()
+            if !renderLimits.plansLike(oldValue) { planDidChange() }
         }
     }
     /// ``renderLimits`` and ``childPolicies`` as the plan uses them, unobserved.
@@ -158,6 +159,9 @@ public final class FormSession {
     /// Watchers and watch entries watcher dispatch looked at (instrumentation for the scaling
     /// tests, DEBUG builds only).
     @ObservationIgnored var watcherDispatchSteps = 0
+    /// Cascades that ran out of watcher runs (``RenderLimits/maxCascadeRuns``; instrumentation for
+    /// tests, DEBUG builds only).
+    @ObservationIgnored var exhaustedCascades = 0
     /// Repeat sources a state change compared with its writes (instrumentation for the scaling
     /// tests, DEBUG builds only).
     @ObservationIgnored var repeatSourcesConsidered = 0

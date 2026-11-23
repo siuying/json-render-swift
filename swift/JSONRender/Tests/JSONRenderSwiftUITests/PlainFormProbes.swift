@@ -210,4 +210,38 @@ enum PlainFormProbes {
         log("after retained")
         return trace
     }
+
+    /// A finite workflow of one watcher: its async host handler advances a counter one step per
+    /// run, to 20 (each step's write is made while the watcher's chain runs).
+    static func asyncWatcherTrace() async throws -> [String] {
+        var trace: [String] = []
+        let elements: [String: JSONValue] = [
+            "form": ["type": "Form", "props": ["title": "Steps"], "children": ["counter", "w"]],
+            "counter": ["type": "LabeledContent", "props": ["label": "Counter", "value": ["$template": "${/counter}"]]],
+            "w": ["type": "Text", "props": ["content": "w"], "watch": ["/counter": ["action": "step", "params": ["at": ["$state": "/counter"]]]]],
+        ]
+        let session = FormSession(spec: Spec(json: ["root": "form", "elements": .object(elements), "state": ["counter": 0]]))
+        var runs: [String] = []
+        session.actions.register("step") { params, session in
+            runs.append(canon(params["at"]))
+            try await Task.sleep(for: .milliseconds(1))
+            let count = session.store.peek(at: "/counter")?.doubleValue ?? 0
+            if count < 20 { session.store.set(.number(count + 1), at: "/counter") }
+        }
+        var observed: [String] = []
+        session.store.addObserver { change in observed.append(canon(change.newState.value(at: "/counter"))) }
+        func log(_ label: String) {
+            trace.append("\(label): state=\(canon(session.store.peek(at: ""))) runs=\(runs) observed=\(observed) running=\(session.runningActions.sorted())")
+        }
+        log("initial")
+        session.store.set(1, at: "/counter")
+        for _ in 0..<1_000 {
+            if runs.count >= 20 && session.runningActions.isEmpty { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        // Long enough for a run past the end to show.
+        try await Task.sleep(for: .milliseconds(100))
+        log("settled")
+        return trace
+    }
 }

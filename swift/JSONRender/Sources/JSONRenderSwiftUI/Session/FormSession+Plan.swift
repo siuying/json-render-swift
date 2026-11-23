@@ -49,7 +49,7 @@ extension FormSession {
 
     /// The plan with other limits than ``renderLimits`` (not cached; for diagnostics and tests).
     func renderPlan(limits: RenderLimits) -> RenderPlan {
-        guard limits != planningLimits else { return renderPlan }
+        guard !limits.plansLike(planningLimits) else { return renderPlan }
         return RenderPlan(spec: spec, state: store.peek(at: "") ?? .object([:]), limits: limits, childPolicies: planningPolicies)
     }
 

@@ -218,7 +218,8 @@ struct NavigationRoundOneTests {
     }
 
     /// Two root watchers visible on opposite values of a sheet's flag would present and dismiss it
-    /// forever; the cascade budget stops them.
+    /// forever; the cascade's run limit stops them (each run commits once; a limit of 32, the
+    /// budget the per-watcher rule gave these two, keeps the test quick in a full run).
     @Test func aPresentDismissWatcherLoopStops() async {
         let session = FormSession(spec: screenSpec([
             "root": ["type": "VStack", "children": ["opener", "closer", "sheet"]],
@@ -228,10 +229,10 @@ struct NavigationRoundOneTests {
                        "watch": ["/ui/sheet": ["action": "dismiss", "params": ["sheet": "sheet"]]]],
             "sheet": ["type": "Sheet", "props": ["isPresented": ["$bindState": "/ui/sheet"]], "children": ["t"]],
             "t": ["type": "Text", "props": ["content": "t"]],
-        ], state: ["ui": ["sheet": false]]))
+        ], state: ["ui": ["sheet": false]]), renderLimits: RenderLimits(maxCascadeRuns: 32))
         let (commits, settled) = await Self.commitsUntilQuiet(session) { session.store.set(true, at: "/ui/sheet") }
         #expect(settled)
-        #expect(commits <= 1 + 2 * FormSession.watcherRunsPerCascade, "\(commits)")
+        #expect(commits <= 1 + 32, "\(commits)")
     }
 
     /// Two watchers toggling each other's state stop too.
@@ -241,10 +242,10 @@ struct NavigationRoundOneTests {
             "root": ["type": "VStack", "children": ["a", "b"]],
             "a": ["type": "Text", "props": ["content": "a"], "watch": ["/a": ["action": "setState", "params": ["statePath": "/b", "value": toggle("/b")]]]],
             "b": ["type": "Text", "props": ["content": "b"], "watch": ["/b": ["action": "setState", "params": ["statePath": "/a", "value": toggle("/a")]]]],
-        ], state: ["a": false, "b": false]))
+        ], state: ["a": false, "b": false]), renderLimits: RenderLimits(maxCascadeRuns: 32))
         let (commits, settled) = await Self.commitsUntilQuiet(session) { session.store.set(true, at: "/a") }
         #expect(settled)
-        #expect(commits <= 1 + 2 * FormSession.watcherRunsPerCascade, "\(commits)")
+        #expect(commits <= 1 + 32, "\(commits)")
         // A new external change starts a new cascade.
         let (more, _) = await Self.commitsUntilQuiet(session) { session.store.set(.string("x"), at: "/a") }
         #expect(more > 1)
@@ -254,7 +255,7 @@ struct NavigationRoundOneTests {
     /// to the end.
     @Test func finiteCascadesRunToTheEnd() async {
         var elements: [String: JSONValue] = [:]
-        let length = 3 * FormSession.watcherRunsPerCascade
+        let length = 48
         for index in 0..<length {
             elements["w\(index)"] = ["type": "Text", "props": ["content": "w"], "watch": [
                 "/s\(index)": ["action": "setState", "params": ["statePath": .string("/s\(index + 1)"), "value": ["$state": .string("/s\(index)")]]],

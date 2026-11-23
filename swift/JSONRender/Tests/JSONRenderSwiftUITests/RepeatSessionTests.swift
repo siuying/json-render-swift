@@ -197,7 +197,9 @@ struct RepeatSessionTests {
         field = field.setting(["/trigger": ["action": "ping"]], at: "/watch")
         let items = JSONValue.array((0..<1_000_000).map { ["id": .string("i\($0)"), "title": ""] })
         let spec = Spec(json: Item.todos([], rowChildren: ["title": field]).json.setting(["todos": items], at: "/state"))
-        let session = FormSession(spec: spec, renderLimits: RenderLimits(maxElements: 2_000))
+        // One change watched by every planned row is one cascade of 1,998 runs: past the default
+        // cascade limit (1,000), so the limit is raised to see every row's watcher run.
+        let session = FormSession(spec: spec, renderLimits: RenderLimits(maxElements: 2_000, maxCascadeRuns: 2_000))
         let plan = session.renderPlan
         #expect(plan.elementCount == 2_000)
         #expect(plan.itemsVisited <= 1_999, "the item at which the budget runs out is started")

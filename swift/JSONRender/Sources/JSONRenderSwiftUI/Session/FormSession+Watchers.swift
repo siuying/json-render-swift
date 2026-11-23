@@ -21,12 +21,14 @@ extension FormSession {
     /// the size of the spec or the number of pointers the rows watch.
     ///
     /// Watchers that change state make cascades (``WatcherCascade``): every change made while a
-    /// watcher chain runs (by the chain, or by an observer it set off) belongs to the cascade of
-    /// that chain; any other change (the user, the host, a stream update, an event's chain) starts
-    /// a new one. Within one cascade each watcher runs at most ``watcherRunsPerCascade`` times; a
-    /// watcher due once more is not started, so two watchers toggling each other's state (or
-    /// presenting and dismissing a sheet) stop, while a cascade that runs each watcher a few times
-    /// runs to its end.
+    /// watcher chain runs (by the chain, across its awaits and the chains it runs, or by an observer
+    /// it set off) belongs to the cascade of that chain; any other change (the user, the host, a
+    /// stream update, an event's chain) starts a new one. One cascade starts at most
+    /// ``RenderLimits/maxCascadeRuns`` watcher runs in total, whichever watchers they are; past
+    /// that no watcher starts in it, so watchers toggling each other's state, presenting and
+    /// dismissing a sheet, or re-pushing their own screen (a new watcher each time) stop, while a
+    /// finite workflow within the budget runs to its end. Each run is a task of its own, so the
+    /// main actor (and the UI) gets a turn between runs.
     func fireWatchers(_ change: StateStore.Change) {
         guard var mounts = mountResolver(state: change.newState) else { return }
         let plan = mounts.plan
@@ -56,7 +58,15 @@ extension FormSession {
         }
         let cascade = WatcherCascade.current ?? WatcherCascade()
         for (instance, watcher) in due.sorted(by: { $0.instance < $1.instance }) {
-            guard cascade.admit(watcher) else { continue }
+            #if DEBUG
+            let wasExhausted = cascade.isExhausted
+            #endif
+            guard cascade.admit(watcher, limit: renderLimits.maxCascadeRuns) else {
+                #if DEBUG
+                if !wasExhausted { exhaustedCascades += 1 }
+                #endif
+                continue
+            }
             // A watcher in a repeat item acts for the item its placements render now: through its
             // first mounted instance, then through any other placement still rendering that item.
             // In a sheet it acts for its presentation, so its own dismissal is its own step.
@@ -256,43 +266,41 @@ struct ContainerChain: Hashable {
     let event: String
 }
 
-extension FormSession {
-    /// How many times one watcher may run within one cascade (``WatcherCascade``).
-    static let watcherRunsPerCascade = 16
-}
-
 /// The watcher chains one change outside any watcher led to, directly or through changes those
-/// chains (or the observers they set off) made: the work budget of a cascade of watchers. Each
-/// watcher runs at most ``FormSession/watcherRunsPerCascade`` times in one cascade, so a cascade
-/// is bounded by the watchers the plan has, whatever the spec's watchers do to each other's state.
-/// The cascade a change belongs to is a task-local value set while a watcher chain runs.
+/// chains (or the observers they set off) made: the work budget of a cascade of watchers. One
+/// cascade starts at most ``RenderLimits/maxCascadeRuns`` watcher runs in total, so it is bounded
+/// whatever the spec's watchers do to each other's state, and however often a watcher gets a new
+/// identity (a screen popped and pushed again). The cascade a change belongs to is a task-local
+/// value set while a watcher chain runs; unstructured tasks a chain starts inherit it.
 @MainActor
 final class WatcherCascade {
     @TaskLocal static var current: WatcherCascade?
 
-    /// Runs started per watcher.
-    private var runs: [RenderPlan.WatcherID: Int] = [:]
+    /// Watcher runs started.
+    private(set) var runs = 0
+    /// Whether a run was refused (the diagnostic is logged once).
+    private(set) var isExhausted = false
     #if DEBUG
     /// Watcher runs refused (instrumentation for tests).
     private(set) var refused = 0
     #endif
 
-    /// Whether `watcher` may run once more in this cascade; counts the run when it may.
-    func admit(_ watcher: RenderPlan.WatcherID) -> Bool {
-        let count = runs[watcher, default: 0]
-        guard count < FormSession.watcherRunsPerCascade else {
-            if count == FormSession.watcherRunsPerCascade {
+    /// Whether `watcher` may run once more in this cascade, which may start `limit` runs in all;
+    /// counts the run when it may.
+    func admit(_ watcher: RenderPlan.WatcherID, limit: Int) -> Bool {
+        guard runs < limit else {
+            if !isExhausted {
+                isExhausted = true
                 Logger.jsonRender.warning(
-                    "watch \(watcher.key, privacy: .public): ran \(count) times in one cascade of watchers; it stops here"
+                    "watch \(watcher.key, privacy: .public): one change set off \(self.runs) watcher runs; no more run for it (RenderLimits.maxCascadeRuns)"
                 )
-                runs[watcher] = count + 1
             }
             #if DEBUG
             refused += 1
             #endif
             return false
         }
-        runs[watcher] = count + 1
+        runs += 1
         return true
     }
 }

@@ -2,12 +2,13 @@ import Foundation
 import Testing
 import JSONRenderSwiftUI
 
-/// Plain forms behave exactly as before repeats existed: three scripted scenarios
+/// Plain forms behave exactly as before repeats existed: four scripted scenarios
 /// (``PlainFormProbes``, public API only) produce traces equal to the ones recorded from the
 /// `fdc07f2` build. Change, blur and submit validation, a throwing submit with `onError`, a scoped
 /// reset, hidden fields, a same-root streamed update with local edits, a spec with the same
 /// document assigned again, watchers, confirmations with follow-ups, state observation, fields
-/// kept across a new root, and a submit inside a `Form` with a required field beside it.
+/// kept across a new root, a submit inside a `Form` with a required field beside it, and a
+/// watcher's 20-step async workflow.
 @Suite("Plain form compatibility")
 @MainActor
 struct PlainFormCompatibilityTests {
@@ -36,6 +37,22 @@ struct PlainFormCompatibilityTests {
             #expect(line == expected, "step \(index)")
         }
     }
+
+    /// A watcher whose async host handler advances a counter one step per run runs all 20 steps
+    /// (within the cascade's run limit).
+    @Test func anAsyncWatcherWorkflowMatchesTheBaseline() async throws {
+        let trace = try await PlainFormProbes.asyncWatcherTrace()
+        #expect(trace.count == Self.asyncWatcher.count)
+        for (index, (line, expected)) in zip(trace, Self.asyncWatcher).enumerated() {
+            #expect(line == expected, "step \(index)")
+        }
+    }
+
+    /// Recorded from `fdc07f2`.
+    static let asyncWatcher: [String] = [
+        #"initial: state={counter:0} runs=[] observed=[] running=[]"#,
+        #"settled: state={counter:20} runs=["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20"] observed=["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20"] running=[]"#,
+    ]
 
     /// Recorded from `fdc07f2`.
     static let formBesideFields: [String] = [

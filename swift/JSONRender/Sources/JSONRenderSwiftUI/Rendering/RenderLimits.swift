@@ -20,6 +20,9 @@ import SwiftUI
 /// ```
 /// Values below 1 are raised to 1, whether passed to the initializer or set later, so the
 /// limits cannot be switched off; a host that trusts its specs raises them instead.
+///
+/// ``maxCascadeRuns`` bounds work rather than traversal: how many `watch` runs one outside event
+/// may set off in total (see the property).
 public struct RenderLimits: Sendable, Hashable {
     /// How many levels render, the root's included. Default 16.
     public var maxDepth: Int {
@@ -39,14 +42,34 @@ public struct RenderLimits: Sendable, Hashable {
         didSet { if maxNestedFrames < 0 { maxNestedFrames = 0 } }
     }
 
-    /// `maxDepth` and `maxElements` below 1 are raised to 1, `maxNestedFrames` below 0 to 0.
-    public init(maxDepth: Int = 16, maxElements: Int = 10_000, maxNestedFrames: Int = 8) {
+    /// How many `watch` runs one cascade may start in total. A cascade is everything one change from
+    /// outside the watchers (user input, a host write, a stream update, an event's chain) sets off:
+    /// the watchers it triggers, the watchers their changes trigger, and so on, across awaits and
+    /// nested chains. Once a cascade has started this many runs, no watcher starts again in it (a
+    /// diagnostic is logged once); state stays as the last chain left it, and the next change from
+    /// outside starts a new cascade. It counts runs, not watchers, so watchers that keep getting
+    /// new identities (a pushed screen re-pushing itself) stop too; one change watched by every row
+    /// of a list is one run per row. Default 1,000; values below 1 are raised to 1.
+    public var maxCascadeRuns: Int {
+        didSet { if maxCascadeRuns < 1 { maxCascadeRuns = 1 } }
+    }
+
+    /// `maxDepth`, `maxElements` and `maxCascadeRuns` below 1 are raised to 1, `maxNestedFrames`
+    /// below 0 to 0.
+    public init(maxDepth: Int = 16, maxElements: Int = 10_000, maxNestedFrames: Int = 8, maxCascadeRuns: Int = 1_000) {
         self.maxDepth = max(1, maxDepth)
         self.maxElements = max(1, maxElements)
         self.maxNestedFrames = max(0, maxNestedFrames)
+        self.maxCascadeRuns = max(1, maxCascadeRuns)
     }
 
-    /// The default limits: 16 levels, 10,000 elements, 8 nested frames.
+    /// Whether `other` plans the same instances (every limit but ``maxCascadeRuns``).
+    func plansLike(_ other: RenderLimits) -> Bool {
+        maxDepth == other.maxDepth && maxElements == other.maxElements && maxNestedFrames == other.maxNestedFrames
+    }
+
+    /// The default limits: 16 levels, 10,000 elements, 8 nested frames, 1,000 watcher runs per
+    /// cascade.
     public static let standard = RenderLimits()
 }
 
