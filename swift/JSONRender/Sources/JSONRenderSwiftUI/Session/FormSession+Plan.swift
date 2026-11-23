@@ -171,7 +171,7 @@ extension FormSession {
     }
 
     /// The plan's repeat sources by pointer (built once per plan).
-    private func repeatSourceIndex(of plan: RenderPlan) -> PointerIndex<Int> {
+    func repeatSourceIndex(of plan: RenderPlan) -> PointerIndex<Int> {
         if let cached = repeatSourceIndexCache, cached.revision == planRevision { return cached.index }
         var index = PointerIndex<Int>()
         for (offset, source) in plan.repeatSources.enumerated() { index.insert(offset, at: source.pointer) }

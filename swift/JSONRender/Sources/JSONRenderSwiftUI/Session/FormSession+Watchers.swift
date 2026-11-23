@@ -57,6 +57,7 @@ extension FormSession {
             #endif
         }
         let cascade = WatcherCascade.current ?? WatcherCascade()
+        let spec = mounts.spec
         for (instance, watcher) in due.sorted(by: { $0.instance < $1.instance }) {
             #if DEBUG
             let wasExhausted = cascade.isExhausted
@@ -68,11 +69,16 @@ extension FormSession {
                 continue
             }
             // A watcher in a repeat item acts for the item its placements render now: through its
-            // first mounted instance, then through any other placement still rendering that item.
-            // In a sheet it acts for its presentation, so its own dismissal is its own step.
+            // first mounted instance, then through any other placement still rendering that item
+            // on the same screen (inside the same navigation boundary instance, so it ends with
+            // it: a sheet, a pushed screen, a tab, a split-view column). In a sheet it acts for its
+            // presentation, so its own dismissal is its own step.
             var origin: ActionOrigin?
             if !watcher.items.isEmpty || isInsidePresentation(plan.path(to: instance)) {
-                let others = (plan.watcherInstances[watcher] ?? []).filter { $0 != instance }
+                let screen = navigationBoundary(of: instance, in: plan, spec: spec)
+                let others = (plan.watcherInstances[watcher] ?? []).filter {
+                    $0 != instance && navigationBoundary(of: $0, in: plan, spec: spec) == screen
+                }
                 origin = self.origin(for: ([instance] + others).map { lifetime(at: plan.path(to: $0)) })
             }
             startWatcher(watcher, origin: origin, trigger: plan.path(to: instance), bindings: triggered[watcher.key] ?? [], cascade: cascade)

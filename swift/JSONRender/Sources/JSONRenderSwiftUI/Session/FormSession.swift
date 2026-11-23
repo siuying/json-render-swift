@@ -113,12 +113,25 @@ public final class FormSession {
     public var alert: AlertRequest?
     /// Confirmation requested by an action's `confirm`; presented by ``JSONRenderView``.
     public private(set) var confirmation: ConfirmationRequest?
-    /// Destination lifetimes whose screens appeared, and per stack the placeholder entries that did
-    /// (``setNavigationPath(_:of:as:)``).
-    @ObservationIgnored var shownScreens: Set<UInt64> = []
-    @ObservationIgnored var shownPlaceholders: [InstancePath: Set<InstancePath.Step>] = [:]
+    /// Per stack path pointer, how many times the session changed the path there
+    /// (``navigationRevision(of:)``; observed by pushed screens).
+    var pathChanges: [String: Int] = [:]
+    /// The commit depth of the back write-back being applied, if one is.
+    @ObservationIgnored var writingBack: Int?
+    /// Per stack, the pushed screen the system started to pop and the path revision then
+    /// (``backStarted(on:at:revision:)``).
+    @ObservationIgnored var backStarts: [InstancePath: (step: InstancePath.Step, revision: PathRevision)] = [:]
     /// Back write-backs refused (observed by stacks, so they show the session's path again).
     var navigationRefusals = 0
+    /// Per stack path pointer, how many times the stack was rebuilt to show the session's path
+    /// after the view and the session disagreed during a pop (``scheduleRebuild(_:at:)``; observed
+    /// by stacks).
+    var stackRebuilds: [String: Int] = [:]
+    /// Per stack path pointer, the last pop and whether the main-actor job that made it is still
+    /// running.
+    @ObservationIgnored var lastPops: [String: (at: ContinuousClock.Instant, sameJob: Bool)] = [:]
+    /// The stack path pointers with a rebuild scheduled.
+    @ObservationIgnored var scheduledRebuilds: Set<String> = []
     /// The places showing the session that can present its dialogs, in the order they appeared:
     /// the last one presents (``SessionDialogs``).
     var dialogPresenters: [PolicyRegistrationID] = []
@@ -390,6 +403,7 @@ public final class FormSession {
         let outer = localValues.endingCommit
         localValues.endingCommit = change.commit
         defer { localValues.endingCommit = outer }
+        countPathChanges(change)
         endLifetimesOfMovedItems(change)
         if !replacingSpecState, changeAffectsRepeats(change) {
             planDidChange(previous: renderPlanCache, previousState: change.oldState)

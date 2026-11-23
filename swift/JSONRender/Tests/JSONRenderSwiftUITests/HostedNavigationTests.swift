@@ -14,27 +14,41 @@ import AppKit
 @Suite("Navigation: hosted", .serialized)
 @MainActor
 struct HostedNavigationTests {
-    /// Which probes are on screen, by their `id` prop.
+    /// Which probes are on screen, by their `id` prop. Tracked per probe view, so a view that
+    /// appears before the one it replaces disappears (a rebuilt stack) keeps its id shown.
     final class Probes {
-        var shown: Set<String> = []
+        private var views: [UUID: String] = [:]
+        var shown: Set<String> { Set(views.values) }
+        func appeared(_ id: String, view: UUID) { views[view] = id }
+        func disappeared(view: UUID) { views[view] = nil }
     }
 
-    private static func registry(_ probes: Probes) -> ComponentRegistry {
-        ComponentRegistry.screen.registering("Probe", acceptsChildren: false) { context in
-            let id = context.props.string("id") ?? ""
+    /// A probe's view: reports its appearance under its own identity.
+    private struct ProbeView: View {
+        let id: String
+        let probes: Probes
+        @State private var view = UUID()
+
+        var body: some View {
             Text(id)
-                .onAppear { probes.shown.insert(id) }
-                .onDisappear { probes.shown.remove(id) }
+                .onAppear { probes.appeared(id, view: view) }
+                .onDisappear { probes.disappeared(view: view) }
         }
     }
 
-    private static func probe(_ id: String) -> JSONValue {
+    static func registry(_ probes: Probes) -> ComponentRegistry {
+        ComponentRegistry.screen.registering("Probe", acceptsChildren: false) { context in
+            ProbeView(id: context.props.string("id") ?? "", probes: probes)
+        }
+    }
+
+    static func probe(_ id: String) -> JSONValue {
         ["type": "Probe", "props": ["id": .string(id)]]
     }
 
     // MARK: Stack
 
-    private static func stackSpec() -> Spec {
+    static func stackSpec() -> Spec {
         screenSpec([
             "stack": ["type": "NavigationStack", "props": ["path": ["$bindState": "/nav/path"], "title": "Home"], "children": ["home", "detail"]],
             "home": ["type": "VStack", "children": ["homeProbe", "open"]],
@@ -307,6 +321,7 @@ extension HostedNavigationTests {
         // In one turn: UIKit pops the screen it shows, then the stream replaces the path before
         // SwiftUI delivers the pop (SwiftUI then applies it to the new path).
         try host.popNow()
+        #expect(session.store.peek(at: "/nav/path")?.arrayValue?.count == 2, "SwiftUI hasn't delivered the pop yet")
         #else
         try await host.goBack()
         #endif
@@ -314,12 +329,10 @@ extension HostedNavigationTests {
         await host.settle(seconds: 1)
         let ids = session.store.peek(at: "/nav/path")?.arrayValue?.compactMap { $0["id"]?.stringValue }
         #expect(ids == ["c", "d"], "a back about [a, b] is not applied to [c, d]: \(String(describing: ids))")
-        #if canImport(UIKit)
-        #expect(await host.until { probes.shown.contains("d") }, "the stack shows the session's path: \(probes.shown)")
-        #endif
         // On macOS the back press is applied at once (it is no late callback there), and the stream
-        // replaces the path while the stack's pop transition runs: SwiftUI drops that change and
-        // shows the path from the next one on, so only the state is checked there.
+        // replaces the path while the stack's pop transition runs: the stack is rebuilt from the
+        // session's path once the transition is over.
+        #expect(await host.until { probes.shown.contains("d") }, "the stack shows the session's path: \(probes.shown)")
     }
 }
 
@@ -494,10 +507,12 @@ final class NavigationHost {
         try #require(Self.all(UINavigationController.self, in: controller).max { $0.viewControllers.count < $1.viewControllers.count }).viewControllers.count
     }
 
-    /// Pops the top screen of the first navigation controller with more than one, right now.
+    /// Pops the top screen of the first navigation controller with more than one, right now, with
+    /// the animation the back button uses (UIKit starts the popped screen's disappearance at once).
+    /// SwiftUI learns of the pop in a later update.
     func popNow() throws {
         let navigation = try #require(Self.all(UINavigationController.self, in: controller).first { $0.viewControllers.count > 1 })
-        navigation.popViewController(animated: false)
+        navigation.popViewController(animated: true)
     }
     #endif
 

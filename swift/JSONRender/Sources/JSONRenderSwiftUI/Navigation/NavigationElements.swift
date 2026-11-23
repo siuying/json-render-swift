@@ -27,6 +27,20 @@ enum NavigationElements {
     /// How a stack identifies its entries: by their `id` field.
     static let entryKey = "id"
 
+    /// An entry id as the plan identifies entries (``RepeatConfig/identityKey(of:)``): a string,
+    /// number or boolean converted like JavaScript `String(value)`; `nil` for anything else.
+    static func entryID(_ id: JSONValue) -> String? {
+        switch id {
+        case .string, .number, .bool: JS.toString(id)
+        default: nil
+        }
+    }
+
+    /// The id of a path entry (``entryID(_:)`` of its `id` field).
+    static func entryID(of entry: JSONValue) -> String? {
+        entry[entryKey].flatMap { entryID($0) }
+    }
+
     /// The most entries a `push` leaves on a stack's path; a push past it is refused, so a chain
     /// pushing in a loop stops.
     static let maxPathLength = 64
@@ -108,4 +122,11 @@ public struct NavigationError: Error, LocalizedError, Hashable, Sendable {
     }
 
     public var errorDescription: String? { message }
+}
+
+/// The revision of a stack's path (``FormSession/navigationRevision(of:)``): where the path is and
+/// how many times the session changed it there.
+struct PathRevision: Hashable, Sendable {
+    let pointer: String
+    let changes: Int
 }

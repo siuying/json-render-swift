@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// `NavigationStack` — `path` (bindable: an array of `{ id, route, params? }` entries), `title`,
 /// `titleDisplayMode`. Its children are the root screen, except its `NavigationDestination`
@@ -19,9 +22,13 @@ struct NavigationStackComponent: View {
         let session = context.session
         let stack = context.path
         let lifetime = context.lifetime
+        // The revision of the path this update hands SwiftUI: a back SwiftUI reports later carries
+        // it, so a back made on a path the session has changed since writes nothing.
+        let _ = session.navigationPath(of: stack)
+        let revision = session.navigationRevision(of: stack)
         NavigationStack(path: Binding(
             get: { session.navigationPath(of: stack) },
-            set: { session.setNavigationPath($0, of: stack, as: lifetime) }
+            set: { session.setNavigationPath($0, of: stack, revision: revision, as: lifetime) }
         )) {
             ElementChildren(keys: context.children.keys, parent: stack, selection: .rootContent)
                 .modifier(ScreenTitle(props: context.props))
@@ -30,6 +37,8 @@ struct NavigationStackComponent: View {
                     RouteView(stack: stack, step: step)
                 }
         }
+        // Rebuilt from the session's path when the view and the session disagreed during a pop.
+        .id(session.stackRebuild(of: stack))
     }
 
     private var toolbarItems: [PlannedChild] {
@@ -56,10 +65,93 @@ private struct RouteView: View {
                 UnknownRouteView()
             }
         }
-        // A back can only be made on a screen that has appeared (``FormSession/setNavigationPath(_:of:as:)``).
-        .onAppear { session.screenAppeared(step, in: stack) }
+        #if canImport(UIKit)
+        // A back's write-back carries the revision of the path this screen rendered with when
+        // UIKit popped it.
+        .background {
+            BackStartProbe(session: session, stack: stack, step: step, revision: session.navigationRevision(of: stack))
+                .accessibilityHidden(true)
+        }
+        #endif
     }
 }
+
+#if canImport(UIKit)
+/// Tells the session when UIKit pops the pushed screen it is in (the back button, the edge swipe,
+/// a long press on back), with the revision of the path the screen last rendered with, and when an
+/// interactive pop of it is cancelled. UIKit takes a popped screen off its stack at once; the probe
+/// notices when the screen starts to disappear, or when SwiftUI updates it first (a change to the
+/// path in the same turn as the pop: SwiftUI then reuses the popped screen for the new path).
+private struct BackStartProbe: UIViewControllerRepresentable {
+    let session: FormSession
+    let stack: InstancePath
+    let step: InstancePath.Step
+    let revision: PathRevision?
+
+    func makeUIViewController(context: Context) -> Controller {
+        Controller(probe: self)
+    }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.update(to: self)
+    }
+
+    final class Controller: UIViewController {
+        /// What the screen last rendered with.
+        private var probe: BackStartProbe
+        /// The pop of this screen was reported and hasn't been cancelled.
+        private var reported = false
+
+        init(probe: BackStartProbe) {
+            self.probe = probe
+            super.init(nibName: nil, bundle: nil)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+        override func loadView() {
+            view = UIView()
+            view.isUserInteractionEnabled = false
+            view.isAccessibilityElement = false
+        }
+
+        func update(to probe: BackStartProbe) {
+            // Popped before this update: the back was made on the path it rendered with until now.
+            reportIfPopped()
+            self.probe = probe
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            reportIfPopped()
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            guard reported else { return }
+            reported = false
+            probe.session.backCancelled(on: probe.stack, at: probe.step)
+        }
+
+        private func reportIfPopped() {
+            guard !reported, isBeingPopped else { return }
+            reported = true
+            probe.session.backStarted(on: probe.stack, at: probe.step, revision: probe.revision)
+        }
+
+        /// Whether the screen's controller has left its navigation controller's stack.
+        private var isBeingPopped: Bool {
+            var current: UIViewController = self
+            while let parent = current.parent {
+                if let navigation = parent as? UINavigationController { return !navigation.viewControllers.contains(current) }
+                current = parent
+            }
+            return false
+        }
+    }
+}
+#endif
 
 /// Shown for a path entry whose route no `NavigationDestination` declares (yet, while streaming).
 private struct UnknownRouteView: View {

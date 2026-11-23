@@ -483,29 +483,31 @@ struct NavigationRoundOneTests {
         let session = FormSession(spec: NavigationTests.stackSpec(path: [NavigationTests.entry("a"), NavigationTests.entry("b")]))
         let lifetime = session.lifetime(at: Self.stack)
         let observed = session.navigationPath(of: Self.stack)
-        session.screenAppeared(observed[1], in: Self.stack)
+        let revision = session.navigationRevision(of: Self.stack)
         session.store.set([NavigationTests.entry("c"), NavigationTests.entry("d")], at: "/nav/path")
-        session.setNavigationPath(Array(observed.prefix(1)), of: Self.stack, as: lifetime)
+        session.setNavigationPath(Array(observed.prefix(1)), of: Self.stack, revision: revision, as: lifetime)
         #expect(session.store.peek(at: "/nav/path") == [NavigationTests.entry("c"), NavigationTests.entry("d")])
     }
 
-    /// A back is made on the screen shown: applied to the new path (SwiftUI rebases a late pop onto
-    /// the path it has now), it is refused while the screen on top never appeared, and applied
-    /// once it did.
+    /// A back carries the revision of the path it was made on: applied to the new path (SwiftUI
+    /// rebases a late pop onto the path it has now), it is refused when the session changed the
+    /// path since, and applied when it didn't.
     @Test func aBackIsAppliedOnlyFromTheScreenShown() {
-        let session = FormSession(spec: NavigationTests.stackSpec(path: [NavigationTests.entry("c"), NavigationTests.entry("d")]))
+        let session = FormSession(spec: NavigationTests.stackSpec(path: [NavigationTests.entry("a"), NavigationTests.entry("b")]))
         let lifetime = session.lifetime(at: Self.stack)
+        let old = session.navigationRevision(of: Self.stack)
+        session.store.set([NavigationTests.entry("c"), NavigationTests.entry("d")], at: "/nav/path")
         let current = session.navigationPath(of: Self.stack)
         let refusals = session.navigationRefusals
-        session.setNavigationPath(Array(current.prefix(1)), of: Self.stack, as: lifetime)
+        session.setNavigationPath(Array(current.prefix(1)), of: Self.stack, revision: old, as: lifetime)
         #expect(session.store.peek(at: "/nav/path") == [NavigationTests.entry("c"), NavigationTests.entry("d")])
         #expect(session.navigationRefusals == refusals + 1, "the stack is told to show the session's path again")
-        session.screenAppeared(current[1], in: Self.stack)
-        session.setNavigationPath(Array(current.prefix(1)), of: Self.stack, as: lifetime)
+        let shown = session.navigationRevision(of: Self.stack)
+        session.setNavigationPath(Array(current.prefix(1)), of: Self.stack, revision: shown, as: lifetime)
         #expect(session.store.peek(at: "/nav/path") == [NavigationTests.entry("c")])
-        // A screen pushed again with the same id is a new screen: it must appear again.
+        // A screen pushed again with the same id is a new path: a back made before it is refused.
         session.store.set([NavigationTests.entry("c"), NavigationTests.entry("d")], at: "/nav/path")
-        session.setNavigationPath(Array(current.prefix(1)), of: Self.stack, as: lifetime)
+        session.setNavigationPath(Array(current.prefix(1)), of: Self.stack, revision: shown, as: lifetime)
         #expect(session.store.peek(at: "/nav/path")?.arrayValue?.count == 2)
     }
 
