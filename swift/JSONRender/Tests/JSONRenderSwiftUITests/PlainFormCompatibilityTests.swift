@@ -2,13 +2,14 @@ import Foundation
 import Testing
 import JSONRenderSwiftUI
 
-/// Plain forms behave exactly as before repeats existed: four scripted scenarios
+/// Plain forms behave exactly as before repeats existed: six scripted scenarios
 /// (``PlainFormProbes``, public API only) produce traces equal to the ones recorded from the
 /// `fdc07f2` build. Change, blur and submit validation, a throwing submit with `onError`, a scoped
 /// reset, hidden fields, a same-root streamed update with local edits, a spec with the same
 /// document assigned again, watchers, confirmations with follow-ups, state observation, fields
-/// kept across a new root, a submit inside a `Form` with a required field beside it, and a
-/// watcher's 20-step async workflow.
+/// kept across a new root, a submit inside a `Form` with a required field beside it, a
+/// watcher's 20-step async workflow, a submit with a `scope` param, and host actions named
+/// like the screen catalog's navigation actions.
 @Suite("Plain form compatibility")
 @MainActor
 struct PlainFormCompatibilityTests {
@@ -47,6 +48,43 @@ struct PlainFormCompatibilityTests {
             #expect(line == expected, "step \(index)")
         }
     }
+
+    /// A host passing `scope` to `submit` as an ordinary param: every visible field is validated,
+    /// and the handler gets the params unchanged.
+    @Test func aLegacySubmitScopeMatchesTheBaseline() async throws {
+        let trace = try await PlainFormProbes.legacySubmitScopeTrace()
+        #expect(trace.count == Self.legacySubmitScope.count)
+        for (index, (line, expected)) in zip(trace, Self.legacySubmitScope).enumerated() {
+            #expect(line == expected, "step \(index)")
+        }
+    }
+
+    /// Host actions named like the screen catalog's navigation actions are ordinary host actions:
+    /// handled ones get their params exactly, unhandled ones are ignored.
+    @Test func hostActionsNamedLikeNavigationMatchTheBaseline() async throws {
+        let trace = try await PlainFormProbes.navigationNamedHostActionsTrace()
+        #expect(trace.count == Self.navigationNamedHostActions.count)
+        for (index, (line, expected)) in zip(trace, Self.navigationNamedHostActions).enumerated() {
+            #expect(line == expected, "step \(index)")
+        }
+    }
+
+    /// Recorded from `fdc07f2`.
+    static let legacySubmitScope: [String] = [
+        #"both empty: /form/outside=["Outside required"]|t=true|v=true /form/inside=["Inside required"]|t=true|v=true /form/hidden=[]|t=false|v=false state={form:{hidden:"",inside:"",outside:""}} received=[]"#,
+        #"inside filled: /form/outside=["Outside required"]|t=true|v=true /form/inside=[]|t=true|v=true /form/hidden=[]|t=false|v=false state={form:{hidden:"",inside:"in",outside:""}} received=[]"#,
+        #"host scoped submit: /form/outside=["Outside required"]|t=true|v=true /form/inside=[]|t=true|v=true /form/hidden=[]|t=false|v=false state={form:{hidden:"",inside:"in",outside:""}} received=[]"#,
+        #"both filled: /form/outside=[]|t=true|v=true /form/inside=[]|t=true|v=true /form/hidden=[]|t=false|v=false state={form:{hidden:"",inside:"in",outside:"out"},status:"sent"} received=["{$target:\"spec\",data:{hidden:\"\",inside:\"in\",outside:\"out\"},scope:\"form\"}"]"#,
+        #"host submit: /form/outside=[]|t=true|v=true /form/inside=[]|t=true|v=true /form/hidden=[]|t=false|v=false state={form:{hidden:"",inside:"in",outside:"out"},status:"sent"} received=["{$target:\"spec\",data:{hidden:\"\",inside:\"in\",outside:\"out\"},scope:\"form\"}", "{data:1,scope:\"nowhere\"}"]"#,
+    ]
+
+    /// Recorded from `fdc07f2`.
+    static let navigationNamedHostActions: [String] = [
+        #"handled: /form/name=[]|t=false|v=false /form/email=[]|t=false|v=false /form/age=[]|t=false|v=false /form/nick=[]|t=false|v=false /form/phone=[]|t=false|v=false state={after:true,error:"vetoed",form:{name:"Ann"}} calls=["push {$target:\"spec\",id:7,params:{name:\"Ann\"},route:\"detail\",stack:\"main\"}", "pop {count:2,stack:\"Ann\"}", "selectTab {tab:\"settings\",tabView:\"tabs\"}", "dismiss {sheet:\"editor\"}"] running=[]"#,
+        #"unhandled: /form/name=[]|t=false|v=false /form/email=[]|t=false|v=false /form/age=[]|t=false|v=false /form/nick=[]|t=false|v=false /form/phone=[]|t=false|v=false state={after:true,bare:true,error:"vetoed",form:{name:"Ann"}} calls=[] running=[]"#,
+        #"host perform: /form/name=[]|t=false|v=false /form/email=[]|t=false|v=false /form/age=[]|t=false|v=false /form/nick=[]|t=false|v=false /form/phone=[]|t=false|v=false state={after:true,bare:true,error:"vetoed",form:{name:"Ann"}} calls=["push {$target:\"host\",route:\"x\"}"] running=[]"#,
+        #"validateAll true"#,
+    ]
 
     /// Recorded from `fdc07f2`.
     static let asyncWatcher: [String] = [

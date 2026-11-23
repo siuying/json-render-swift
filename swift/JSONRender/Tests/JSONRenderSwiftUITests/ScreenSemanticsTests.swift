@@ -63,4 +63,49 @@ struct ScreenSemanticsTests {
         #expect(received == names.map { #"\#($0) {$target:"spec",n:1,route:"detail",stack:"main"}"# })
     }
 
+
+    // MARK: Gaining screen semantics
+
+    static func stackSpec() -> Spec {
+        screenSpec([
+            "stack": ["type": "NavigationStack", "props": ["path": ["$bindState": "/nav/path"]], "children": ["home", "detail"]],
+            "home": ["type": "Button", "props": ["label": "Open"], "on": ["press": ["action": "push", "params": ["route": "detail", "id": "d"]]]],
+            "detail": ["type": "NavigationDestination", "props": ["route": "detail"], "children": ["title"]],
+            "title": ["type": "Text", "props": ["content": "Detail"]],
+        ], root: "stack", state: ["nav": ["path": []]])
+    }
+
+    /// A session rendered with the forms registry keeps plain-form semantics: `push` is a host
+    /// action (unhandled, ignored). Rendered with the screen registry it gains screen semantics
+    /// for good, and `push` navigates.
+    @Test func theScreenRegistryGivesASessionScreenSemantics() async {
+        let session = FormSession(spec: Self.stackSpec())
+        #expect(!session.hasScreenSemantics)
+        ScreenHosting.mount(session, registry: .standard)
+        #expect(!session.hasScreenSemantics)
+        await session.emit("press", from: "home")
+        #expect(session.store.peek(at: "/nav/path") == [], "an unhandled host action")
+
+        ScreenHosting.mount(session, registry: .screen)
+        #expect(session.hasScreenSemantics)
+        await session.emit("press", from: "home")
+        #expect(session.store.peek(at: "/nav/path")?.arrayValue?.count == 1, "the navigation built-in")
+
+        ScreenHosting.mount(session, registry: .standard)
+        #expect(session.hasScreenSemantics, "never lost")
+    }
+
+    /// A host registry decides with its own flag; a session can have screen semantics from the start.
+    @Test func aRegistryOrTheInitializerDecides() async {
+        var custom = ComponentRegistry.standard
+        #expect(!custom.hasScreenSemantics && ComponentRegistry.screen.hasScreenSemantics && !ComponentRegistry().hasScreenSemantics)
+        custom.hasScreenSemantics = true
+        let viaRegistry = FormSession(spec: Self.stackSpec())
+        ScreenHosting.mount(viaRegistry, registry: custom)
+        #expect(viaRegistry.hasScreenSemantics)
+
+        let upfront = FormSession(spec: Self.stackSpec(), screenSemantics: true)
+        await upfront.emit("press", from: "home")
+        #expect(upfront.store.peek(at: "/nav/path")?.arrayValue?.count == 1)
+    }
 }

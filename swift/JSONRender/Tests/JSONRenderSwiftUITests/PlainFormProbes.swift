@@ -165,6 +165,94 @@ enum PlainFormProbes {
         return trace
     }
 
+    /// A plain form whose host passes `scope` to `submit` as an ordinary param: every visible field
+    /// is validated, the field beside the named `Form` included, and the handler gets the params
+    /// unchanged, from a button and from the host.
+    static func legacySubmitScopeTrace() async throws -> [String] {
+        var trace: [String] = []
+        let elements: [String: JSONValue] = [
+            "screen": ["type": "VStack", "children": ["outside", "form", "hidden"]],
+            "outside": field("/form/outside", checks: [["type": "required", "message": "Outside required"]]),
+            "form": ["type": "Form", "props": ["title": "Inner"], "children": ["inside", "submit"]],
+            "inside": field("/form/inside", checks: [["type": "required", "message": "Inside required"]]),
+            "hidden": field("/form/hidden", checks: [["type": "required", "message": "Hidden required"]], visible: false),
+            "submit": ["type": "Button", "props": ["label": "Submit"], "on": ["press": [
+                "action": "submit", "params": ["data": ["$state": "/form"], "scope": "form", "$target": "spec"],
+                "onSuccess": ["set": ["/status": "sent"]], "onError": ["set": ["/status": "$error.message"]],
+            ]]],
+        ]
+        let session = FormSession(spec: Spec(json: ["root": "screen", "elements": .object(elements), "state": ["form": ["outside": "", "inside": "", "hidden": ""]]]))
+        var received: [String] = []
+        session.actions.register("submit") { params, _ in received.append(canon(.object(params))) }
+        func log(_ label: String) {
+            let errors = ["/form/outside", "/form/inside", "/form/hidden"].map {
+                "\($0)=\(session.validation.field($0).errors)|t=\(session.validation.field($0).touched)|v=\(session.validation.field($0).validated)"
+            }.joined(separator: " ")
+            trace.append("\(label): \(errors) state=\(canon(session.store.peek(at: ""))) received=\(received)")
+        }
+        await session.emit("press", from: "submit")
+        log("both empty")
+        session.store.set("in", at: "/form/inside")
+        await session.emit("press", from: "submit")
+        log("inside filled")
+        await session.perform("submit", params: ["data": ["$state": "/form"], "scope": "inside"])
+        log("host scoped submit")
+        session.store.set("out", at: "/form/outside")
+        await session.emit("press", from: "submit")
+        log("both filled")
+        await session.perform("submit", params: ["scope": "nowhere", "data": 1])
+        log("host submit")
+        return trace
+    }
+
+    /// A plain form's host actions named `push`, `pop`, `popToRoot`, `selectTab`, `present` and
+    /// `dismiss`: handled ones get their params exactly (a spec's `$target` and target-like params
+    /// included), unhandled ones are ignored and the chain goes on, a throwing one runs `onError`.
+    static func navigationNamedHostActionsTrace() async throws -> [String] {
+        var trace: [String] = []
+        let elements: [String: JSONValue] = [
+            "form": ["type": "Form", "props": ["title": "Host actions"], "children": ["name", "go", "bare"]],
+            "name": field("/form/name", checks: [["type": "required", "message": "Name required"]]),
+            "go": ["type": "Button", "props": ["label": "Go"], "on": ["press": [
+                ["action": "push", "params": ["route": "detail", "stack": "main", "id": 7, "$target": "spec", "params": ["name": ["$state": "/form/name"]]]],
+                ["action": "pop", "params": ["count": 2, "stack": ["$state": "/form/name"]]],
+                ["action": "popToRoot"],
+                ["action": "selectTab", "params": ["tab": "settings", "tabView": "tabs"]],
+                ["action": "present", "params": ["sheet": "editor", "item": ["id": "x"]]],
+                ["action": "dismiss", "params": ["sheet": "editor"], "onError": ["set": ["/error": "$error.message"]]],
+                ["action": "setState", "params": ["statePath": "/after", "value": true]],
+            ]]],
+            "bare": ["type": "Button", "props": ["label": "Bare"], "on": ["press": [
+                ["action": "pop"],
+                ["action": "present", "params": ["sheet": "nowhere"]],
+                ["action": "setState", "params": ["statePath": "/bare", "value": true]],
+            ]]],
+        ]
+        let session = FormSession(spec: Spec(json: ["root": "form", "elements": .object(elements), "state": ["form": ["name": "Ann"]]]))
+        var calls: [String] = []
+        for name in ["push", "pop", "selectTab", "dismiss"] {
+            session.actions.register(name) { params, _ in
+                calls.append("\(name) \(canon(.object(params)))")
+                if name == "dismiss" { throw NSError(domain: "probe", code: 1, userInfo: [NSLocalizedDescriptionKey: "vetoed"]) }
+            }
+        }
+        func log(_ label: String) {
+            trace.append("\(label): \(errors(session)) state=\(canon(session.store.peek(at: ""))) calls=\(calls) running=\(session.runningActions.sorted())")
+        }
+        await session.emit("press", from: "go")
+        log("handled")
+        calls = []
+        session.actions.unregister("pop")
+        await session.emit("press", from: "bare")
+        log("unhandled")
+        calls = []
+        await session.perform("push", params: ["route": "x", "$target": "host"])
+        await session.perform("present", params: ["sheet": "s"])
+        log("host perform")
+        trace.append("validateAll \(session.validateAll())")
+        return trace
+    }
+
     /// Watchers, confirmation with follow-ups, state observation, a field retained across a new root.
     static func actionTrace() async throws -> [String] {
         var trace: [String] = []

@@ -10,7 +10,7 @@ struct BoundaryLifetimeTests {
     final class Gate { var continuations: [CheckedContinuation<Void, Never>] = [] }
 
     static func tabSpec(tabs: [String] = ["a", "b"]) -> Spec {
-        var elements: [String: JSONValue] = [
+        let elements: [String: JSONValue] = [
             "tabs": ["type": "TabView", "props": ["selection": ["$bindState": "/nav/tab"]], "children": .array(tabs.map { .string($0) })],
             "a": ["type": "Tab", "props": ["title": "A", "value": "a"], "children": ["go", "w"]],
             "b": ["type": "Tab", "props": ["title": "B", "value": "b"], "children": ["w"]],
