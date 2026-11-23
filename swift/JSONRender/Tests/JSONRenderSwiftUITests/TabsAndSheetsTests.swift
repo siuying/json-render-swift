@@ -37,7 +37,7 @@ struct TabsAndSheetsTests {
 
     /// Switching tabs ends nothing: the other tab's draft, errors and watchers stay.
     @Test func aTabSwitchKeepsEverything() async {
-        let session = FormSession(spec: Self.spec())
+        let session = FormSession(spec: Self.spec(), screenSemantics: true)
         let draft = session.lifetime(at: Self.path("one", "oneDraft"))
         draft.set("kept", for: "value")
         let field = session.visibleFields.first { $0.key == "twoName" }!
@@ -55,7 +55,7 @@ struct TabsAndSheetsTests {
     }
 
     @Test func selectTabRefusesAnUnknownTab() async {
-        let session = FormSession(spec: Self.spec())
+        let session = FormSession(spec: Self.spec(), screenSemantics: true)
         await session.perform("selectTab", params: ["tab": "three"])
         #expect(session.store.peek(at: "/nav/tab") == "one")
     }
@@ -64,7 +64,7 @@ struct TabsAndSheetsTests {
     @Test func anUnboundSelectionIsKeptByTheTabView() async {
         var json = Self.spec().json
         json = json.setting(.object([:]), at: "/elements/tabs/props")
-        let session = FormSession(spec: Spec(json: json))
+        let session = FormSession(spec: Spec(json: json), screenSemantics: true)
         await session.perform("selectTab", params: ["tab": "two"])
         #expect(session.lifetime(at: InstancePath(keys: ["tabs"])).value("selection") == "two")
         let plan = session.renderPlan
@@ -76,7 +76,7 @@ struct TabsAndSheetsTests {
     // MARK: Sheets
 
     @Test func aSheetPlansItsContentOnlyWhilePresented() async {
-        let session = FormSession(spec: Self.spec())
+        let session = FormSession(spec: Self.spec(), screenSemantics: true)
         #expect(session.renderPlan.instance(at: Self.path("one", "sheet", "sheetDraft")) == nil)
         await session.emit("press", from: "edit")
         #expect(session.store.peek(at: "/ui/sheet") == true)
@@ -86,7 +86,7 @@ struct TabsAndSheetsTests {
     /// Dismissing a sheet (by its button, by the system, or by state) ends what it held; showing it
     /// again starts afresh, and a late view of its old content gets an ended lifetime.
     @Test func dismissingASheetEvictsItsContent() async throws {
-        let session = FormSession(spec: Self.spec(sheet: true))
+        let session = FormSession(spec: Self.spec(sheet: true), screenSemantics: true)
         let draft = session.lifetime(at: Self.path("one", "sheet", "sheetDraft"))
         draft.set("half typed", for: "value")
         let field = try #require(session.visibleFields.first { $0.key == "sheetName" })
@@ -103,7 +103,7 @@ struct TabsAndSheetsTests {
 
     /// A chain from a sheet's content halts when something else dismisses the sheet.
     @Test func aChainFromADismissedSheetHalts() async {
-        let session = FormSession(spec: Self.spec(sheet: true))
+        let session = FormSession(spec: Self.spec(sheet: true), screenSemantics: true)
         var continuation: CheckedContinuation<Void, Never>?
         var after = 0
         session.actions.register("wait") { _, _ in await withCheckedContinuation { continuation = $0 } }
@@ -123,7 +123,7 @@ struct TabsAndSheetsTests {
             "open": ["type": "Button", "props": ["label": "Open"], "on": ["press": ["action": "present", "params": ["sheet": "sheet", "item": ["id": "x", "name": "X"]]]]],
             "sheet": ["type": "Sheet", "props": ["item": ["$bindState": "/ui/editing"]], "children": ["name"]],
             "name": ["type": "Text", "props": ["content": ["$state": "/ui/editing/name"]]],
-        ], state: ["ui": ["editing": .null]]))
+        ], state: ["ui": ["editing": .null]]), screenSemantics: true)
         #expect(session.renderPlan.instance(at: InstancePath(keys: ["root", "sheet", "name"])) == nil)
         await session.emit("press", from: "open")
         #expect(session.store.peek(at: "/ui/editing") == ["id": "x", "name": "X"])
@@ -136,7 +136,7 @@ struct TabsAndSheetsTests {
     }
 
     @Test func presentRefusesAnUnknownSheet() async {
-        let session = FormSession(spec: Self.spec())
+        let session = FormSession(spec: Self.spec(), screenSemantics: true)
         await session.perform("present", params: ["sheet": "nope"])
         await session.perform("present", params: ["sheet": "oneDraft"])
         #expect(session.store.peek(at: "/ui/sheet") == false)
@@ -146,7 +146,7 @@ struct TabsAndSheetsTests {
 
     /// The sheet's Save validates the sheet's fields only, never the hidden tab's.
     @Test func submitValidatesTheScreenItIsOn() async {
-        let session = FormSession(spec: Self.spec(sheet: true))
+        let session = FormSession(spec: Self.spec(sheet: true), screenSemantics: true)
         var sent = 0
         session.actions.register("submit") { _, _ in sent += 1 }
         let save = session.lifetime(at: Self.path("one", "sheet", "save"))
@@ -161,7 +161,7 @@ struct TabsAndSheetsTests {
 
     /// From the root (no boundary) a submit covers what is shown: the selected tab, not the sheet.
     @Test func aHostSubmitCoversTheSelectedTabOnly() async {
-        let session = FormSession(spec: Self.spec(selection: "one", sheet: true))
+        let session = FormSession(spec: Self.spec(selection: "one", sheet: true), screenSemantics: true)
         var sent = 0
         session.actions.register("submit") { _, _ in sent += 1 }
         await session.perform("submit")
@@ -175,7 +175,7 @@ struct TabsAndSheetsTests {
 
     /// An explicit scope names the element whose fields are validated.
     @Test func anExplicitScopeOverridesTheDefault() async {
-        let session = FormSession(spec: Self.spec(selection: "one", sheet: true))
+        let session = FormSession(spec: Self.spec(selection: "one", sheet: true), screenSemantics: true)
         await session.perform("submit", params: ["scope": "sheet"])
         #expect(Self.sheetName(session)?.errors == ["Required"])
         #expect(!session.validation.field("/form/other").validated)
@@ -183,7 +183,7 @@ struct TabsAndSheetsTests {
 
     /// Even named, a scope in a tab that is not shown validates nothing there.
     @Test func aScopeInAHiddenTabNeverBlocks() async {
-        let session = FormSession(spec: Self.spec(selection: "two", sheet: true))
+        let session = FormSession(spec: Self.spec(selection: "two", sheet: true), screenSemantics: true)
         var sent = 0
         session.actions.register("submit") { _, _ in sent += 1 }
         await session.perform("submit", params: ["scope": "sheet"])

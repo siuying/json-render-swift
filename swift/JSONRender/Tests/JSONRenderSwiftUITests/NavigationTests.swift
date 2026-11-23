@@ -41,7 +41,7 @@ struct NavigationTests {
     // MARK: Plan
 
     @Test func eachPathEntryPlansItsDestinationWithItsParams() throws {
-        let session = FormSession(spec: Self.stackSpec(path: [Self.entry("a", name: "Ann"), Self.entry("b", name: "Bo"), Self.entry("c", "other")]))
+        let session = FormSession(spec: Self.stackSpec(path: [Self.entry("a", name: "Ann"), Self.entry("b", name: "Bo"), Self.entry("c", "other")]), screenSemantics: true)
         let plan = session.renderPlan
         #expect(plan.instance(at: Self.screen("a", "greeting")) != nil)
         #expect(plan.instance(at: Self.screen("b", "greeting")) != nil)
@@ -56,7 +56,7 @@ struct NavigationTests {
 
     /// Two pushes of one route are two screens: their unbound values and validation are their own.
     @Test func twoPushesOfOneRouteKeepSeparateState() {
-        let session = FormSession(spec: Self.stackSpec(path: [Self.entry("a"), Self.entry("b")]))
+        let session = FormSession(spec: Self.stackSpec(path: [Self.entry("a"), Self.entry("b")]), screenSemantics: true)
         let a = session.lifetime(at: Self.screen("a", "draft")), b = session.lifetime(at: Self.screen("b", "draft"))
         #expect(a.id != b.id)
         a.set("typed in a", for: "value")
@@ -66,7 +66,7 @@ struct NavigationTests {
     }
 
     @Test func anEntryWithAnUnknownRoutePlansNothingButKeepsItsPlace() {
-        let session = FormSession(spec: Self.stackSpec(path: [Self.entry("a", "missing"), Self.entry("b")]))
+        let session = FormSession(spec: Self.stackSpec(path: [Self.entry("a", "missing"), Self.entry("b")]), screenSemantics: true)
         #expect(session.renderPlan.instance(at: Self.screen("b", "greeting")) != nil)
         #expect(session.navigationPath(of: InstancePath(keys: ["stack"])).map(\.key) == ["", "detail"])
     }
@@ -74,7 +74,7 @@ struct NavigationTests {
     // MARK: Actions
 
     @Test func pushAppendsAValidatedEntryAndPopEvictsIt() async throws {
-        let session = FormSession(spec: Self.stackSpec())
+        let session = FormSession(spec: Self.stackSpec(), screenSemantics: true)
         await session.perform("push", params: ["route": "detail", "params": ["name": "Zed"]])
         let path = try #require(session.store.peek(at: "/nav/path")?.arrayValue)
         #expect(path.count == 1)
@@ -97,7 +97,7 @@ struct NavigationTests {
     }
 
     @Test func popToRootAndCountedPops() async {
-        let session = FormSession(spec: Self.stackSpec(path: [Self.entry("a"), Self.entry("b"), Self.entry("c")]))
+        let session = FormSession(spec: Self.stackSpec(path: [Self.entry("a"), Self.entry("b"), Self.entry("c")]), screenSemantics: true)
         await session.perform("pop", params: ["count": 2])
         #expect(session.store.peek(at: "/nav/path") == [Self.entry("a")])
         await session.perform("popToRoot")
@@ -108,7 +108,7 @@ struct NavigationTests {
 
     /// An unknown route is refused: the chain's `onError` runs, the path is unchanged.
     @Test func anUnknownRouteIsRefused() async {
-        let session = FormSession(spec: Self.stackSpec())
+        let session = FormSession(spec: Self.stackSpec(), screenSemantics: true)
         await session.actions.dispatch(ActionBinding(json: [
             "action": "push", "params": ["route": "nowhere"], "onError": ["set": ["/error": "$error.message"]],
         ])!)
@@ -118,20 +118,20 @@ struct NavigationTests {
 
     @Test func aPathStopsGrowingAtItsMaximum() async {
         let path = JSONValue.array((0..<NavigationElements.maxPathLength).map { Self.entry("e\($0)") })
-        let session = FormSession(spec: Self.stackSpec(path: path))
+        let session = FormSession(spec: Self.stackSpec(path: path), screenSemantics: true)
         await session.perform("push", params: ["route": "detail"])
         #expect(session.store.peek(at: "/nav/path")?.arrayValue?.count == NavigationElements.maxPathLength)
     }
 
     @Test func aDuplicateEntryIDIsRefused() async {
-        let session = FormSession(spec: Self.stackSpec(path: [Self.entry("a")]))
+        let session = FormSession(spec: Self.stackSpec(path: [Self.entry("a")]), screenSemantics: true)
         await session.perform("push", params: ["route": "detail", "id": "a"])
         #expect(session.store.peek(at: "/nav/path")?.arrayValue?.count == 1)
     }
 
     /// A button on a pushed screen pops its own stack; `dismiss` outside a sheet leaves its screen.
     @Test func actionsActOnTheStackOfTheScreenTheyAreOn() async throws {
-        let session = FormSession(spec: Self.stackSpec(path: [Self.entry("a"), Self.entry("b")]))
+        let session = FormSession(spec: Self.stackSpec(path: [Self.entry("a"), Self.entry("b")]), screenSemantics: true)
         let back = session.lifetime(at: Self.screen("a", "back"))
         await session.run([ActionBinding(action: "dismiss")], as: back)
         #expect(session.store.peek(at: "/nav/path") == [], "dismissing screen a pops it and everything above")
@@ -140,7 +140,7 @@ struct NavigationTests {
     /// The chain's own pop retires its screen: later host actions and literal writes still run,
     /// a navigation action that would find its target from the gone screen is refused.
     @Test func aChainThatPopsItsOwnScreenGoesOnOnlyToNamedTargets() async throws {
-        let session = FormSession(spec: Self.stackSpec(path: [Self.entry("a"), Self.entry("b")]))
+        let session = FormSession(spec: Self.stackSpec(path: [Self.entry("a"), Self.entry("b")]), screenSemantics: true)
         var saved = 0
         session.actions.register("save") { _, _ in saved += 1 }
         let back = session.lifetime(at: Self.screen("b", "back"))
@@ -156,7 +156,7 @@ struct NavigationTests {
 
     /// Something else popping a screen halts a chain still running from it.
     @Test func aChainOfAPoppedScreenHalts() async throws {
-        let session = FormSession(spec: Self.stackSpec(path: [Self.entry("a")]))
+        let session = FormSession(spec: Self.stackSpec(path: [Self.entry("a")]), screenSemantics: true)
         var continuation: CheckedContinuation<Void, Never>?
         var after = 0
         session.actions.register("wait") { _, _ in await withCheckedContinuation { continuation = $0 } }
@@ -173,7 +173,7 @@ struct NavigationTests {
     // MARK: Host interception
 
     @Test func aHostHandlerInterceptsNavigationWithTheTargetResolved() async throws {
-        let session = FormSession(spec: Self.stackSpec())
+        let session = FormSession(spec: Self.stackSpec(), screenSemantics: true)
         var seen: [[String: JSONValue]] = []
         session.actions.register("push") { params, session in
             seen.append(params)
@@ -189,7 +189,7 @@ struct NavigationTests {
     // MARK: Deep links
 
     @Test func theHostDeepLinksByWritingThePath() {
-        let session = FormSession(spec: Self.stackSpec())
+        let session = FormSession(spec: Self.stackSpec(), screenSemantics: true)
         session.store.set([Self.entry("a"), Self.entry("x", "other")], at: "/nav/path")
         #expect(session.renderPlan.instance(at: Self.screen("x", "otherText", route: "other")) != nil)
         session.store.set([Self.entry("a")], at: "/nav/path")

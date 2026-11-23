@@ -32,10 +32,10 @@ public struct JSONRenderView: View {
             Color.clear
                 .frame(width: 0, height: 0)
                 .accessibilityHidden(true)
-                .onChange(of: ChildPolicyRegistration.Key(session: ObjectIdentifier(session), policy: registry.childPolicy), initial: true) {
-                    registration.commit(registry.childPolicy, to: session)
+                .onChange(of: ChildPolicyRegistration.Key(session: ObjectIdentifier(session), policy: registry.childPolicy, screenSemantics: registry.hasScreenSemantics), initial: true) {
+                    registration.commit(registry.childPolicy, screenSemantics: registry.hasScreenSemantics, to: session)
                 }
-                .onAppear { registration.commit(registry.childPolicy, to: session) }
+                .onAppear { registration.commit(registry.childPolicy, screenSemantics: registry.hasScreenSemantics, to: session) }
                 .onDisappear { registration.withdraw() }
             if let root = session.spec?.root {
                 ElementView(key: root, parent: .empty)
@@ -75,16 +75,20 @@ final class ChildPolicyRegistration {
     struct Key: Equatable {
         let session: ObjectIdentifier
         let policy: ChildPolicy
+        let screenSemantics: Bool
     }
 
     let id = PolicyRegistrationID.next()
     private weak var session: FormSession?
 
-    func commit(_ policy: ChildPolicy, to session: FormSession) {
+    /// Commits `policy` to `session` (withdrawing it from a previous session); with
+    /// `screenSemantics`, the session gets screen semantics (``FormSession/hasScreenSemantics``).
+    func commit(_ policy: ChildPolicy, screenSemantics: Bool = false, to session: FormSession) {
         if let previous = self.session, previous !== session {
             previous.withdrawPolicy(for: id)
         }
         self.session = session
+        if screenSemantics { session.gainScreenSemantics() }
         session.commit(policy, for: id)
     }
 

@@ -25,7 +25,7 @@ struct ActionTarget {
 /// - one of the chain's own state built-ins (its `removeState` removed its own row): later bindings
 ///   see the item's last value and index from just before the change (so `[removeState, save]`
 ///   saves the removed item's data) and may run host actions and writes to literal paths, but a
-///   state built-in whose destination is an expression (``ActionBinding/hasComputedDestination``)
+///   state built-in whose destination is an expression (``ActionBinding/hasComputedDestination(screenSemantics:)``)
 ///   halts the chain.
 @MainActor
 final class ActionOrigin {
@@ -119,7 +119,10 @@ extension ActionBinding {
     /// `$cond` or `$template`, which can resolve to where the chain's gone item was) rather than a
     /// literal string or number. A value param that is an expression (e.g. `setState` of a literal
     /// path to `$index`) doesn't decide where the write lands.
-    var hasComputedDestination: Bool {
+    /// The navigation actions' targets count only for a session with screen semantics (without
+    /// them those names are ordinary host actions).
+    func hasComputedDestination(screenSemantics: Bool) -> Bool {
+        if !screenSemantics, ActionDispatcher.navigationActions.contains(action) { return false }
         guard let params = Self.destinationParams[action] else { return false }
         return params.contains { name in
             switch self.params[name] {

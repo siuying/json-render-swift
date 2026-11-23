@@ -6,7 +6,8 @@ extension ComponentRegistry {
     /// `LazyVGrid`), display (`Markdown`, `Image`, `Badge`, …),
     /// `Button`, app structure (`NavigationStack`, `TabView`, `NavigationSplitView`, `Sheet`,
     /// `ToolbarItem`, `Menu`), and every forms and chart component. It applies the screen style modifier
-    /// props (``appliesStyleModifiers``), with tokens resolved through ``JSONRenderTheme``.
+    /// props (``appliesStyleModifiers``), with tokens resolved through ``JSONRenderTheme``, and
+    /// gives the sessions it renders screen semantics (``hasScreenSemantics``).
     ///
     /// ```swift
     /// JSONRenderView(session: session)
@@ -15,6 +16,7 @@ extension ComponentRegistry {
     public static let screen: ComponentRegistry = {
         var registry = ComponentRegistry.standard
         registry.appliesStyleModifiers = true
+        registry.hasScreenSemantics = true
 
         // Forms components with screen-only props.
         registry.register("VStack", contract: VStackComponent.screenContract) { VStackComponent(context: $0, variant: .screen) }

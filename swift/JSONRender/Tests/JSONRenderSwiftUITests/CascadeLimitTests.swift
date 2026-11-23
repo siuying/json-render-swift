@@ -43,7 +43,7 @@ struct CascadeLimitTests {
     }
 
     @Test func aScreenRePushingItselfStopsAtTheLimit() async {
-        let session = FormSession(spec: Self.churnSpec(), renderLimits: RenderLimits(maxCascadeRuns: 60))
+        let session = FormSession(spec: Self.churnSpec(), renderLimits: RenderLimits(maxCascadeRuns: 60), screenSemantics: true)
         var ticks = 0
         session.actions.register("tick") { _, _ in ticks += 1 }
         let (runs, settled) = await Self.runsUntilQuiet(session, ticks: { ticks }) {
@@ -67,7 +67,7 @@ struct CascadeLimitTests {
             "root": ["type": "VStack", "children": ["a", "b"]],
             "a": ["type": "Text", "props": ["content": "a"], "watch": ["/a": [["action": "tick"], ["action": "setState", "params": ["statePath": "/b", "value": toggle("/b")]]]]],
             "b": ["type": "Text", "props": ["content": "b"], "watch": ["/b": [["action": "tick"], ["action": "setState", "params": ["statePath": "/a", "value": toggle("/a")]]]]],
-        ], state: ["a": false, "b": false]), renderLimits: RenderLimits(maxCascadeRuns: 50))
+        ], state: ["a": false, "b": false]), renderLimits: RenderLimits(maxCascadeRuns: 50), screenSemantics: true)
         var ticks = 0
         session.actions.register("tick") { _, _ in ticks += 1 }
         let (runs, settled) = await Self.runsUntilQuiet(session, ticks: { ticks }) { session.store.set(true, at: "/a") }
@@ -94,7 +94,7 @@ struct CascadeLimitTests {
                 "w": ["type": "Text", "props": ["content": "w"], "watch": ["/counter": ["action": "step"]]],
             ],
             "state": ["counter": 0],
-        ]))
+        ]), screenSemantics: true)
         session.actions.register("step") { _, session in
             if steps < 100 { try await Task.sleep(for: .microseconds(50)) }
             let count = session.store.peek(at: "/counter")?.doubleValue ?? 0
@@ -116,7 +116,7 @@ struct CascadeLimitTests {
         #expect(limits.maxCascadeRuns == 1)
         #expect(RenderLimits.standard.maxCascadeRuns == 1_000)
 
-        let session = FormSession(spec: Self.churnSpec())
+        let session = FormSession(spec: Self.churnSpec(), screenSemantics: true)
         var ticks = 0
         session.actions.register("tick") { _, _ in ticks += 1 }
         #if DEBUG
@@ -143,7 +143,7 @@ struct CascadeLimitTests {
                 "w": ["type": "Text", "props": ["content": "w"], "watch": ["/counter": ["action": "step"]]],
             ],
             "state": ["counter": 0],
-        ]))
+        ]), screenSemantics: true)
         session.actions.register("step") { _, session in
             let count = session.store.peek(at: "/counter")?.doubleValue ?? 0
             if count < 150 { session.store.set(.number(count + 1), at: "/counter") }

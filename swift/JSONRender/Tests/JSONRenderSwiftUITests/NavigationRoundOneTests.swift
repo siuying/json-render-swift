@@ -31,7 +31,7 @@ struct NavigationRoundOneTests {
             "form": ["type": "Form", "children": ["inside", "send"]],
             "inside": PlainFormProbes.field("/form/inside", checks: [["type": "required", "message": "Required"]]),
             "send": ["type": "Button", "props": ["label": "Send"], "on": ["press": ["action": "submit"]]],
-        ], state: ["ui": ["sheet": true], "form": ["outside": "", "inside": "x"]]))
+        ], state: ["ui": ["sheet": true], "form": ["outside": "", "inside": "x"]]), screenSemantics: true)
         var sent = 0
         session.actions.register("submit") { _, _ in sent += 1 }
         await session.emit("press", from: "send")
@@ -50,7 +50,7 @@ struct NavigationRoundOneTests {
             "main": ["type": "VStack", "children": ["mainField", "send"]],
             "mainField": PlainFormProbes.field("/form/main", checks: [["type": "required", "message": "Required"]]),
             "send": ["type": "Button", "props": ["label": "Send"], "on": ["press": ["action": "submit"]]],
-        ], root: "split", state: ["form": ["side": "", "main": ""]]))
+        ], root: "split", state: ["form": ["side": "", "main": ""]]), screenSemantics: true)
         #expect(session.submitFields(trigger: InstancePath(keys: ["split", "main", "send"]), scope: nil).map(\.key) == ["mainField"])
         #expect(Set(session.submitFields(trigger: nil, scope: nil).map(\.key)) == ["sideField", "mainField"])
     }
@@ -64,7 +64,7 @@ struct NavigationRoundOneTests {
         .number(.nan), .number(9.3e18), .string("2"), .bool(true), ["n": 1],
     ])
     func hostilePopCountsAreRefused(_ count: JSONValue) async {
-        let session = FormSession(spec: NavigationTests.stackSpec(path: [NavigationTests.entry("a"), NavigationTests.entry("b")]))
+        let session = FormSession(spec: NavigationTests.stackSpec(path: [NavigationTests.entry("a"), NavigationTests.entry("b")]), screenSemantics: true)
         session.store.set(count, at: "/n")
         for params: [String: JSONValue] in [["count": count], ["count": ["$state": "/n"]]] {
             session.store.set(.null, at: "/error")
@@ -79,7 +79,7 @@ struct NavigationRoundOneTests {
 
     /// A count larger than the path pops it all; a whole number written as a double is fine.
     @Test func largeCountsPopToTheRoot() async {
-        let session = FormSession(spec: NavigationTests.stackSpec(path: [NavigationTests.entry("a"), NavigationTests.entry("b")]))
+        let session = FormSession(spec: NavigationTests.stackSpec(path: [NavigationTests.entry("a"), NavigationTests.entry("b")]), screenSemantics: true)
         await session.perform("pop", params: ["count": 1_000_000])
         #expect(session.store.peek(at: "/nav/path") == [])
     }
@@ -93,7 +93,7 @@ struct NavigationRoundOneTests {
             "sheet": ["type": "Sheet", "props": ["isPresented": ["$bindState": "/ui/sheet"], "detents": [1e300, "medium"]], "children": ["t"]],
             "t": ["type": "Text", "props": ["content": "t"]],
             "two": ["type": "Tab", "props": ["title": "Two", "value": -1e300, "badge": -0.5], "children": []],
-        ], root: "tabs", state: ["nav": ["tab": 1e300], "ui": ["sheet": true]]))
+        ], root: "tabs", state: ["nav": ["tab": 1e300], "ui": ["sheet": true]]), screenSemantics: true)
         await session.perform("selectTab", params: ["tab": -1e300])
         #expect(session.store.peek(at: "/nav/tab") == -1e300)
         await session.perform("selectTab", params: ["tab": .number(.nan)])
@@ -106,7 +106,7 @@ struct NavigationRoundOneTests {
     /// An entry's identity is its id and its route: changing the route in place ends the old
     /// screen and plans the new one; editing params keeps the screen.
     @Test func changingAnEntrysRouteInPlaceIsStructural() {
-        let session = FormSession(spec: NavigationTests.stackSpec(path: [NavigationTests.entry("a")]))
+        let session = FormSession(spec: NavigationTests.stackSpec(path: [NavigationTests.entry("a")]), screenSemantics: true)
         let draft = session.lifetime(at: NavigationTests.screen("a", "draft"))
         session.store.set("Bea", at: "/nav/path/0/params/name")
         #expect(draft.isLive, "a params edit keeps the screen")
@@ -134,7 +134,7 @@ struct NavigationRoundOneTests {
             "flag": ["type": "Button", "props": ["label": "Flag"], "on": ["press": [
                 ["action": "setState", "params": ["statePath": "/flag", "value": true]], ["action": "save"],
             ]]],
-        ]))
+        ]), screenSemantics: true)
         var saved = 0
         session.actions.register("save") { _, _ in saved += 1 }
         session.store.addObserver { change in
@@ -154,7 +154,7 @@ struct NavigationRoundOneTests {
     @Test func aHostEmittedEventOfAPoppedScreenHalts() async {
         let session = FormSession(spec: Self.stackSpec(path: [NavigationTests.entry("a")], detail: ["slow"], extra: [
             "slow": ["type": "Button", "props": ["label": "Slow"], "on": ["press": [["action": "wait"], ["action": "save"]]]],
-        ]))
+        ]), screenSemantics: true)
         var continuation: CheckedContinuation<Void, Never>?
         var saved = 0
         session.actions.register("wait") { _, _ in await withCheckedContinuation { continuation = $0 } }
@@ -174,7 +174,7 @@ struct NavigationRoundOneTests {
             "now": ["type": "Button", "props": ["label": "Now"], "on": ["press": ["action": "save"]]],
             "orphan": ["type": "Button", "props": ["label": "Orphan"], "on": ["press": ["action": "save"]]],
             "hidden": ["type": "Button", "props": ["label": "Hidden"], "visible": false, "on": ["press": ["action": "save"]]],
-        ], ))
+        ], ), screenSemantics: true)
         var saved = 0
         session.actions.register("save") { _, _ in saved += 1 }
         await session.emit("press", from: "now")
@@ -190,7 +190,7 @@ struct NavigationRoundOneTests {
     /// path holds only planned entries.
     @Test func unknownRoutesAreChargedAgainstTheBudget() {
         let entries = JSONValue.array((0..<1_000).map { ["id": .string("u\($0)"), "route": "nowhere"] })
-        let session = FormSession(spec: NavigationTests.stackSpec(path: entries), renderLimits: RenderLimits(maxElements: 12))
+        let session = FormSession(spec: NavigationTests.stackSpec(path: entries), renderLimits: RenderLimits(maxElements: 12), screenSemantics: true)
         let plan = session.renderPlan
         #expect(session.isRenderTruncated)
         #expect(plan.elementCount + session.navigationPath(of: Self.stack).count <= 12)
@@ -229,7 +229,7 @@ struct NavigationRoundOneTests {
                        "watch": ["/ui/sheet": ["action": "dismiss", "params": ["sheet": "sheet"]]]],
             "sheet": ["type": "Sheet", "props": ["isPresented": ["$bindState": "/ui/sheet"]], "children": ["t"]],
             "t": ["type": "Text", "props": ["content": "t"]],
-        ], state: ["ui": ["sheet": false]]), renderLimits: RenderLimits(maxCascadeRuns: 32))
+        ], state: ["ui": ["sheet": false]]), renderLimits: RenderLimits(maxCascadeRuns: 32), screenSemantics: true)
         let (commits, settled) = await Self.commitsUntilQuiet(session) { session.store.set(true, at: "/ui/sheet") }
         #expect(settled)
         #expect(commits <= 1 + 32, "\(commits)")
@@ -242,7 +242,7 @@ struct NavigationRoundOneTests {
             "root": ["type": "VStack", "children": ["a", "b"]],
             "a": ["type": "Text", "props": ["content": "a"], "watch": ["/a": ["action": "setState", "params": ["statePath": "/b", "value": toggle("/b")]]]],
             "b": ["type": "Text", "props": ["content": "b"], "watch": ["/b": ["action": "setState", "params": ["statePath": "/a", "value": toggle("/a")]]]],
-        ], state: ["a": false, "b": false]), renderLimits: RenderLimits(maxCascadeRuns: 32))
+        ], state: ["a": false, "b": false]), renderLimits: RenderLimits(maxCascadeRuns: 32), screenSemantics: true)
         let (commits, settled) = await Self.commitsUntilQuiet(session) { session.store.set(true, at: "/a") }
         #expect(settled)
         #expect(commits <= 1 + 32, "\(commits)")
@@ -265,7 +265,7 @@ struct NavigationRoundOneTests {
         elements["row"] = ["type": "Text", "props": ["content": "r"], "watch": ["/go": ["action": "tick"]]]
         elements["root"] = ["type": "VStack", "children": .array((elements.keys.filter { $0.hasPrefix("w") }.sorted() + ["rows"]).map(JSONValue.string))]
         let rows = JSONValue.array((0..<200).map { ["id": .string("r\($0)")] })
-        let session = FormSession(spec: screenSpec(elements, state: ["rows": rows]))
+        let session = FormSession(spec: screenSpec(elements, state: ["rows": rows]), screenSemantics: true)
         var ticks = 0
         session.actions.register("tick") { _, _ in
             ticks += 1
@@ -294,7 +294,7 @@ struct NavigationRoundOneTests {
 
     /// `dismiss` clears every binding that keeps the sheet presented, in one commit.
     @Test func dismissClearsEveryBindingThatPresentsTheSheet() async {
-        let session = FormSession(spec: Self.dismissSpec())
+        let session = FormSession(spec: Self.dismissSpec(), screenSemantics: true)
         var commits: [[String]] = []
         session.store.addObserver { commits.append($0.pointers.sorted()) }
         await session.emit("press", from: "close")
@@ -307,7 +307,7 @@ struct NavigationRoundOneTests {
     /// A dismissal naming a sheet that isn't there is refused; it never falls back to the
     /// enclosing sheet.
     @Test func dismissNamingAnUnknownSheetIsRefused() async {
-        let session = FormSession(spec: Self.dismissSpec())
+        let session = FormSession(spec: Self.dismissSpec(), screenSemantics: true)
         await session.emit("press", from: "closeOther")
         #expect(session.store.peek(at: "/ui/shown") == true)
         #expect(session.store.peek(at: "/error")?.stringValue?.hasPrefix("dismiss:") == true)
@@ -316,7 +316,7 @@ struct NavigationRoundOneTests {
     /// The system dismissing the sheet (a swipe, Escape) goes through the same write: both bindings
     /// cleared in one commit, as the sheet's handle.
     @Test func aSystemDismissalClearsEveryBinding() {
-        let session = FormSession(spec: Self.dismissSpec())
+        let session = FormSession(spec: Self.dismissSpec(), screenSemantics: true)
         var commits: [[String]] = []
         session.store.addObserver { commits.append($0.pointers.sorted()) }
         let sheet = InstancePath(keys: ["root", "sheet"])
@@ -331,7 +331,7 @@ struct NavigationRoundOneTests {
             "root": ["type": "VStack", "children": ["sheet"]],
             "sheet": ["type": "Sheet", "props": ["isPresented": true, "item": ["$bindState": "/ui/editing"]], "children": ["t"]],
             "t": ["type": "Text", "props": ["content": "t"]],
-        ], state: ["ui": ["editing": ["id": "x"]]]))
+        ], state: ["ui": ["editing": ["id": "x"]]]), screenSemantics: true)
         #expect(throws: NavigationError.self) { try session.navigate("dismiss", params: ["sheet": "sheet"]) }
         #expect(session.store.peek(at: "/ui/editing") == ["id": "x"])
     }
@@ -346,7 +346,7 @@ struct NavigationRoundOneTests {
             "oneName": PlainFormProbes.field("/form/one", checks: [["type": "required", "message": "Required"]]),
             "two": ["type": "Tab", "props": ["title": "Two", "value": "two"], "visible": false, "children": ["twoName"]],
             "twoName": PlainFormProbes.field("/form/two", checks: [["type": "required", "message": "Required"]]),
-        ], root: "tabs", state: ["nav": ["tab": "two"], "form": ["one": "", "two": ""]]))
+        ], root: "tabs", state: ["nav": ["tab": "two"], "form": ["one": "", "two": ""]]), screenSemantics: true)
         var sent = 0
         session.actions.register("submit") { _, _ in sent += 1 }
         await session.perform("submit")
@@ -369,7 +369,7 @@ struct NavigationRoundOneTests {
     /// A field kept from a dismissed sheet validates and marks nothing: reopening the sheet shows
     /// no error.
     @Test func aRetainedSheetFieldCannotRestoreRetiredValidation() throws {
-        let session = FormSession(spec: Self.sheetFieldSpec())
+        let session = FormSession(spec: Self.sheetFieldSpec(), screenSemantics: true)
         let retained = try #require(session.visibleFields.first { $0.key == "name" })
         session.store.set(false, at: "/ui/sheet")
         session.fieldDidBlur(retained)
@@ -384,7 +384,7 @@ struct NavigationRoundOneTests {
     @Test func aSheetWatcherThatDismissesItsSheetGoesOn() async {
         let session = FormSession(spec: Self.sheetFieldSpec(extra: [
             "w": ["type": "Text", "props": ["content": "w"], "watch": ["/ping": [["action": "dismiss"], ["action": "save"]]]],
-        ], children: ["name", "w"]))
+        ], children: ["name", "w"]), screenSemantics: true)
         var saved = 0
         session.actions.register("save") { _, _ in saved += 1 }
         session.store.set(1, at: "/ping")
@@ -396,7 +396,7 @@ struct NavigationRoundOneTests {
     @Test func aSheetWatcherHaltsWhenSomethingElseDismisses() async {
         let session = FormSession(spec: Self.sheetFieldSpec(extra: [
             "w": ["type": "Text", "props": ["content": "w"], "watch": ["/ping": [["action": "wait"], ["action": "save"]]]],
-        ], children: ["name", "w"]))
+        ], children: ["name", "w"]), screenSemantics: true)
         var continuation: CheckedContinuation<Void, Never>?
         var saved = 0
         session.actions.register("wait") { _, _ in await withCheckedContinuation { continuation = $0 } }
@@ -425,7 +425,7 @@ struct NavigationRoundOneTests {
     /// An intercepted push from the second pane's stack proceeds on that stack, after the handler
     /// awaited.
     @Test func anInterceptedPushProceedsOnTheResolvedStack() async throws {
-        let session = FormSession(spec: Self.panesSpec())
+        let session = FormSession(spec: Self.panesSpec(), screenSemantics: true)
         session.actions.register("push") { params, session in
             try await Task.sleep(for: .milliseconds(1))
             try session.navigate("push", params: params)
@@ -440,7 +440,7 @@ struct NavigationRoundOneTests {
     @Test func anInterceptedDismissFromAPushedScreenPopsIt() async throws {
         let session = FormSession(spec: Self.stackSpec(path: [NavigationTests.entry("a"), NavigationTests.entry("b")], detail: ["close"], extra: [
             "close": ["type": "Button", "props": ["label": "Close"], "on": ["press": ["action": "dismiss"]]],
-        ]))
+        ]), screenSemantics: true)
         var errors: [String] = []
         session.actions.register("dismiss") { params, session in
             try await Task.sleep(for: .milliseconds(1))
@@ -454,7 +454,7 @@ struct NavigationRoundOneTests {
     /// The target a host was given is gone once its screen is popped while the handler awaits:
     /// proceeding throws instead of acting on another stack.
     @Test func aPinnedTargetThatIsGoneIsRefused() async throws {
-        let session = FormSession(spec: Self.panesSpec())
+        let session = FormSession(spec: Self.panesSpec(), screenSemantics: true)
         var thrown: [String] = []
         session.actions.register("push") { params, session in
             session.store.set([["id": "p2", "path": []]], at: "/panes")
@@ -468,7 +468,7 @@ struct NavigationRoundOneTests {
 
     /// A spec can't name a target instance itself: a `$target` in its params is dropped.
     @Test func aSpecCannotPinATarget() async throws {
-        let session = FormSession(spec: Self.panesSpec())
+        let session = FormSession(spec: Self.panesSpec(), screenSemantics: true)
         let p2Stack = session.lifetime(at: InstancePath(scope: .main, steps: [.init(key: "root"), .init(key: "stack", item: .key("p2", occurrence: 0))]))
         let open = session.lifetime(at: InstancePath(scope: .main, steps: [.init(key: "root"), .init(key: "stack", item: .key("p1", occurrence: 0)), .init(key: "open")]))
         await session.run([ActionBinding(action: "push", params: ["route": "detail", "$target": .string(String(p2Stack.id))])], as: open)
@@ -480,7 +480,7 @@ struct NavigationRoundOneTests {
 
     /// A back callback whose observed path is no longer the current one writes nothing.
     @Test func aStaleBackCallbackIsIgnored() {
-        let session = FormSession(spec: NavigationTests.stackSpec(path: [NavigationTests.entry("a"), NavigationTests.entry("b")]))
+        let session = FormSession(spec: NavigationTests.stackSpec(path: [NavigationTests.entry("a"), NavigationTests.entry("b")]), screenSemantics: true)
         let lifetime = session.lifetime(at: Self.stack)
         let observed = session.navigationPath(of: Self.stack)
         let revision = session.navigationRevision(of: Self.stack)
@@ -493,7 +493,7 @@ struct NavigationRoundOneTests {
     /// rebases a late pop onto the path it has now), it is refused when the session changed the
     /// path since, and applied when it didn't.
     @Test func aBackIsAppliedOnlyFromTheScreenShown() {
-        let session = FormSession(spec: NavigationTests.stackSpec(path: [NavigationTests.entry("a"), NavigationTests.entry("b")]))
+        let session = FormSession(spec: NavigationTests.stackSpec(path: [NavigationTests.entry("a"), NavigationTests.entry("b")]), screenSemantics: true)
         let lifetime = session.lifetime(at: Self.stack)
         let old = session.navigationRevision(of: Self.stack)
         session.store.set([NavigationTests.entry("c"), NavigationTests.entry("d")], at: "/nav/path")
@@ -531,7 +531,7 @@ struct NavigationRoundOneTests {
             "list": ["type": "List", "props": ["selection": ["$bindState": "/ui/selected"]], "repeat": ["statePath": "/items", "key": "group"],
                      "on": ["press": ["action": "picked", "params": ["n": ["$item": "n"]]]], "children": ["row"]],
             "row": ["type": "Text", "props": ["content": ["$item": "n"]]],
-        ], root: "list", state: ["ui": ["selected": .null], "items": [["group": "x", "n": "a"], ["group": "x", "n": "b"], ["group": "y", "n": "c"]]]))
+        ], root: "list", state: ["ui": ["selected": .null], "items": [["group": "x", "n": "a"], ["group": "x", "n": "b"], ["group": "y", "n": "c"]]]), screenSemantics: true)
         var picked: [JSONValue] = []
         session.actions.register("picked") { params, _ in picked.append(params["n"] ?? .null) }
         let native = try Self.nativeSelection(session)
@@ -554,7 +554,7 @@ struct NavigationRoundOneTests {
             "sec": ["type": "Section", "props": ["header": "Some"], "children": ["one", "two"]],
             "one": ["type": "Text", "props": ["content": "One"]],
             "two": ["type": "Text", "props": ["content": "Two"]],
-        ], root: "list", state: ["ui": ["selected": .null]]))
+        ], root: "list", state: ["ui": ["selected": .null]]), screenSemantics: true)
         let native = try Self.nativeSelection(session)
         native.wrappedValue = InstancePath(keys: ["list", "all"])
         #expect(session.store.peek(at: "/ui/selected") == "all")
@@ -585,7 +585,7 @@ struct NavigationRoundOneTests {
         let a = Spec(json: ["root": "r", "elements": [:], "state": left])
         let b = Spec(json: ["root": "r", "elements": [:], "state": right])
         #expect(a.digest != b.digest)
-        let session = FormSession(spec: a)
+        let session = FormSession(spec: a, screenSemantics: true)
         session.spec = b
         #expect(session.initialState == right, "the new document is taken")
     }

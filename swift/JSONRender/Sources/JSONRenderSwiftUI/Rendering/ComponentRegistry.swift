@@ -25,6 +25,12 @@ public struct ComponentRegistry: Sendable {
     /// ``screen``, `false` for ``standard`` and a new registry.
     public var appliesStyleModifiers = false
 
+    /// Whether a ``JSONRenderView`` rendering a session with this registry gives the session screen
+    /// semantics (``FormSession/hasScreenSemantics``): the navigation actions, their `$target`
+    /// interception params, and `submit`'s screen scope. `true` for ``screen``, `false` for
+    /// ``standard`` and a new registry.
+    public var hasScreenSemantics = false
+
     public init() {
         renderers = [:]
     }

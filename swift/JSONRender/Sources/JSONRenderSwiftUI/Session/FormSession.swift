@@ -29,6 +29,20 @@ import OSLog
 public final class FormSession {
     /// The state model (`spec.state` seeded, then user/action edits).
     public let store: StateStore
+    /// Whether the session runs the screen catalog's action semantics. With them, the navigation
+    /// actions (`push`, `pop`, `popToRoot`, `selectTab`, `present`, `dismiss`) are built-ins a host
+    /// handler can intercept (its params then carry the resolved target as `$target`), and `submit`
+    /// validates the fields of its scope (its `scope` param, else the nearest navigation boundary).
+    /// Without them, as for plain forms, those names are ordinary host actions whose handlers get
+    /// their params unchanged (unhandled, they are logged and ignored like any unknown action), and
+    /// `submit` validates every visible field, passing a `scope` param to its handler like any
+    /// other param.
+    ///
+    /// A session has screen semantics from the first time a ``JSONRenderView`` renders it with a
+    /// registry that has them (``ComponentRegistry/hasScreenSemantics``: ``ComponentRegistry/screen``),
+    /// or from the start when created with `screenSemantics: true` (for a session the host drives
+    /// before or without a view). It never loses them.
+    @ObservationIgnored public private(set) var hasScreenSemantics: Bool
     /// Per-field validation state.
     @ObservationIgnored public let validation = ValidationStore()
     /// Built-in and host action handling.
@@ -190,11 +204,16 @@ public final class FormSession {
     @ObservationIgnored var repeatSourcesConsidered = 0
     #endif
 
+    /// - Parameter screenSemantics: whether the session has screen semantics from the start
+    ///   (``hasScreenSemantics``); otherwise it gets them once a view renders it with the screen
+    ///   registry.
     public init(
         spec: Spec? = nil,
         validators: [String: ValidationFunction] = [:],
-        renderLimits: RenderLimits = .standard
+        renderLimits: RenderLimits = .standard,
+        screenSemantics: Bool = false
     ) {
+        hasScreenSemantics = screenSemantics
         storedSpec = spec
         self.validators = validators
         self.renderLimits = renderLimits
@@ -207,6 +226,11 @@ public final class FormSession {
         store.sessionHook = { [weak self] change in self?.stateDidChange(change) }
         // Planned now, so views never build the plan during an update.
         rebuildPlan()
+    }
+
+    /// A view rendering the session with a screen registry committed it (``hasScreenSemantics``).
+    func gainScreenSemantics() {
+        hasScreenSemantics = true
     }
 
     // MARK: Spec updates

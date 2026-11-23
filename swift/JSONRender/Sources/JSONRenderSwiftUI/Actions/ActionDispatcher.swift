@@ -8,15 +8,17 @@ public typealias ActionHandler = @MainActor @Sendable (_ params: [String: JSONVa
 ///
 /// Order of precedence for an action name:
 /// 1. State built-ins: `setState`, `pushState`, `removeState`, `resetForm`.
-/// 2. `submit`: validates the visible fields in its scope (``FormSession/submitFields(trigger:scope:)``);
-///    only when all pass is the host's `submit` handler invoked.
+/// 2. `submit`: validates the visible fields (with screen semantics, those in its scope:
+///    ``FormSession/submitFields(trigger:scope:)``); only when all pass is the host's `submit`
+///    handler invoked.
 /// 3. Host handlers (registered here or with `.onJSONRenderAction`).
-/// 4. Built-ins the host may override: `showAlert`, `openURL`, and the navigation actions `push`,
-///    `pop`, `popToRoot`, `selectTab`, `present` and `dismiss` (``FormSession/navigate(_:params:)``).
-///    A host handler for a navigation action gets the params with the target resolved (`$target`,
-///    and its key as `stack`, `tabView` or `sheet`); it can veto the navigation by returning (or
-///    throwing) and perform it with ``FormSession/navigate(_:params:)``, which acts on exactly that
-///    target.
+/// 4. Built-ins the host may override: `showAlert`, `openURL`, and, for a session with screen
+///    semantics (``FormSession/hasScreenSemantics``), the navigation actions `push`, `pop`,
+///    `popToRoot`, `selectTab`, `present` and `dismiss` (``FormSession/navigate(_:params:)``).
+///    A host handler for a navigation action then gets the params with the target resolved
+///    (`$target`, and its key as `stack`, `tabView` or `sheet`); it can veto the navigation by
+///    returning (or throwing) and perform it with ``FormSession/navigate(_:params:)``, which acts
+///    on exactly that target. Without screen semantics those names are ordinary host actions.
 /// 5. Anything else is logged and ignored.
 @MainActor
 public final class ActionDispatcher {
@@ -54,7 +56,7 @@ public final class ActionDispatcher {
     }
 
     /// The navigation built-ins (``FormSession/navigate(_:params:)``).
-    static let navigationActions: Set<String> = ["push", "pop", "popToRoot", "selectTab", "present", "dismiss"]
+    nonisolated static let navigationActions: Set<String> = ["push", "pop", "popToRoot", "selectTab", "present", "dismiss"]
 
     public func dispatch(_ binding: ActionBinding) async {
         await run(binding, while: { true })
@@ -96,7 +98,7 @@ public final class ActionDispatcher {
         if let confirm = binding.confirm {
             // A chain that may not go on asks nothing (and so never replaces a confirmation
             // another chain is waiting for).
-            if let origin, Self.stop(binding, at: origin.target()) { return false }
+            if let origin, stop(binding, at: origin.target()) { return false }
             let confirmed = await session.requestConfirmation(
                 title: Expressions.interpolateConfirm(confirm.title, state: state),
                 message: Expressions.interpolateConfirm(confirm.message, state: state),
@@ -108,7 +110,7 @@ public final class ActionDispatcher {
         }
         if let origin {
             let target = origin.target()
-            if Self.stop(binding, at: target) { return false }
+            if stop(binding, at: target) { return false }
             params = resolve(binding.params, datum: datum, scope: target.scope)
         }
 
@@ -132,12 +134,12 @@ public final class ActionDispatcher {
     /// Whether a chain whose item resolves to `target` must stop before `binding`: its item was
     /// retired by something other than the chain, or it is gone and the binding writes to a
     /// computed destination, which could be where the item was (``ActionOrigin``).
-    private static func stop(_ binding: ActionBinding, at target: ActionTarget) -> Bool {
+    private func stop(_ binding: ActionBinding, at target: ActionTarget) -> Bool {
         if target.halts {
             Logger.jsonRender.info("\(binding.action, privacy: .public) of a repeat item that was retired meanwhile; the chain stops")
             return true
         }
-        if target.isDetached, binding.hasComputedDestination {
+        if target.isDetached, binding.hasComputedDestination(screenSemantics: session.hasScreenSemantics) {
             Logger.jsonRender.warning("\(binding.action, privacy: .public) of a gone repeat item writes to a computed destination; the chain stops")
             return true
         }
@@ -204,10 +206,14 @@ public final class ActionDispatcher {
             return .completed
 
         case "submit":
-            guard session.validateForSubmit(trigger: trigger, scope: params["scope"]?.stringValue) else { return .halted }
+            // Without screen semantics `scope` is an ordinary param: every visible field counts.
+            let valid = session.hasScreenSemantics
+                ? session.validateForSubmit(trigger: trigger, scope: params["scope"]?.stringValue)
+                : session.validateAll()
+            guard valid else { return .halted }
             return try await runHost(action, params: params)
 
-        case _ where Self.navigationActions.contains(action):
+        case _ where session.hasScreenSemantics && Self.navigationActions.contains(action):
             // A spec never names a target instance itself: `$target` is the host's token.
             var params = params
             params[FormSession.targetParam] = nil

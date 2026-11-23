@@ -16,7 +16,7 @@ struct NavigationRoundTwoTests {
     /// user made on `b`, rebased onto the new path (`[c]`): it carries the revision of `[a, b]` and
     /// writes nothing.
     @Test func aRebasedBackAfterTheNewTopAppearedWritesNothing() {
-        let session = FormSession(spec: NavigationTests.stackSpec(path: [NavigationTests.entry("a"), NavigationTests.entry("b")]))
+        let session = FormSession(spec: NavigationTests.stackSpec(path: [NavigationTests.entry("a"), NavigationTests.entry("b")]), screenSemantics: true)
         let lifetime = session.lifetime(at: Self.stack)
         let shown = session.navigationRevision(of: Self.stack)
         session.store.set([NavigationTests.entry("c"), NavigationTests.entry("d")], at: "/nav/path")
@@ -30,7 +30,7 @@ struct NavigationRoundTwoTests {
     /// revision noted when the pop started decides, and nothing is written. A pop that started on
     /// the current path, or was cancelled, leaves the binding's revision to decide.
     @Test func aBackCarriesTheRevisionOfWhenThePopStarted() {
-        let session = FormSession(spec: NavigationTests.stackSpec(path: [NavigationTests.entry("a"), NavigationTests.entry("b")]))
+        let session = FormSession(spec: NavigationTests.stackSpec(path: [NavigationTests.entry("a"), NavigationTests.entry("b")]), screenSemantics: true)
         let lifetime = session.lifetime(at: Self.stack)
         let old = session.navigationPath(of: Self.stack)
         session.backStarted(on: Self.stack, at: old[1], revision: session.navigationRevision(of: Self.stack))
@@ -59,7 +59,7 @@ struct NavigationRoundTwoTests {
     /// Backs made one after the other (a write-back doesn't change the revision) are all applied;
     /// a write by the host, the stream or an action does change it.
     @Test func successiveBacksApplyAndOtherWritesChangeTheRevision() async {
-        let session = FormSession(spec: NavigationTests.stackSpec(path: [NavigationTests.entry("a"), NavigationTests.entry("b"), NavigationTests.entry("c")]))
+        let session = FormSession(spec: NavigationTests.stackSpec(path: [NavigationTests.entry("a"), NavigationTests.entry("b"), NavigationTests.entry("c")]), screenSemantics: true)
         let lifetime = session.lifetime(at: Self.stack)
         let revision = session.navigationRevision(of: Self.stack)
         let path = session.navigationPath(of: Self.stack)
@@ -84,7 +84,7 @@ struct NavigationRoundTwoTests {
             "d1": ["type": "NavigationDestination", "props": ["route": "detail"], "children": []],
             "other": ["type": "NavigationStack", "props": ["path": ["$bindState": "/two"]], "children": ["d2"]],
             "d2": ["type": "NavigationDestination", "props": ["route": "detail"], "children": []],
-        ], state: ["one": [NavigationTests.entry("a")], "two": []]))
+        ], state: ["one": [NavigationTests.entry("a")], "two": []]), screenSemantics: true)
         let stack = InstancePath(keys: ["root", "stack"])
         let lifetime = session.lifetime(at: stack)
         let revision = session.navigationRevision(of: stack)
@@ -105,7 +105,7 @@ struct NavigationRoundTwoTests {
             "inner": ["type": "NavigationStack", "props": ["path": ["$bindState": "/nav/inner"]], "children": ["home", "x"]],
             "home": ["type": "Text", "props": ["content": "Home"]],
             "x": ["type": "NavigationDestination", "props": ["route": "x"], "children": []],
-        ], state: ["ui": ["sheet": false], "nav": ["inner": []]]))
+        ], state: ["ui": ["sheet": false], "nav": ["inner": []]]), screenSemantics: true)
         var thrown: [String] = []
         session.actions.register("push") { params, session in
             try await Task.sleep(for: .milliseconds(1))
@@ -133,7 +133,7 @@ struct NavigationRoundTwoTests {
             "second": ["type": "NavigationStack", "props": ["path": ["$bindState": "/two"]], "children": ["d2"]],
             "d2": ["type": "NavigationDestination", "props": ["route": "detail"], "children": ["again"]],
             "again": ["type": "Button", "props": ["label": "Again"], "on": ["press": [["action": "dismiss"], ["action": "push", "params": ["route": "detail"]]]]],
-        ], state: ["one": [], "two": [NavigationTests.entry("b")]]))
+        ], state: ["one": [], "two": [NavigationTests.entry("b")]]), screenSemantics: true)
         var thrown: [String] = []
         session.actions.register("push") { params, session in
             do { try session.navigate("push", params: params) } catch { thrown.append(error.localizedDescription); throw error }
@@ -158,7 +158,7 @@ struct NavigationRoundTwoTests {
             "w": ["type": "Text", "props": ["content": "w"], "watch": ["/trigger": [
                 ["action": "wait"], ["action": "setState", "params": ["statePath": "/after", "value": true]],
             ]]],
-        ], state: ["ui": ["one": true, "two": true], "trigger": 0]))
+        ], state: ["ui": ["one": true, "two": true], "trigger": 0]), screenSemantics: true)
         var continuation: CheckedContinuation<Void, Never>?
         session.actions.register("wait") { _, _ in await withCheckedContinuation { continuation = $0 } }
         session.store.set(1, at: "/trigger")
@@ -173,7 +173,7 @@ struct NavigationRoundTwoTests {
 
     /// An entry with id `1` blocks a push of `"1"`: ids compare like entry identities.
     @Test func pushIdsCompareLikeEntryIdentities() async {
-        let session = FormSession(spec: NavigationTests.stackSpec(path: [["id": 1, "route": "detail"]]))
+        let session = FormSession(spec: NavigationTests.stackSpec(path: [["id": 1, "route": "detail"]]), screenSemantics: true)
         let push = ActionBinding(json: ["action": "push", "params": ["route": "detail", "id": "1"], "onError": ["set": ["/error": "$error.message"]]])!
         await session.actions.dispatch(push)
         #expect(session.store.peek(at: "/nav/path")?.arrayValue?.count == 1)
