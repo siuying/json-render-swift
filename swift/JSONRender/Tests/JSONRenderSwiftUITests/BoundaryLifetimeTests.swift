@@ -71,4 +71,36 @@ struct BoundaryLifetimeTests {
         gate.continuations.removeFirst().resume()
         #expect(await eventually { session.store.peek(at: "/watched") == 2 })
     }
+
+    // MARK: Split-view columns
+
+    static func splitSpec(columns: [String] = ["sidebar", "detail"]) -> Spec {
+        screenSpec([
+            "split": ["type": "NavigationSplitView", "children": .array(columns.map { .string($0) })],
+            "sidebar": ["type": "VStack", "children": ["go"]],
+            "detail": ["type": "VStack", "visible": ["$state": "/ui/detail"], "children": ["text"]],
+            "text": ["type": "Text", "props": ["content": "Detail"]],
+            "go": ["type": "Button", "props": ["label": "Go"], "on": ["press": [
+                ["action": "wait"],
+                ["action": "setState", "params": ["statePath": "/written", "value": true]],
+            ]]],
+        ], root: "split", state: ["ui": ["detail": true]])
+    }
+
+    /// A chain from a column halts once the stream removes the column, and goes on while another
+    /// column is hidden.
+    @Test func aChainOfAColumnHaltsOnlyOnceTheColumnLeavesThePlan() async {
+        for removeColumn in [false, true] {
+            let session = FormSession(spec: Self.splitSpec())
+            let gate = Gate()
+            session.actions.register("wait") { _, _ in await withCheckedContinuation { gate.continuations.append($0) } }
+            let chain = Task { await session.emit("press", from: "go") }
+            #expect(await eventually { gate.continuations.count == 1 })
+            session.store.set(false, at: "/ui/detail")
+            if removeColumn { session.spec = Self.splitSpec(columns: ["detail"]) }
+            gate.continuations.removeFirst().resume()
+            await chain.value
+            #expect(session.store.peek(at: "/written") == (removeColumn ? nil : true), "removed: \(removeColumn)")
+        }
+    }
 }
