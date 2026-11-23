@@ -185,12 +185,20 @@ workspace's own navigation stack (a stack in a stack, a tab bar above the app's 
 view in a stack) and still work. So the workspace keeps such a screen out of its canvas and presents
 it in a `fullScreenCover`, where it owns the whole screen like an app. A slim bar on top of it keeps
 the demo reachable: **Close** (back to the workspace, where a "Run full screen" card reopens it), the
-stream's progress with **Stop**, and the **action log** with its count. The bar is stacked above the
-screen rather than added as a safe-area inset, because a navigation bar inside the screen would
+stream's progress with **Stop**, the **action log** with its count, and the run's error or validation
+issues (the same banners as the workspace's, which the cover would hide). The bar is stacked above
+the screen rather than added as a safe-area inset, because a navigation bar inside the screen would
 ignore the inset and slide under it. The runner opens by itself when an example, a replay or a
 generation produces such a root (once per run; closing it keeps it closed until the next run; an edit
 also reopens it so you see the change). `-inline` turns that off. Every other screen (a `List`,
 `ScrollView`, `Form` or stack root) renders in the canvas inside the workspace's stack, like a form.
+
+Only the user closes the runner: its **Close** (or **Clear** in the workspace, which leaves nothing to
+run). A root that stops being app structure while it runs (a stream that goes `TabView` → `VStack` →
+`TabView`, or an edit that replaces the root) doesn't close it: the runner keeps showing the screen,
+rendered in a navigation stack as the canvas would, and its bar says "`VStack` · not app structure,
+shown in a stack"; when an app root comes back it runs as an app again. Meanwhile the workspace canvas
+shows the "Run full screen" card, so the screen is never rendered twice.
 
 **Host actions** are registered on each screen's session (`session.actions.register`) by
 `ScreenHost`, so they work in the canvas and in the full-screen runner alike, and every call is
@@ -199,7 +207,7 @@ recorded in the action log (action, resolved params, what the app did):
 | Action | What the demo does |
 |---|---|
 | `submit` | Records the data and shows "Submitted"; the spec's `onSuccess` (e.g. `dismiss`, `pop`) then runs |
-| `loadMore` | Appends a page of 3 items to the list after 0.7 s: the array named by `statePath`, else the one repeated by (or inside) the element whose `endReached` runs `loadMore`. The new items copy the first ones with new keys (`p1-p2`, …). A boolean `loading` next to the array is `true` meanwhile; a `cursor` next to it gets the last new key, `nextPage` counts up, `hasMore` turns `false`. Four pages per list, then the data ends. Used by `feed` and `inbox` |
+| `loadMore` | Appends a page of 3 items to the list after 0.7 s: the array named by `statePath`, else the one repeated by (or inside) the element whose `endReached` runs `loadMore`. The new items copy the first ones with keys no other item has (`p1-p2`, …; `p1-p2-2` when a short list copies an item twice). A boolean `loading` next to the array is `true` meanwhile, and `false` again when the load ends or is cancelled (its list left the screen); a `cursor` next to it gets the last new key, `nextPage` counts up, `hasMore` turns `false`. One load per list at a time, and a load from before a new screen never writes to it. Four pages per list, then the data ends. Used by `feed` and `inbox` |
 | `refresh`, `refreshInbox` | Waits 0.8 s (the pull-to-refresh spinner shows), keeps the data |
 | `openURL` | Opens `http`, `https` and `mailto` URLs; logs others as rejected. Markdown links the policy rejects are logged too |
 | `log`, `signOut`, `openAlbum` | Recorded, with a toast |
@@ -237,6 +245,10 @@ Examples (Examples menu or `-screen-example <id>`): `dashboard`, `profile`, `onb
 | `-settings` | Open Settings |
 | `-provider openai\|anthropic` | Override the provider for this launch (UserDefaults argument domain; not saved) |
 | `-demo <id>` | Debug builds only: run the scripted walkthrough `FormDemo/DemoStreams/<id>.demo.json` (see below) |
+
+UI tests also set two environment variables: `JSONRENDER_REPLAY_JSONL` replays that stream in the
+initial mode at launch (instead of `-replay`'s recorded one), and `JSONRENDER_REPLAY_FAILURE` makes it
+end with that error, as a cut-off model response does.
 
 ```sh
 xcrun simctl launch booted dev.jsonrender.FormDemo -mode document -pdf-example invoice
@@ -461,10 +473,16 @@ the same code path with `ReplayStream` as the text source.
     the current spec and the live state and keeps the session.
   - `loadMore` pages `feed` (cursor, `loading`), `inbox` (a List's `endReached` paging a Section's
     repeat, `nextPage`) and an explicit `statePath`, with unique keys, and stops after four pages.
+    Keys stay unique across loads of a list shorter than a page whose keys look like generated
+    ones. A cancelled load clears `loading`; after a reset (a new screen, or the same one attached
+    again), an older load finishing or cancelled neither clears a newer load's flag, nor appends,
+    nor lets a second load of the list start.
   - `submit`, `signOut`, `refresh`, `log` and `openURL` reach the action log; only URLs the policy
     allows open; a rejected Markdown link is logged. A new screen starts a new log.
   - Exactly `tabbed-app`, `master-detail`, `drilldown` and `settings-flow` bring their own
     navigation; loading or replaying one opens the runner, `-inline` doesn't, clearing closes it.
+    A replay going `TabView` → `VStack` → `TabView` ends with the runner open; one ending on the
+    `VStack` keeps it open too, until Close.
   - Lower render limits make `isRenderTruncated` true (the banner's condition). Launch arguments parse.
 - **Submission summary**:
   - Values come from the submitted `data`, not the live state, resolved against its exact root.
@@ -483,7 +501,10 @@ app, which runs full screen, and switches tabs, pushes a shelf and goes back, se
 button, opens the compose sheet, types a note and saves it (the `submit` with the note reaches the
 log, the sheet closes), then closes the runner and reopens it from the "Run full screen" card; and
 in `settings-flow` pushes the account screen, edits the name, saves (submit, then pop) and confirms a
-sign out (both in the log). `NavigationUITests` launches it with a screen spec in
+sign out (both in the log). With streams from `JSONRENDER_REPLAY_JSONL`, it checks that a root going
+`TabView` → `VStack` → `TabView` leaves the runner open on the tab app, that a run ending on a
+`VStack` shows it in the runner until Close (then in the canvas), and that a stream's error and
+validation issues show (and dismiss) in the runner. `NavigationUITests` launches it with a screen spec in
 the `JSONRENDER_SCREEN_FIXTURE` environment variable (a JSON document); the app then shows only that
 spec, rendered with the screen components, instead of its usual UI. The tests open a sheet, type in it,
 confirm a dialog from it and swipe it away; tap the tab bar; tap a navigation link and the back
