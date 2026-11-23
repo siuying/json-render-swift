@@ -101,7 +101,7 @@ This guide generates a screen from a request such as "a dashboard for today's or
 | `.screen` | 46,271 | 11,783 |
 | `.pdf` | 22,619 | 5,545 |
 
-These are the prompts with no custom rules (the checked-in samples); each custom rule adds its own length plus a number. Other models' tokenizers give somewhat different counts. The prompt is the same for every request with the same rules, so a provider's prompt caching applies: send it as the first, unchanged part of the request. When the full app vocabulary isn't needed (no lists, no navigation), the forms catalog is half the size.
+These are the prompts with no custom rules (the checked-in samples); characters are the prompt string's JavaScript `length` (UTF-16 code units). Each custom rule adds its own length plus a number. Other models' tokenizers give somewhat different counts. The prompt is the same for every request with the same rules, so a provider's prompt caching applies: send it as the first, unchanged part of the request. When the full app vocabulary isn't needed (no lists, no navigation), the forms catalog is half the size.
 
 ## Custom rules
 

@@ -48,7 +48,7 @@ Use the same catalog for the prompt and for validation: a PDF spec validated aga
 
 ## The system prompt
 
-`systemPrompt(customRules:mode:catalog:)` returns `catalog.prompt()` from the selected catalog. For the default `.swiftui` catalog, that is the `@json-render/swift` catalog, rendered by a forms-specific template in `packages/swift/src/schema.ts`. It is 22,773 characters (5,700 tokens with the `o200k_base` tokenizer); [Catalogs](/json-render-swift/catalogs/) lists the size of each catalog's prompt. The first lines:
+`systemPrompt(customRules:mode:catalog:)` returns `catalog.prompt()` from the selected catalog. For the default `.swiftui` catalog, that is the `@json-render/swift` catalog, rendered by a forms-specific template in `packages/swift/src/schema.ts`. It is 22,773 characters (UTF-16 code units, JavaScript's string `length`) and 5,700 tokens with the `o200k_base` tokenizer; [Catalogs](/json-render-swift/catalogs/) lists the size of each catalog's prompt. The first lines:
 
 <RepoFile path="docs/system-prompt.sample.txt" lines={40} />
 

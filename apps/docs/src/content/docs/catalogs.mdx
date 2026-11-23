@@ -5,7 +5,7 @@ description: The three built-in catalogs (swiftui forms, swiftui-screen and pdf)
 
 import CatalogOverview from "../../components/CatalogOverview.astro";
 
-A catalog is the list of components, actions and validation checks a spec may use. The model only sees what the catalog's system prompt describes, the validator rejects anything else, and the Swift renderer has a view for every component in it. The catalogs are defined in TypeScript in `packages/swift/src` on top of `@json-render/core`, and the Swift package runs them through `JSONRenderBridge`.
+A catalog is the list of components, actions and validation checks a spec may use. The model only sees what the catalog's system prompt describes, and the Swift renderer has a view for every component in it. The validator reports anything outside the catalog, at two severities: a component type the catalog doesn't have, or props and params that don't fit its schemas, are errors (`valid: false`); an unknown prop, an event the component never emits, an action or check type the catalog doesn't define (unless you pass it in `hostActions` or `hostValidators`), `$computed` and most `navigation` issues are warnings, so a spec that has only those is still `valid: true`. Read the issues, not only `valid`. [Validate and auto-fix the result](/json-render-swift/generation/#validate-and-auto-fix-the-result) lists the checks. The catalogs are defined in TypeScript in `packages/swift/src` on top of `@json-render/core`, and the Swift package runs them through `JSONRenderBridge`.
 
 Pick one catalog per generation and use it for the prompt, the validation and the renderer:
 
@@ -23,7 +23,7 @@ Each catalog's system prompt describes it to the model:
 | `swiftui-screen` | 46,271 | 11,783 |
 | `pdf` | 22,619 | 5,545 |
 
-The prompt sizes are for the prompts with no custom rules, as checked in under `docs/system-prompt*.sample.txt`; tokens are counted with the `o200k_base` tokenizer; other models' tokenizers give somewhat different counts. [Generating with an LLM](/json-render-swift/generation/) covers choosing and prompting.
+The prompt sizes are for the prompts with no custom rules, as checked in under `docs/system-prompt*.sample.txt` (each file adds a final newline). Characters are the prompt string's JavaScript `length`, in UTF-16 code units, not bytes or Unicode characters; tokens are counted with the `o200k_base` tokenizer; other models' tokenizers give somewhat different counts. [Generating with an LLM](/json-render-swift/generation/) covers choosing and prompting.
 
 ```swift
 let bridge = try JSONRenderBridge()
