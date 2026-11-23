@@ -47,9 +47,9 @@ View handlers reach the session when `JSONRenderView` evaluates its body, so the
 For each binding, the dispatcher resolves the action name in this order:
 
 1. **State built-ins**: `setState`, `pushState`, `removeState`, `resetForm`. These can't be overridden.
-2. **`submit`**: validates every visible field. Only when all pass does it call the host `submit` handler.
+2. **`submit`**: validates every visible field. Only when all pass does it call the host `submit` handler. (In a session with [screen semantics](/json-render-swift/api/swift/form-session/#screen-semantics), rendered with `ComponentRegistry.screen`, it validates the fields of the screen it runs on, or of its `scope` param.)
 3. **Host handlers**: a `.onJSONRenderAction` handler, else a `session.actions.register` handler. The view handler wins when both exist.
-4. **Platform built-ins**: `showAlert` and `openURL`, used only when no host handler has that name.
+4. **Platform built-ins**: `showAlert` and `openURL`, used only when no host handler has that name. In a session with screen semantics the navigation actions (`push`, `pop`, `popToRoot`, `selectTab`, `present`, `dismiss`) join them; otherwise those names are ordinary host actions.
 5. **Anything else**: logged with `os.Logger` (subsystem `JSONRenderSwiftUI`) and ignored. The chain continues.
 
 A `submit` with no host handler logs the same warning after validation passes.

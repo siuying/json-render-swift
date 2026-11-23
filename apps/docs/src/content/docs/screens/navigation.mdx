@@ -58,6 +58,7 @@ What a screen holds (typed text in unbound fields, validation errors, actions st
 | Pops a screen (back, swipe, `pop`, `popToRoot`) | Dropped for the popped screens; actions still running from them stop. |
 | Dismisses a sheet (swipe, Escape, `dismiss`) | Dropped; presenting it again starts afresh. |
 | Collapses or hides a split view column | Kept. |
+| Streams a spec without that tab or column | Dropped; actions still running from it stop. |
 | Edits a path entry's `params` | Kept: same `id` and `route`, same screen. |
 | Changes a path entry's `route` | Dropped: it is a new screen. |
 | Streams a spec that changes the stack's seed path | Dropped for the replaced screens ([Streaming](#streaming)). |
@@ -109,7 +110,7 @@ A `TabView` binds `selection` to the selected tab's `value` and lists `Tab` chil
 
 <RepoFile path="fixtures/screens/tabbed-app.json" elements={["app", "home-tab", "library-tab", "profile-tab"]} />
 
-Every tab stays rendered as far as the session is concerned: switching tabs keeps each tab's typed text, errors and running actions, and `watch` bindings in a tab that isn't shown still run. `selectTab` switches tabs (`{ "action": "selectTab", "params": { "tab": "home" } }`) and refuses a tab no `Tab` has. A `TabView` whose `selection` binds nothing keeps the selection itself.
+Every tab stays rendered as far as the session is concerned: switching tabs keeps each tab's typed text, errors and running actions, and `watch` bindings in a tab that isn't shown still run. A streamed update that removes a tab drops what it held, and actions still running from it stop. `selectTab` switches tabs (`{ "action": "selectTab", "params": { "tab": "home" } }`) and refuses a tab no `Tab` has. A `TabView` whose `selection` binds nothing keeps the selection itself.
 
 The tab shown is the visible `Tab` whose `value` the selection names, else the first visible tab (a selection naming a hidden tab shows the first visible one). Submitting validates that same tab.
 
@@ -129,7 +130,7 @@ A `Sheet` is a child of the screen that presents it, but it is not laid out ther
 
 Open it with `present` and close it with `dismiss` (from inside the sheet, or naming it with `sheet`; a name no `Sheet` has is refused). Dismissing, by `dismiss`, a swipe down or the Escape key, clears every binding that keeps the sheet up in one change: a bound `isPresented` becomes `false` and a bound `item` `null`. What the sheet held is dropped when it closes: typed text, errors (a sheet's fields have their own, which a closed sheet never shows again), and actions still running from it, unless the action closed the sheet itself (`[dismiss, save]` saves). Presenting it again starts afresh.
 
-A confirmation or alert appears over the topmost sheet of the window whose button asked for it, once that sheet has finished presenting. A button that presents a sheet and then asks for a confirmation gets it over the new sheet; confirming runs the action with the sheet still open.
+A confirmation or alert appears over the topmost sheet of the window whose button asked for it, however the sheets are nested (a full-screen cover over a sheet included), once that topmost sheet has finished presenting. A button that presents a sheet and then asks for a confirmation gets it over the new sheet; confirming runs the action with the sheet still open.
 
 `style` is `"sheet"` (the default), `"fullScreenCover"` (iOS; a sheet elsewhere) or `"popover"`. `detents` `["medium", "large"]` make a half-height sheet on iPhone.
 
