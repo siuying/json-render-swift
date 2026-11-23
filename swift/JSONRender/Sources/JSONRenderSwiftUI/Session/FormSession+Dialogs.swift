@@ -50,10 +50,12 @@ extension FormSession {
 
     /// The presenter that shows a dialog asked for from the view `origin` (any view when `nil`, or
     /// when that view is gone: the last one registered), now: starting at that view, the presenter
-    /// of the sheet presented on top, then of the sheet presented on top of that, and so on. `nil`
-    /// (the dialog waits) while the top isn't ready: a sheet on its way (state presents it but its
-    /// content hasn't registered yet, for ``presentationGrace``) or in a transition. Observes the
-    /// presenters, the plan and the grace period.
+    /// of the sheet presented on top, then of the sheet presented on top of that, and so on, to the
+    /// topmost. Only that one's readiness counts (a full-screen cover takes the sheet under it off
+    /// screen, so the sheet stops being ready while the cover is up). `nil` (the dialog waits) while
+    /// the topmost isn't ready: a sheet on its way (state presents it but its content hasn't
+    /// registered yet, for ``presentationGrace``) or in a transition. Observes the presenters, the
+    /// plan and the grace period.
     func dialogPresenter(origin: PolicyRegistrationID?) -> PolicyRegistrationID? {
         let presenters = dialogPresenters
         _ = planRevision
@@ -66,7 +68,6 @@ extension FormSession {
         while true {
             let sheets = presentedSheets(under: current.sheet, in: plan)
             if let next = presenters.first(where: { $0.root == root && $0.sheet.map(sheets.contains) == true }) {
-                guard next.isReady else { return nil }
                 current = next
                 continue
             }
