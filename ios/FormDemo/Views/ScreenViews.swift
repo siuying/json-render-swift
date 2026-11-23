@@ -16,7 +16,7 @@ struct ScreenContent: View {
 }
 
 /// Shown in the workspace's UI tab for a screen that brings its own navigation (a stack, tabs or
-/// a split view) while it isn't running full screen.
+/// a split view) while it isn't running full screen, and for any screen while the runner shows it.
 struct ScreenLauncher: View {
     let title: String
     let rootType: String
@@ -26,7 +26,11 @@ struct ScreenLauncher: View {
         ContentUnavailableView {
             Label(title, systemImage: symbol)
         } description: {
-            Text("This screen brings its own \(rootType), so it runs full screen, outside the demo's tab bar and navigation bar. Close it to get back here.")
+            if ScreenHost.selfNavigatingRoots.contains(rootType) {
+                Text("This screen brings its own \(rootType), so it runs full screen, outside the demo's tab bar and navigation bar. Close it to get back here.")
+            } else {
+                Text("This screen is running full screen. Close it to see it here.")
+            }
         } actions: {
             Button("Run full screen", systemImage: "play.fill", action: onRun)
                 .buttonStyle(.glassProminent)
@@ -45,7 +49,9 @@ struct ScreenLauncher: View {
 }
 
 /// A self-navigating screen running full screen, like an app of its own. A slim bar above it
-/// keeps the demo's controls reachable: close, the stream's progress (and Stop), the action log.
+/// keeps the demo's controls reachable: close, the stream's progress (and Stop), the action log,
+/// and the run's error or validation issues. While the root isn't app structure (mid-stream, or
+/// after an edit) the runner stays open and shows it in a navigation stack, as the canvas would.
 struct ScreenRunner: View {
     let title: String
     @Environment(GenerationController.self) private var controller
@@ -57,7 +63,7 @@ struct ScreenRunner: View {
             // added outside it and would sit under the bar.
             VStack(spacing: 0) {
                 bar(host)
-                ScreenContent(session: controller.session, host: host)
+                content(host)
             }
                 .sheet(isPresented: $isShowingLog) {
                     NavigationStack {
@@ -72,6 +78,20 @@ struct ScreenRunner: View {
                     }
                     .presentationDetents([.medium, .large])
                 }
+        }
+    }
+
+    @ViewBuilder
+    private func content(_ host: ScreenHost) -> some View {
+        if !controller.hasSpec {
+            ProgressView(controller.isStreaming ? "Waiting for the first patch…" : "No screen")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if ScreenHost.bringsNavigation(controller.spec) {
+            ScreenContent(session: controller.session, host: host)
+        } else {
+            NavigationStack {
+                ScreenContent(session: controller.session, host: host)
+            }
         }
     }
 
@@ -117,12 +137,33 @@ struct ScreenRunner: View {
                     .font(.footnote.weight(.medium))
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
+            // The run's error and validation issues, here rather than behind the cover.
+            if let message = controller.errorMessage {
+                MessageBanner(
+                    style: .error,
+                    title: "Something went wrong",
+                    message: message,
+                    onDismiss: { controller.errorMessage = nil }
+                )
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("screen-runner-error")
+            } else if !controller.issues.isEmpty || controller.didAutoFix {
+                IssuesBanner(
+                    issues: controller.issues,
+                    didAutoFix: controller.didAutoFix,
+                    onDismiss: controller.dismissValidation
+                )
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("screen-runner-issues")
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
         .background(.bar, ignoresSafeAreaEdges: .top)
         .overlay(alignment: .bottom) { Divider() }
         .animation(.snappy, value: controller.toast)
+        .animation(.snappy, value: controller.errorMessage)
+        .animation(.snappy, value: controller.issues)
     }
 
     private var status: String {
@@ -131,7 +172,11 @@ struct ScreenRunner: View {
         case .generating: return "Generating · \(controller.patchCount) patches"
         case .idle:
             if controller.session.isRenderTruncated { return "Partly rendered: the spec exceeds the render limits" }
-            return "\(controller.spec?.rootElement?.type ?? "Screen") · running full screen"
+            let root = controller.spec?.rootElement?.type ?? "Screen"
+            if controller.hasSpec, !ScreenHost.bringsNavigation(controller.spec) {
+                return "\(root) · not app structure, shown in a stack"
+            }
+            return "\(root) · running full screen"
         }
     }
 }

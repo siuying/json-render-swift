@@ -150,6 +150,108 @@ final class ScreenModeUITests: XCTestCase {
         waitFor(app.buttons["screen-runner-close"], in: app)
     }
 
+    /// Launches the Screens mode replaying `jsonl` (`JSONRENDER_REPLAY_JSONL`), which then fails
+    /// with `failure` if given.
+    @MainActor
+    private func launchReplaying(_ jsonl: String, failure: String? = nil) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-mode", "screen"]
+        app.launchEnvironment["JSONRENDER_REPLAY_JSONL"] = jsonl
+        if let failure { app.launchEnvironment["JSONRENDER_REPLAY_FAILURE"] = failure }
+        app.launch()
+        return app
+    }
+
+    /// A stream whose root is a one-tab TabView, then a VStack (and, with `backToTabs`, the TabView
+    /// again).
+    private func rootSwitchingStream(backToTabs: Bool) -> String {
+        var lines = [
+            #"{"op":"add","path":"/root","value":"app"}"#,
+            #"{"op":"add","path":"/elements/app","value":{"type":"TabView","children":["one","two"]}}"#,
+            #"{"op":"add","path":"/elements/one","value":{"type":"Tab","props":{"title":"First","systemImage":"1.circle","value":"one"},"children":["hello"]}}"#,
+            #"{"op":"add","path":"/elements/two","value":{"type":"Tab","props":{"title":"Second","systemImage":"2.circle","value":"two"},"children":["hello"]}}"#,
+            #"{"op":"add","path":"/elements/hello","value":{"type":"Text","props":{"content":"Hello from the app"},"children":[]}}"#,
+            #"{"op":"add","path":"/elements/plain","value":{"type":"VStack","children":["hello"]}}"#,
+            #"{"op":"replace","path":"/root","value":"plain"}"#,
+        ]
+        if backToTabs { lines.append(#"{"op":"replace","path":"/root","value":"app"}"#) }
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// A replay whose root goes TabView → VStack → TabView: the runner opened for the tab app
+    /// stays open (the user never closed it) and ends running the tab app.
+    @MainActor
+    func testARootThatComesBackKeepsTheRunnerOpen() throws {
+        let app = launchReplaying(rootSwitchingStream(backToTabs: true))
+        waitFor(app.buttons["screen-runner-close"], in: app, timeout: 20)
+        waitFor(app.staticTexts["TabView · running full screen"], in: app, timeout: 30)
+        XCTAssertTrue(app.buttons["screen-runner-close"].exists, "the runner is still open")
+        waitFor(app.tabBars.buttons["Second"], in: app)
+        app.tabBars.buttons["Second"].tap()
+        waitFor(app.staticTexts["Hello from the app"], in: app)
+    }
+
+    /// A replay that ends with a VStack root after a TabView: the runner stays open and shows the
+    /// VStack in a stack, saying it isn't app structure; Close shows it in the workspace canvas.
+    @MainActor
+    func testARunnerWhoseRootStopsBeingAnAppShowsItUntilClosed() throws {
+        let app = launchReplaying(rootSwitchingStream(backToTabs: false))
+        waitFor(app.buttons["screen-runner-close"], in: app, timeout: 20)
+        let status = text(containing: "not app structure", in: app)
+        waitFor(status, in: app, timeout: 30)
+        XCTAssertTrue(status.label.hasPrefix("VStack"), status.label)
+        waitFor(app.staticTexts["Hello from the app"], in: app)
+        XCTAssertFalse(app.tabBars.buttons["Second"].exists, "the tab app is gone")
+        screenshot("runner-plain-root")
+
+        app.buttons["screen-runner-close"].tap()
+        let closed = NSPredicate(format: "exists == false")
+        expectation(for: closed, evaluatedWith: app.buttons["screen-runner-close"])
+        waitForExpectations(timeout: 10)
+        waitFor(app.staticTexts["Hello from the app"], in: app)
+        XCTAssertFalse(app.buttons["screen-run"].exists, "a screen without its own navigation renders in the canvas")
+    }
+
+    /// A stream that fails after its app root arrived: the error shows in the runner (not behind
+    /// it), and dismissing it there hides it.
+    @MainActor
+    func testAStreamErrorShowsInTheRunner() throws {
+        let app = launchReplaying(rootSwitchingStream(backToTabs: true), failure: "The response was cut off (max_tokens).")
+        waitFor(app.buttons["screen-runner-close"], in: app, timeout: 20)
+        let banner = app.otherElements["screen-runner-error"]
+        waitFor(banner, in: app, timeout: 30)
+        let message = banner.staticTexts["The response was cut off (max_tokens)."]
+        XCTAssertTrue(message.exists)
+        XCTAssertTrue(message.isHittable, "the error is on screen, in the runner")
+        XCTAssertTrue(banner.staticTexts["Something went wrong"].exists)
+        screenshot("runner-error")
+        banner.buttons["Dismiss"].tap()
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: banner)
+        waitForExpectations(timeout: 10)
+        XCTAssertTrue(app.buttons["screen-runner-close"].exists, "the runner stays open")
+    }
+
+    /// Validation issues of a screen running full screen show in the runner.
+    @MainActor
+    func testValidationIssuesShowInTheRunner() throws {
+        let stream = [
+            #"{"op":"add","path":"/root","value":"app"}"#,
+            #"{"op":"add","path":"/elements/app","value":{"type":"TabView","children":["one"]}}"#,
+            #"{"op":"add","path":"/elements/one","value":{"type":"Tab","props":{"title":"First","systemImage":"1.circle","value":"one"},"children":["launch"]}}"#,
+            #"{"op":"add","path":"/elements/launch","value":{"type":"Button","props":{"label":"Launch"},"on":{"press":{"action":"launchRockets"}},"children":[]}}"#,
+        ].joined(separator: "\n") + "\n"
+        let app = launchReplaying(stream)
+        waitFor(app.buttons["screen-runner-close"], in: app, timeout: 20)
+        let banner = app.otherElements["screen-runner-issues"]
+        waitFor(banner, in: app, timeout: 30)
+        let title = banner.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "Spec validation")).firstMatch
+        XCTAssertTrue(title.exists)
+        XCTAssertTrue(title.isHittable, "the issues are on screen, in the runner")
+        screenshot("runner-issues")
+        banner.buttons["Show"].tap()
+        waitFor(banner.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "launchRockets")).firstMatch, in: app)
+    }
+
     /// A bundled stack app (`-screen-example`): push from a link, edit a field on the pushed screen,
     /// Save submits and pops; a confirmed sign out reaches the log too.
     @MainActor

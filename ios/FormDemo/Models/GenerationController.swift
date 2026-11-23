@@ -161,6 +161,7 @@ final class GenerationController {
         cancelRun()
         resetOutput()
         replaceSpec(with: nil)
+        screen?.screenCleared()
     }
 
     /// Writes values read from a filled PDF into the document's `state` (JSON Pointers into

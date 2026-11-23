@@ -115,11 +115,12 @@ struct WorkspaceView: View {
     }
 
     /// A screen without its own navigation renders here, inside the workspace's stack; one with
-    /// its own runs full screen, and this shows how to run it again.
+    /// its own runs full screen, and this shows how to run it again. While the runner is open it
+    /// shows the screen, whatever its root, so this doesn't render it a second time under the cover.
     @ViewBuilder
     private var screenCanvas: some View {
         if let host = controller.screen {
-            if ScreenHost.bringsNavigation(controller.spec) {
+            if host.isRunning || ScreenHost.bringsNavigation(controller.spec) {
                 ScreenLauncher(
                     title: screenTitle,
                     rootType: controller.spec?.rootElement?.type ?? "",

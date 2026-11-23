@@ -300,6 +300,47 @@ struct ScreenModeTests {
         #expect(ScreenHost.bringsNavigation(controller.spec))
     }
 
+    /// A stream whose root is a TabView, then a VStack (and, with `backToTabs`, the TabView again).
+    static func rootSwitchingStream(backToTabs: Bool) -> String {
+        var lines = [
+            #"{"op":"add","path":"/root","value":"app"}"#,
+            #"{"op":"add","path":"/elements/app","value":{"type":"TabView","children":["one"]}}"#,
+            #"{"op":"add","path":"/elements/one","value":{"type":"Tab","props":{"title":"One","systemImage":"1.circle","value":"one"},"children":["hello"]}}"#,
+            #"{"op":"add","path":"/elements/hello","value":{"type":"Text","props":{"content":"Hello from the app"},"children":[]}}"#,
+            #"{"op":"add","path":"/elements/plain","value":{"type":"VStack","children":["hello"]}}"#,
+            #"{"op":"replace","path":"/root","value":"plain"}"#,
+        ]
+        if backToTabs { lines.append(#"{"op":"replace","path":"/root","value":"app"}"#) }
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// The runner stays open while the root is not app structure for a while (mid-stream): a
+    /// replay going TabView → VStack → TabView ends with the app running full screen.
+    @Test func aRootThatComesBackKeepsRunningFullScreen() async throws {
+        let controller = makeController()
+        let host = try #require(controller.screen)
+        await controller.replay(Self.rootSwitchingStream(backToTabs: true), delay: .zero).value
+        #expect(controller.spec?.rootElement?.type == "TabView")
+        #expect(host.isRunning, "the user never closed the runner")
+    }
+
+    /// Only the user's Close (or Clear, from the workspace) ends a run: a root that stops being app
+    /// structure keeps the runner open (it shows that root in a stack).
+    @Test func onlyTheUsersCloseEndsAFullScreenRun() async throws {
+        let controller = makeController()
+        let host = try #require(controller.screen)
+        await controller.replay(Self.rootSwitchingStream(backToTabs: false), delay: .zero).value
+        #expect(controller.spec?.rootElement?.type == "VStack")
+        #expect(!ScreenHost.bringsNavigation(controller.spec))
+        #expect(host.isRunning, "a root that isn't app structure doesn't close the runner")
+
+        host.isRunning = false // Close
+        #expect(!host.isRunning)
+        host.isRunning = true // Run full screen
+        controller.clear()
+        #expect(!host.isRunning, "clearing leaves nothing to run")
+    }
+
     @Test func renderLimitTruncationIsReported() throws {
         let controller = makeController()
         controller.load(try example("dashboard"))

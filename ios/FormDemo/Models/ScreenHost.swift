@@ -52,7 +52,12 @@ final class ScreenHost {
 
     /// Every host action run since the current screen loaded, oldest first.
     private(set) var log: [ActionLogEntry] = []
-    /// A self-navigating screen is running full screen (bound to the workspace's cover).
+    /// The full-screen runner is open (bound to the workspace's cover). It opens when a run's root
+    /// first is app structure (``runWillStart()``, ``specDidChange(_:)``) or when the user runs the
+    /// screen, and closes only when the user closes it (setting `false`: the runner's Close) or
+    /// clears the screen. A root that stops being app structure while it is open (mid-stream, or
+    /// after an edit) leaves it open: the runner then shows that root in a navigation stack, as the
+    /// workspace canvas would, until an app root comes back or the user closes it.
     var isRunning = false
     /// Whether a self-navigating screen opens full screen by itself when a run (example, replay,
     /// generation) produces it. Off with `-inline`.
@@ -146,17 +151,19 @@ final class ScreenHost {
         armed = autoRun
     }
 
-    /// The controller's spec changed (streamed, loaded, fixed or cleared).
+    /// The controller's spec changed (streamed, loaded, fixed or cleared). The first app root of
+    /// a run opens the runner; a root that isn't app structure never closes it (only the user does).
     func specDidChange(_ spec: Spec?) {
-        if Self.bringsNavigation(spec) {
-            if armed {
-                armed = false
-                isRunning = true
-            }
-        } else if isRunning {
-            // Cleared, or an edit replaced the root: nothing to run full screen.
-            isRunning = false
+        if Self.bringsNavigation(spec), armed {
+            armed = false
+            isRunning = true
         }
+    }
+
+    /// The user cleared the screen: nothing is left to run.
+    func screenCleared() {
+        armed = false
+        isRunning = false
     }
 
     // MARK: Actions
