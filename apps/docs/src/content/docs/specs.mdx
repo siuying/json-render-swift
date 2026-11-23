@@ -163,7 +163,7 @@ public struct Spec: Sendable, Hashable, Codable {
 At render time, missing child keys, reference cycles and duplicate keys in one `children` list are handled without errors: missing keys and cycles render nothing, and a duplicated key renders once.
 
 ```swift
-let spec = try Spec(jsonString: #"{"root":"form","elements":{"form":{"type":"Form","children":["later"]}}}"#)
+let spec = try Spec(jsonString: #"{"root":"form","elements":{"form":{"type":"Form","props":{},"children":["later"]}}}"#)
 spec.rootElement?.type        // "Form"
 spec.elements["later"]        // nil: the renderer skips it until it streams in
 ```
