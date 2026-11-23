@@ -189,9 +189,10 @@ extension HostedNavigationTests {
         var json = try Fixtures.json("screens/master-detail.json")
         json = json.setting(["press": ["action": "picked", "params": ["contact": ["id": ["$item": "id"]]]]], at: "/elements/sidebar/on")
         json = json.setting(["type": "Probe", "props": ["id": ["$item": "id"]]], at: "/elements/detail-role")
-        #if canImport(UIKit)
-        // On an iPhone the split view collapses and shows the detail while something is selected.
-        json = json.setting(.null, at: "/state/ui/selectedId")
+        #if !canImport(UIKit)
+        // On an iPhone the split view collapses and shows the detail while something is selected,
+        // so only the Mac starts with a selection (the fixture seeds none).
+        json = json.setting("c1", at: "/state/ui/selectedId")
         #endif
         let session = FormSession(spec: Spec(json: json))
         var picked: [JSONValue] = []

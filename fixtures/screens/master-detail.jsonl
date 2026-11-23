@@ -1,5 +1,5 @@
 {"op":"add","path":"/root","value":"split"}
-{"op":"add","path":"/state","value":{"ui":{"selectedId":"c1"},"contacts":[{"id":"c1","name":"Ada Park","role":"Designer","email":"ada@example.com","phone":"555-0101"},{"id":"c2","name":"Ben Ortiz","role":"Engineer","email":"ben@example.com","phone":"555-0102"},{"id":"c3","name":"Cleo Ng","role":"Product","email":"cleo@example.com","phone":"555-0103"}]}}
+{"op":"add","path":"/state","value":{"ui":{"selectedId":null},"contacts":[{"id":"c1","name":"Ada Park","role":"Designer","email":"ada@example.com","phone":"555-0101"},{"id":"c2","name":"Ben Ortiz","role":"Engineer","email":"ben@example.com","phone":"555-0102"},{"id":"c3","name":"Cleo Ng","role":"Product","email":"cleo@example.com","phone":"555-0103"}]}}
 {"op":"add","path":"/elements/split","value":{"type":"NavigationSplitView","props":{"style":"balanced"},"children":["sidebar","detail"]}}
 {"op":"add","path":"/elements/sidebar","value":{"type":"List","props":{"selection":{"$bindState":"/ui/selectedId"}},"children":["sidebar-row"],"repeat":{"statePath":"/contacts","key":"id"}}}
 {"op":"add","path":"/elements/detail","value":{"type":"ScrollView","props":{},"children":["detail-cards","detail-empty"]}}

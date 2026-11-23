@@ -6,13 +6,16 @@
     "account-row": {
       "type": "HStack",
       "props": { "spacing": "md" },
-      "children": ["account-icon", "account-text", "account-spacer", "account-badge"]
+      "children": ["account-icon", "account-text", "account-badge"]
     },
     "account-icon": { "type": "Icon", "props": { "name": "person.crop.circle", "style": "largeTitle", "foreground": "accent", "accessibilityHidden": true }, "children": [] },
-    "account-text": { "type": "VStack", "props": { "alignment": "leading", "spacing": "xs" }, "children": ["account-name", "account-email"] },
+    "account-text": {
+      "type": "VStack",
+      "props": { "alignment": "leading", "spacing": "xs", "frame": { "maxWidth": "fill", "alignment": "leading" } },
+      "children": ["account-name", "account-email"]
+    },
     "account-name": { "type": "Text", "props": { "content": { "$state": "/form/displayName" }, "style": "headline" }, "children": [] },
-    "account-email": { "type": "Text", "props": { "content": "ada@example.com", "style": "footnote", "foreground": "secondary" }, "children": [] },
-    "account-spacer": { "type": "Spacer", "props": {}, "children": [] },
+    "account-email": { "type": "Text", "props": { "content": "ada@example.com", "style": "footnote", "foreground": "secondary", "lineLimit": 1 }, "children": [] },
     "account-badge": { "type": "Badge", "props": { "label": "Pro", "tone": "accent" }, "children": [] },
     "display-name": {
       "type": "TextField",

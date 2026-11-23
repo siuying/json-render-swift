@@ -35,6 +35,7 @@ struct NavigationRenderingTests {
     @Test func aNativeSelectionWritesAndPresses() async throws {
         var json = try Fixtures.json("screens/master-detail.json")
         json = json.setting(["press": ["action": "picked", "params": ["contact": ["id": ["$item": "id"]]]]], at: "/elements/sidebar/on")
+        json = json.setting("c1", at: "/state/ui/selectedId")
         let session = FormSession(spec: Spec(json: json))
         var picked: [JSONValue] = []
         session.actions.register("picked") { params, _ in picked.append(params["contact"]?["id"] ?? .null) }

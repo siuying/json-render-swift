@@ -2,7 +2,7 @@
   "root": "split",
   "state": {
     "ui": {
-      "selectedId": "c1"
+      "selectedId": null
     },
     "contacts": [
       {
