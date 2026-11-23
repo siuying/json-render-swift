@@ -18,12 +18,13 @@ struct SessionDialogs: ViewModifier {
     var sheet: InstancePath?
 
     @Environment(\.jsonRenderDialogRoot) private var inheritedRoot
-    @State private var id = PolicyRegistrationID.next()
+    @State private var registration = DialogPresenterRegistration()
     @State private var appearance = PresenterAppearance()
 
     func body(content: Content) -> some View {
         let session = session
-        let id = id
+        let registration = registration
+        let id = registration.id
         let root = sheet == nil ? id : (inheritedRoot ?? id)
         let sheet = sheet
         let appearance = appearance
@@ -34,12 +35,15 @@ struct SessionDialogs: ViewModifier {
         content
             .environment(\.jsonRenderDialogRoot, root)
             .modifier(ReadinessProbeModifier(isSheet: sheet != nil, appearance: appearance, session: session, presenter: id))
-            .onAppear {
-                session.registerDialogPresenter(DialogPresenter(
-                    id: id, root: root, sheet: sheet, isReady: sheet == nil || appearance.isReady
-                ))
+            // Registered with the session shown now: a view given another session (SwiftUI keeps
+            // its identity) moves its registration over, so it presents the new session's dialogs.
+            .onChange(of: ObjectIdentifier(session), initial: true) {
+                registration.register(DialogPresenter(id: id, root: root, sheet: sheet, isReady: sheet == nil || appearance.isReady), with: session)
             }
-            .onDisappear { session.removeDialogPresenter(id) }
+            .onAppear {
+                registration.register(DialogPresenter(id: id, root: root, sheet: sheet, isReady: sheet == nil || appearance.isReady), with: session)
+            }
+            .onDisappear { registration.withdraw() }
             .alert(
                 alert?.title ?? "",
                 isPresented: Binding(
@@ -74,6 +78,35 @@ struct SessionDialogs: ViewModifier {
                 },
                 message: { request in Text(request.message) }
             )
+    }
+}
+
+/// A presenter's registration with the session it shows, while it is shown. It follows the view's
+/// session: registering with another session withdraws it from the previous one.
+@MainActor
+final class DialogPresenterRegistration {
+    let id = PolicyRegistrationID.next()
+    private weak var session: FormSession?
+
+    func register(_ presenter: DialogPresenter, with session: FormSession) {
+        if let previous = self.session, previous !== session {
+            previous.removeDialogPresenter(id)
+        }
+        self.session = session
+        session.registerDialogPresenter(presenter)
+    }
+
+    func withdraw() {
+        session?.removeDialogPresenter(id)
+        session = nil
+    }
+
+    /// The backstop for a view whose `onDisappear` never ran (its state can be released in the
+    /// middle of a view update): withdrawn on the next main-actor turn.
+    isolated deinit {
+        guard let session else { return }
+        let id = id
+        Task { @MainActor in session.removeDialogPresenter(id) }
     }
 }
 

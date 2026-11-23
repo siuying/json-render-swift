@@ -1,0 +1,87 @@
+import Foundation
+import Observation
+import SwiftUI
+import Testing
+@testable import JSONRenderSwiftUI
+#if canImport(UIKit)
+import UIKit
+#else
+import AppKit
+#endif
+
+/// A mounted ``JSONRenderView`` given another session (SwiftUI keeps the view's identity) presents
+/// the new session's dialogs and withdraws everything it registered with the old one.
+@MainActor
+extension HostedNavigationTests {
+    @Observable
+    final class SessionBox {
+        var session: FormSession
+        init(_ session: FormSession) { self.session = session }
+    }
+
+    struct SwappingView: View {
+        let box: SessionBox
+        let registry: ComponentRegistry
+        var body: some View {
+            JSONRenderView(session: box.session).jsonRenderRegistry(registry)
+        }
+    }
+
+    static func dialogSpec() -> Spec {
+        Spec(json: [
+            "root": "form",
+            "elements": [
+                "form": ["type": "VStack", "children": ["ask"]],
+                "ask": ["type": "Button", "props": ["label": "Ask"], "on": ["press": [
+                    "action": "setState", "params": ["statePath": "/confirmed", "value": true], "confirm": ["title": "Sure?", "message": "Really"],
+                ]]],
+            ],
+            "state": ["confirmed": false],
+        ])
+    }
+
+    /// Whether the host shows an alert (any dialog) now.
+    static func showsDialog(_ host: NavigationHost) -> Bool {
+        #if canImport(UIKit)
+        host.rootController.presentedViewController is UIAlertController
+        #else
+        host.window.attachedSheet != nil
+        #endif
+    }
+
+    @Test(arguments: [false, true])
+    func aViewGivenAnotherSessionPresentsItsDialogs(screen: Bool) async throws {
+        let registry: ComponentRegistry = screen ? .screen : .standard
+        let first = FormSession(spec: Self.dialogSpec())
+        let second = FormSession(spec: Self.dialogSpec())
+        let box = SessionBox(first)
+        let host = NavigationHost(SwappingView(box: box, registry: registry))
+        defer { host.close() }
+        #expect(await host.until { first.dialogPresenters.count == 1 })
+
+        box.session = second
+        #expect(await host.until { second.dialogPresenters.count == 1 }, "the view presents the new session's dialogs")
+        #expect(first.dialogPresenters.isEmpty, "and no longer the old one's")
+        #expect(first.committedPolicies.isEmpty, "its child policy went with it")
+
+        // An alert.
+        await second.perform("showAlert", params: ["title": "Hi"])
+        let alert = try #require(second.alert)
+        #expect(await host.until { second.dialogPresenters.first.map { second.presents(alert.id, origin: second.dialogOrigin(of: alert.id), by: $0.id) } ?? false })
+        #expect(await host.until { Self.showsDialog(host) }, "the alert is on screen")
+        second.alert = nil
+        #expect(await host.until { !Self.showsDialog(host) })
+
+        // A confirmation.
+        let chain = Task { await second.emit("press", from: "ask") }
+        #expect(await host.until { second.confirmation != nil })
+        #expect(await host.until { Self.showsDialog(host) }, "the confirmation is on screen")
+        second.resolveConfirmation(true)
+        await chain.value
+        #expect(second.store.peek(at: "/confirmed") == true)
+
+        // Back to the first session.
+        box.session = first
+        #expect(await host.until { first.dialogPresenters.count == 1 && second.dialogPresenters.isEmpty })
+    }
+}
