@@ -130,7 +130,7 @@ let pdf: Data = try await PDFRenderer().render(spec)
     Flex rows and columns, tables with repeated headers, page numbers, links, images, charts and fillable form fields, paginated natively.
   </Card>
   <Card title="Bounded by design" icon="warning">
-    Render limits, a watcher cascade budget and a URL policy keep a generated spec from exhausting the app or opening what it shouldn't.
+    Render limits cap what a generated spec renders, a cascade budget stops watcher loops, and a URL policy filters the links it opens. The host still sizes untrusted input: see [Hosting Screens](/json-render-swift/screens/hosting/#resource-bounds).
   </Card>
 </CardGrid>
 

@@ -1,6 +1,6 @@
 ---
 title: Hosting Screens
-description: What an app that renders generated screens decides - action handlers, intercepting navigation, the URL policy, render limits and what a cut-off render looks like, the watcher cascade budget, and the trust model for LLM-generated specs.
+description: What an app that renders generated screens decides - action handlers, intercepting navigation, the URL policy, render limits and what a cut-off render looks like, the watcher cascade budget, what the library bounds and what it leaves to the host, and the trust model for LLM-generated specs.
 ---
 
 import { Aside } from "@astrojs/starlight/components";
@@ -36,6 +36,8 @@ A button's `on.press` (or any event) names an action. The session resolves it in
 4. The overridable built-ins: `showAlert`, `openURL` and the navigation actions.
 5. Any other name is logged and ignored.
 
+Steps 2 and 4 describe a session with screen semantics: one that a `JSONRenderView` has rendered with `ComponentRegistry.screen`, or one created with `FormSession(screenSemantics: true)`. Without them, `push`, `pop`, `popToRoot`, `selectTab`, `present` and `dismiss` are ordinary host action names whose params reach your handler unchanged, and `submit` validates every visible field.
+
 ```swift
 JSONRenderView(session: session)
     .jsonRenderRegistry(.screen)
@@ -54,19 +56,25 @@ For lists, the events to handle are usually `refresh` (pull to refresh) and `end
 
 ## Intercepting navigation
 
-Register a handler under `push`, `pop`, `popToRoot`, `selectTab`, `present` or `dismiss` to see every navigation before it happens. The handler gets the params with the target already resolved (`$target`, and the target's element key as `stack`, `tabView` or `sheet`). Return without doing anything to veto it, or perform exactly that navigation with `FormSession.navigate(_:params:)`:
+Register a handler under `push`, `pop`, `popToRoot`, `selectTab`, `present` or `dismiss` to see each navigation action before it runs. The handler gets the params with the target already resolved (`$target`, and the target's element key as `stack`, `tabView` or `sheet`). Return without doing anything to veto it, or perform exactly that navigation with `FormSession.navigate(_:params:)`:
 
 ```swift
 JSONRenderView(session: session)
     .jsonRenderRegistry(.screen)
     .onJSONRenderAction("push") { params, session in
-        if params["route"]?.stringValue == "admin", !user.isAdmin { return }
-        analytics.log("push", params["route"]?.stringValue ?? "")
+        let route = params["route"]?.stringValue ?? ""
+        analytics.log("push", route)
+        // The map needs a connection; stay on the current screen while offline.
+        if route == "map", !network.isOnline { return }
         try session.navigate("push", params: params)
     }
 ```
 
 `navigate` acts on the target the built-in resolved, even after your handler awaited something, and throws a `NavigationError` if that target is gone, or if the built-in resolved none. The system back button, tab bar taps and swiping a sheet away write navigation state directly and don't go through these actions; observe the state (`session.store.addObserver`) to see them. [Navigation and Presentation](/json-render-swift/screens/navigation/#intercepting-navigation) covers the rest.
+
+<Aside type="caution" title="Interception is not access control">
+A handler only sees navigation that runs as an action. A spec can also change navigation state directly: in its seeded `state`, with `setState` on a path, selection or `isPresented` pointer, or in a streamed update. A spec can therefore reach any screen it declares; never rely on it not navigating somewhere. Put authorization where the protected things are: leave data the user may not see out of the session's state (the spec can show anything in state), and check permissions in your action handlers and on your server for every operation, whichever screen asked for it.
+</Aside>
 
 ## Links and URLs
 
@@ -132,9 +140,37 @@ session.renderLimits.maxElements = 5_000
 
 ## Watcher cascades
 
-A `watch` binding runs actions when a state value changes, and those actions can change state other watchers observe. Every change made while a watcher's chain runs belongs to that chain's cascade, across the handlers it awaits. One cascade starts at most `renderLimits.maxCascadeRuns` watcher runs in total (1,000 by default); after that no watcher starts in it and a warning is logged once. Two watchers that keep toggling each other's state, a watcher that presents and dismisses a sheet, or a pushed screen that keeps re-pushing itself stop there, and state stays as the last chain left it. A change from the user, your app or the stream starts a new cascade. Each run is a task of its own, so the UI stays responsive while a cascade runs. See [Watchers](/json-render-swift/watchers/#cascades).
+A `watch` binding runs actions when a state value changes, and those actions can change state other watchers observe. Every change made while a watcher's chain runs belongs to that chain's cascade, including changes made by the handlers it awaits and by tasks they start with `Task { }`. Work that runs outside the handler's task (in `Task.detached`, on a dispatch queue, in a completion handler or a notification) leaves the cascade: its changes start a new one. One cascade starts at most `renderLimits.maxCascadeRuns` watcher runs in total (1,000 by default); after that no watcher starts in it and a warning is logged once. Two watchers that keep toggling each other's state, a watcher that presents and dismisses a sheet, or a pushed screen that keeps re-pushing itself stop there, and state stays as the last chain left it. A change from the user, your app or the stream starts a new cascade. Each run is a task of its own, so the main actor handles input between runs. See [Watchers](/json-render-swift/watchers/#cascades).
 
-Other built-in bounds: `push` refuses a path that already has 64 entries, and a state write more than 10,000 items past the end of an array (or at a negative index) changes nothing.
+## Resource bounds
+
+The render limits bound what the session plans, and the cascade budget how many watcher runs one change sets off. Neither bounds everything a generated spec can cost. The library bounds these:
+
+| Bound | Default | What it covers |
+|---|---|---|
+| `RenderLimits` `maxDepth`, `maxElements`, `maxNestedFrames` | 16, 10,000, 8 | What renders, validates and watches, and child references that render nothing (missing, repeated or cyclic keys). |
+| `RenderLimits.maxCascadeRuns` | 1,000 | Watcher runs that one change outside the watchers sets off. |
+| Stack path length | 64 entries | `push` refuses to grow a path past it. A path written as state (seed, `setState`, a stream) is not capped, but only the entries within `maxElements` are planned. |
+| Array padding | 10,000 items | A state write more than 10,000 items past an array's end, or at a negative index, changes nothing. |
+| List declarations | 200,000 visits; 64 tokens per `statePath` | Working out which arrays are lists when a spec is assigned. Past either, the session stops and treats every array as a list the stream changed. |
+| PDF documents | 500 pages; elements nested 32 deep and 20,000 elements; 10 MB, 40 megapixels and 10 s per image, 50 MB of images per document, 4 loads at a time | `PDFRenderer`. Pages and images are set in `PDFRenderer.Options`; the element budgets are fixed. What is cut is reported in the render result. |
+
+The library doesn't bound these:
+
+- **The size of a spec.** The stream compiler, `Spec` decoding, `validateSpec` and the hash a `Spec` takes of its document all work through the whole document, so their time and memory grow with its size. Each push to the compiler returns the whole spec so far, and assigning it to the session hashes and plans that spec again, so a stream costs time in proportion to its size on every push that applied patches.
+- **State.** Nothing limits the size of `spec.state` or of the values actions write: `pushState` appends to an array of any length, and `setState` writes any value. Merging the state of a same-root spec update takes time in proportion to the live state and the two seeds.
+- **Layout.** SwiftUI lays out and draws everything that renders within the limits: up to 10,000 elements, text of any length, chart data arrays of any length. Deeply nested alternating `HStack` and `VStack` lay out slowly on the iOS 26.2 simulator.
+- **Checks.** A `pattern` check runs its regular expression on the main actor on every validation of the field, with no time limit.
+- **Your handlers.** The library neither times out nor counts what a handler does.
+- **One action chain.** An event's chain runs every binding the spec lists, with their `onSuccess` and `onError` follow-ups. Only the watcher runs it sets off count against the cascade budget.
+
+To size untrusted input:
+
+- Count bytes and lines as the stream arrives, and stop it (cancel the task and `dispose()` the compiler) past a cap that fits your screens, before decoding more.
+- Give generation a deadline and cancel requests that run past it.
+- Set `RenderLimits` to what your screens need rather than relying on the defaults, and check `session.isRenderTruncated`.
+- Check the size of params in handlers before acting on them, and give handler work its own timeouts.
+- For PDFs, set `maxPages`, `imageTimeout` and `imageLimits` in `PDFRenderer.Options`. The default image loader fetches any `http` or `https` URL a spec names; pass a loader that allows only your hosts when specs are untrusted.
 
 ## Trust model
 
@@ -144,16 +180,18 @@ A generated spec is data, not code: nothing in it is compiled or evaluated as a 
 |---|---|
 | Use the components of the registry you render it with. An unknown type renders nothing (a caption naming it in DEBUG builds). | Run code, or create views your registry doesn't have. |
 | Read and write any path in its session's state. | Read state of another session, or your app's data, unless you put it in state. |
+| Show any screen it declares, by a navigation action or by writing navigation state. | Be kept from a screen by a navigation handler: the spec can write the state instead. |
 | Name any action. | Run an action you didn't register, apart from the built-ins (state writes, `submit` validation, `showAlert`, `openURL`, navigation). |
 | Pass any params to your handlers. | Bypass a check your handler does. |
-| Show SF Symbols and bundled images. | Load an image from a URL or a file. |
+| Show SF Symbols and bundled images. | Load an image from a URL or a file in a screen. (A PDF's images go through the `PDFImageLoader` you give `PDFRenderer`.) |
 | Open `Markdown` links the URL policy allows. | Open other link schemes from `Markdown`. |
 | Ask for a `confirm` dialog before an action. | Be relied on to ask: a spec may omit `confirm`. |
 | Validate fields with `checks` before `submit`. | Be relied on to validate: the model writes the checks. |
-| Nest, repeat and navigate within the render limits and the cascade budget. | Exhaust memory or the main thread through size or loops. |
+| Nest, repeat and navigate; rendering stops at the render limits and watcher loops at the cascade budget. | Be relied on to stay cheap: its size, its state and its checks cost time and memory the limits don't bound ([Resource bounds](#resource-bounds)). |
 
 What follows for a host:
 
+- Decide what the user may see and do in your app, not in the spec. Leave data the user may not see out of state, and check permissions in the handlers and on your server for every operation.
 - Treat action params as untrusted input. Check them in the handler, and validate submitted data on your server as you would any form post.
 - Put confirmations for destructive or paid actions in your handler, not only in the spec.
 - Register an `openURL` handler if generated specs may contain links (see above).

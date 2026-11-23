@@ -62,7 +62,7 @@ What a screen holds (typed text in unbound fields, validation errors, actions st
 | Changes a path entry's `route` | Dropped: it is a new screen. |
 | Streams a spec that changes the stack's seed path | Dropped for the replaced screens ([Streaming](#streaming)). |
 
-Values bound to state with `$bindState` live in state, not in the screen, so they survive all of these; only what is not bound (unbound inputs, errors, running chains) belongs to a screen.
+Values bound to state with `$bindState` live in state, not in the screen, so popping, dismissing, switching tabs or collapsing a column leaves them as they are; only what is not bound (unbound inputs, errors, running chains) belongs to a screen. A streamed update can still replace bound values: when it changes the seed of the stack's path or of a list, the streamed array replaces the live one, and a value bound inside it (a pushed screen's `params` bound with `$bindItem`, a field of a list item) takes the streamed value ([Streaming](#streaming)).
 
 ## Stacks
 
@@ -137,7 +137,9 @@ A confirmation or alert appears over the topmost sheet of the window whose butto
 
 <ActionTable catalog="swiftui-screen" />
 
-`push`, `pop` and `popToRoot` act on the stack named by `stack`, else the stack nearest to the element that ran them; `selectTab` on the tab view named by `tabView`, else the nearest. `present` needs the `sheet` to present. `dismiss` closes the sheet named by `sheet`, else the sheet the element is in, else the pushed screen it is on. Each is a write to navigation state, so the result is the same as writing the state yourself, and the system's back button and swipe write the same state. An action whose route, tab or sheet the spec doesn't declare throws a `NavigationError` instead, and validation reports it (code `navigation`) before anything renders: as an error when the action names a literal stack without that literal route, or a literal tab view without that literal tab, and as a warning otherwise.
+`push`, `pop` and `popToRoot` act on the stack named by `stack`, else the stack nearest to the element that ran them; `selectTab` on the tab view named by `tabView`, else the nearest. `present` needs the `sheet` to present. `dismiss` closes the sheet named by `sheet`, else the sheet the element is in, else the pushed screen it is on. Each is a write to navigation state, so the result is the same as writing the state yourself, and the system's back button and swipe write the same state. An action whose route, tab or sheet the spec doesn't declare throws a `NavigationError` when it runs. `bridge.validateSpec` reports such actions too (code `navigation`), when your app calls it: as an error when the action names a literal stack without that literal route, or a literal tab view without that literal tab, and as a warning otherwise. Validation doesn't gate rendering: a streamed spec renders patch by patch before your app validates the finished one, and the runtime refusal is what stops the action.
+
+These actions are built in for a session with screen semantics: one a `JSONRenderView` has rendered with `ComponentRegistry.screen`, or one created with `FormSession(screenSemantics: true)`. In any other session their names are ordinary host actions, and `submit` validates every visible field.
 
 ## Titles, toolbars and menus
 
@@ -166,7 +168,7 @@ Inside the scope it validates every visible field with `checks`, except fields o
 
 ## Streaming
 
-A stack's path is a list like any [repeated list](/json-render-swift/screens/lists/#streaming): while the stream leaves its seed alone, the user's screens stay exactly as they are. When a streamed update changes the seed path, the stream wins: its screens replace the user's, and what the replaced screens held is dropped. A tab's `selection` and a sheet's `isPresented` merge like other values, so the user's choice is kept unless the stream changes the seed.
+A stack's path is a list like any [repeated list](/json-render-swift/screens/lists/#streaming): while the stream leaves its seed alone, the user's screens stay exactly as they are. When a streamed update changes the seed path, the stream wins: its screens replace the user's, and what the replaced screens held is dropped. A tab's `selection` and a sheet's `isPresented` merge like other values: a streamed change applies while the value is still the one last seeded, and once the user or an action changed it, the user's choice is kept.
 
 Partial specs render: a `NavigationLink` whose destination hasn't streamed in is refused when tapped, a path entry without its destination shows an empty screen, and a tab whose content is missing is empty.
 
@@ -176,11 +178,16 @@ Register a handler under a navigation action's name to intercept it. It takes pr
 
 ```swift
 JSONRenderView(session: session)
-    .onJSONRenderAction("push") { params, session in
-        guard params["route"]?.stringValue != "admin" || user.isAdmin else { return }
-        try session.navigate("push", params: params)
+    .jsonRenderRegistry(.screen)
+    .onJSONRenderAction("present") { params, session in
+        analytics.log("present", params["sheet"]?.stringValue ?? "")
+        // Don't stack a sheet over the onboarding the user is in.
+        if onboarding.isActive { return }
+        try session.navigate("present", params: params)
     }
 ```
+
+A handler sees only navigation that runs as an action. A spec can also write navigation state directly (its seeded `state`, `setState`, a streamed update), so interception is not access control: check permissions where the data and operations are, in your handlers and on your server ([Hosting Screens](/json-render-swift/screens/hosting/#intercepting-navigation)).
 
 A navigation built-in that can't act throws a `NavigationError`: the binding's `onError` runs, or the chain stops.
 

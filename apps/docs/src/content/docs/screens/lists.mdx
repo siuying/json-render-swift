@@ -162,7 +162,7 @@ A `watch` on an element inside a repeat runs once per item: each item's instance
 
 ## Limits
 
-Every repeated child counts against `RenderLimits.maxElements` (10,000 by default), and items render in order until the budget is used up. The session never reads further into the array than that, so a state array of a million items costs no more to plan, validate or watch than the budget allows. Past it, items aren't rendered, validated or watched, `FormSession.isRenderTruncated` is `true`, a warning is logged and DEBUG builds draw a placeholder. `maxDepth` counts elements, not items: a repeated child is one level below its container.
+Every repeated child counts against `RenderLimits.maxElements` (10,000 by default), and items render in order until the budget is used up. The session never reads further into the array than that, so a state array of a million items costs no more to plan, validate or watch than the budget allows. Holding, decoding and merging the array itself still costs time and memory in proportion to its size. Past it, items aren't rendered, validated or watched, `FormSession.isRenderTruncated` is `true`, a warning is logged and DEBUG builds draw a placeholder. `maxDepth` counts elements, not items: a repeated child is one level below its container.
 
 Typing in a row changes only that item's data, so it re-renders that row and nothing else, and the session's work for the keystroke (validation, observed values, item identity checks) doesn't grow with the number of rows. Inserting, removing or moving an item, or changing an item's key, re-plans once and re-renders the container and the rows whose position changed.
 

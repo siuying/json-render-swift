@@ -129,7 +129,7 @@ A generated spec can nest very deeply, list a key thousands of times, or reuse k
 
 Elements are counted in render order (depth first, children in order) from the root, hidden elements included, so the same spec always cuts at the same place. A `repeat` expands its items in array order and never reads past the budget, so a state array of a million items costs no more than the limit. `FormSession.isRenderTruncated` tells whether anything was cut off. Where rendering stops, the remaining children of each affected parent are replaced by a single placeholder: a caption in DEBUG builds, nothing in release builds. A warning is logged under the `JSONRenderSwiftUI` subsystem.
 
-The limits belong to the `FormSession`, so rendering and the session agree on what exists: an element that is cut off takes no part in validation, `submit` or `watch`, and a required field the user can't see never blocks `submit`. Spec updates walk the same bounded plan, so a hostile spec streamed into a session can't exhaust the stack.
+The limits belong to the `FormSession`, so rendering and the session agree on what exists: an element that is cut off takes no part in validation, `submit` or `watch`, and a required field the user can't see never blocks `submit`. Spec updates walk the same bounded plan, with an iterative walk, so deep nesting or shared children in a streamed spec don't deepen the call stack. The limits don't bound the cost of decoding the spec, its state, or layout of what renders within them; see [Resource bounds](/json-render-swift/screens/hosting/#resource-bounds).
 
 ```swift
 let session = FormSession(spec: spec, renderLimits: RenderLimits(maxDepth: 16, maxElements: 2_000))

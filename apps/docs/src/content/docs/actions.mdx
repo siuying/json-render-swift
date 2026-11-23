@@ -154,6 +154,8 @@ Validates every visible field with `checks` in its scope and marks them validate
 
 The scope is the screen the element that ran the action is on: the presented `Sheet`, pushed screen, `Tab` or split-view column it is in, else the whole spec. A `Form` is not a scope of its own, so a spec without navigation validates every visible field, as forms always have. Fields on another screen, and in a tab that isn't shown, are never validated, so a field the user can't see never blocks a submit. The screen catalog's `scope` param names the element (a `Form` included) whose fields to validate instead; give it when one screen has two groups of fields with their own submit buttons. See [Submitting one screen](/json-render-swift/screens/navigation/#submitting-one-screen).
 
+This describes a session with screen semantics (see [Navigation actions](#navigation-actions)). Any other session validates every visible field and passes `scope` to your handler as an ordinary param.
+
 ### `showAlert`
 
 ```json
@@ -174,7 +176,7 @@ Register a handler named `showAlert` or `openURL` to replace the built-in behavi
 
 ### Navigation actions
 
-The [screen catalog](/json-render-swift/screens/navigation/) adds actions that move through an app. Each is a validated write to the navigation state the spec binds (a stack's `path`, a tab view's `selection`, a sheet's `isPresented` or `item`), so it is replayable and observable like any state write. `push`, `pop`, `popToRoot` and `selectTab` act on the stack or tab view they name, else the one nearest to the element that ran them; `present` names its sheet; `dismiss` closes the sheet it names, else the sheet or pushed screen the element is on ([Navigation actions](/json-render-swift/screens/navigation/#navigation-actions)).
+The [screen catalog](/json-render-swift/screens/navigation/) adds actions that move through an app. They are built in for a session with screen semantics: one a `JSONRenderView` has rendered with `ComponentRegistry.screen`, or one created with `FormSession(screenSemantics: true)`. In other sessions their names are ordinary host actions, whose handlers get the params unchanged. Each is a validated write to the navigation state the spec binds (a stack's `path`, a tab view's `selection`, a sheet's `isPresented` or `item`), so it is replayable and observable like any state write. `push`, `pop`, `popToRoot` and `selectTab` act on the stack or tab view they name, else the one nearest to the element that ran them; `present` names its sheet; `dismiss` closes the sheet it names, else the sheet or pushed screen the element is on ([Navigation actions](/json-render-swift/screens/navigation/#navigation-actions)).
 
 <ActionTable catalog="swiftui-screen" />
 
@@ -187,7 +189,7 @@ A chain is the bindings of one event (or one [watcher](/json-render-swift/watche
 - `submit` fails validation,
 - the user cancels a confirmation, or
 - a host handler throws and the binding has no `onError`. The error is logged, or
-- the chain belongs to a repeat item that something other than the chain removed or replaced meanwhile (see [Lists and repeat](/json-render-swift/screens/lists/)), or to a screen or sheet that something other than the chain popped or dismissed (see [Navigation and Presentation](/json-render-swift/screens/navigation/)).
+- the chain belongs to a repeat item that something other than the chain removed or replaced meanwhile (see [Lists and repeat](/json-render-swift/screens/lists/)), or to a pushed screen, sheet, tab or split-view column that something other than the chain popped, dismissed or removed from the spec (see [Navigation and Presentation](/json-render-swift/screens/navigation/)). Switching tabs never stops a chain.
 
 When a binding has an `onError`, the error counts as handled: the `onError` follow-up runs and the chain continues, unless the follow-up is itself an action that halts.
 

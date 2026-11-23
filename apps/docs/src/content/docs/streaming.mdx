@@ -72,7 +72,7 @@ Skipping pushes with no new patches avoids re-evaluating the form for chunks tha
 
 ## Rendering a partial spec
 
-Assigning `session.spec` on every patch is cheap and safe. The renderer is built for incomplete specs:
+Assign `session.spec` after every push that applied patches. Each assignment hashes the spec, merges a changed seed and re-plans, work that grows with the size of the spec and its state, so cap the size of untrusted streams ([Resource bounds](/json-render-swift/screens/hosting/#resource-bounds)). The renderer is built for incomplete specs:
 
 - With no `root` yet, `JSONRenderView` renders nothing.
 - A child key whose element hasn't arrived yet is skipped. When the element's patch lands, it appears in place.
