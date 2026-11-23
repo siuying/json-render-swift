@@ -132,7 +132,7 @@ struct ListRows {
         return Binding(
             get: {
                 guard let value = selection.wrappedValue, value != .null else { return nil }
-                return session.selectedListRow(list: listPath, value: value, tapped: rows.memory?.tappedPath)
+                return session.selectedListRow(list: listPath, value: value, tapped: rows.memory?.tappedPath(in: session))
             },
             set: { path in
                 guard let path else {
@@ -254,7 +254,7 @@ extension ListComponent {
             rows.nativeSelection = rows.nativeSelection(writing: selection)
         }
         if let value = selection?.wrappedValue {
-            rows.selectedRow = context.session.selectedListRow(list: context.path, value: value, tapped: memory.tappedPath)
+            rows.selectedRow = context.session.selectedListRow(list: context.path, value: value, tapped: memory.tappedPath(in: context.session))
 
         }
         if element.on["endReached"] != nil {

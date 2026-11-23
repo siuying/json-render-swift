@@ -12,6 +12,13 @@ final class ListSelectionMemory {
         guard let tapped, tapped.isLive else { return nil }
         return tapped.path
     }
+
+    /// The tapped row's path while its lifetime lives in `session`: a list view given another
+    /// session (SwiftUI keeps its state) forgets the row tapped in the previous one.
+    func tappedPath(in session: FormSession) -> InstancePath? {
+        guard let tapped, tapped.isLive, session.localValues.live(tapped.id) === tapped else { return nil }
+        return tapped.path
+    }
 }
 
 

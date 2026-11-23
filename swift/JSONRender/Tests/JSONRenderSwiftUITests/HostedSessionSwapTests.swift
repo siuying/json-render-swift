@@ -85,3 +85,23 @@ extension HostedNavigationTests {
         #expect(await host.until { first.dialogPresenters.count == 1 && second.dialogPresenters.isEmpty })
     }
 }
+
+/// Per-view state that refers to a session forgets it when the view is given another one.
+@Suite("Session swap")
+@MainActor
+struct SessionSwapTests {
+    /// A `List`'s tapped-row memory holds a lifetime of the session it was tapped in; for another
+    /// session (the view kept its state across a swap) it names no row.
+    @Test func aListForgetsTheRowTappedInThePreviousSession() {
+        let spec = screenSpec([
+            "root": ["type": "List", "props": ["selection": ["$bindState": "/selected"]], "children": ["a", "b"]],
+            "a": ["type": "Text", "props": ["content": "A"]],
+            "b": ["type": "Text", "props": ["content": "B"]],
+        ], state: ["selected": "a"])
+        let first = FormSession(spec: spec), second = FormSession(spec: spec)
+        let memory = ListSelectionMemory()
+        memory.tapped = first.lifetime(at: InstancePath(keys: ["root", "b"]))
+        #expect(memory.tappedPath(in: first) == InstancePath(keys: ["root", "b"]))
+        #expect(memory.tappedPath(in: second) == nil)
+    }
+}
