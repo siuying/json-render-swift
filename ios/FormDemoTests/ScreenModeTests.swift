@@ -117,6 +117,124 @@ struct ScreenModeTests {
         #expect(Set(tasks.compactMap { $0["id"]?.stringValue }).count == tasks.count, "new items get new keys")
     }
 
+    /// A List repeating `/feed/items` by `id`, paged by `loadMore`, with a `loading` flag next to it.
+    private func pagedList(_ ids: [String]) -> Spec {
+        Spec(json: [
+            "root": "list",
+            "elements": [
+                "list": ["type": "List", "repeat": ["statePath": "/feed/items", "key": "id"],
+                         "on": ["endReached": ["action": "loadMore", "params": ["statePath": "/feed/items"]]], "children": ["row"]],
+                "row": ["type": "Text", "props": ["content": ["$item": "id"]], "children": []],
+            ],
+            "state": ["feed": ["items": .array(ids.map { ["id": .string($0)] }), "loading": false]],
+        ])
+    }
+
+    private static let paging: [String: JSONValue] = ["statePath": "/feed/items"]
+
+    private func ids(_ session: FormSession) -> [String] {
+        (session.store.value(at: "/feed/items")?.arrayValue ?? []).compactMap { $0["id"]?.stringValue }
+    }
+
+    private func loading(_ session: FormSession) -> JSONValue? {
+        session.store.value(at: "/feed/loading")
+    }
+
+    /// Waits (up to 5 s) for `condition`, letting other main-actor work run.
+    private func waitUntil(_ condition: () -> Bool, _ comment: Comment) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !condition() {
+            guard ContinuousClock.now < deadline else {
+                Issue.record(comment)
+                return
+            }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+    }
+
+    /// Every appended row gets a key no other row has: a list shorter than a page (copies of the
+    /// same item in one page) and a list whose keys already look like the generated ones.
+    @Test func appendedRowsGetUniqueKeysAcrossLoads() async throws {
+        let controller = makeController()
+        controller.load(pagedList(["a", "a-p2"]))
+        let session = controller.session
+        for _ in 0..<3 {
+            await session.perform("loadMore", params: Self.paging)
+        }
+        let keys = ids(session)
+        #expect(keys.count == 2 + 3 * 3, "three pages of three")
+        #expect(Set(keys).count == keys.count, "duplicate keys: \(keys)")
+        #expect(Array(keys.prefix(2)) == ["a", "a-p2"], "the spec's rows keep their keys")
+    }
+
+    /// A load cancelled while it waits (its list left the screen) clears the `loading` flag it set,
+    /// and the list loads again later.
+    @Test func cancellingALoadClearsItsLoadingFlag() async throws {
+        let controller = makeController()
+        let host = try #require(controller.screen)
+        controller.load(pagedList(["a", "b", "c"]))
+        let session = controller.session
+        host.loadDelay = .seconds(30)
+        let load = Task { try await host.loadMore(Self.paging, session: session) }
+        try await waitUntil({ loading(session) == .bool(true) }, "the load starts")
+        load.cancel()
+        _ = await load.result
+        #expect(loading(session) == .bool(false), "the cancelled load clears its flag")
+        #expect(ids(session) == ["a", "b", "c"])
+
+        host.loadDelay = .zero
+        try await host.loadMore(Self.paging, session: session)
+        #expect(ids(session).count == 6, "the list loads again")
+        #expect(loading(session) == .bool(false))
+    }
+
+    /// After a reset (a new screen, or the same one attached again) a newer load owns the list: an
+    /// older load finishing or cancelled afterwards neither clears the newer one's `loading` flag,
+    /// nor appends its page, nor lets another load of the list start while the newer one runs.
+    @Test(arguments: [false, true], [false, true])
+    func anOlderLoadLeavesANewerLoadAlone(olderIsCancelled: Bool, sameScreen: Bool) async throws {
+        let controller = makeController()
+        let host = try #require(controller.screen)
+        controller.load(pagedList(["a", "b", "c"]))
+        let first = controller.session
+        host.loadDelay = olderIsCancelled ? .seconds(30) : .milliseconds(400)
+        let older = Task { try await host.loadMore(Self.paging, session: first) }
+        try await waitUntil({ loading(first) == .bool(true) }, "the older load starts")
+
+        // Reset: a new screen, or the same one attached again.
+        if sameScreen {
+            host.attach(first)
+        } else {
+            controller.load(pagedList(["a", "b", "c"]))
+        }
+        let second = controller.session
+        #expect((second === first) == sameScreen)
+        host.loadDelay = .seconds(30)
+        let newer = Task { try await host.loadMore(Self.paging, session: second) }
+        if !sameScreen {
+            try await waitUntil({ loading(second) == .bool(true) }, "the newer load starts")
+        } else {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+
+        if olderIsCancelled { older.cancel() }
+        _ = await older.result
+        #expect(loading(second) == .bool(true), "the newer load is still loading")
+        #expect(ids(second) == ["a", "b", "c"], "the older load appends nothing after the reset")
+
+        // While the newer load runs, another loadMore of the list does nothing.
+        host.loadDelay = .zero
+        try await host.loadMore(Self.paging, session: second)
+        #expect(ids(second) == ["a", "b", "c"], "no second load of the list while one runs")
+        #expect(loading(second) == .bool(true))
+
+        newer.cancel()
+        _ = await newer.result
+        #expect(loading(second) == .bool(false), "cancelling the newer load clears its flag")
+        try await host.loadMore(Self.paging, session: second)
+        #expect(ids(second).count == 6, "the list loads again")
+    }
+
     @Test func hostActionsReachTheLog() async throws {
         let controller = makeController()
         let host = try #require(controller.screen)

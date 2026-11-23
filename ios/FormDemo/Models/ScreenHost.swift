@@ -72,7 +72,11 @@ final class ScreenHost {
     @ObservationIgnored private var armed = false
     /// Pages loaded so far per list pointer (the spec's items are page 1).
     @ObservationIgnored private var pages: [String: Int] = [:]
-    @ObservationIgnored private var loadingLists: Set<String> = []
+    /// The load in flight per list pointer (its id). Only that load writes to the list (its page,
+    /// its `loading` flag); a reset (``attach(_:)``) forgets every load, so a load from before it
+    /// never writes again.
+    @ObservationIgnored private var loads: [String: Int] = [:]
+    @ObservationIgnored private var nextLoadID = 0
     @ObservationIgnored private var nextEntryID = 0
 
     /// The policy for URLs in the screen: `http`, `https` and `mailto`, as the library's standard
@@ -97,7 +101,7 @@ final class ScreenHost {
         self.session = session
         log = []
         pages = [:]
-        loadingLists = []
+        loads = [:]
         let actions = session.actions
         actions.register("submit") { [weak self] params, _ in
             self?.record("submit", params: params, note: "Data received", systemImage: "paperplane")
@@ -177,9 +181,12 @@ final class ScreenHost {
 
     /// Appends a page of demo items to the list a `loadMore` is for: the array named by the
     /// `statePath` param, else the array repeated by (or inside) the element whose `endReached`
-    /// runs `loadMore`. Items are copies of the list's first items with new repeat keys. While it
-    /// loads, a boolean `loading` next to the array is `true`; a `cursor` string next to it is set
+    /// runs `loadMore`. Items are copies of the list's first items, each with a repeat key no other
+    /// item has (``newKey(for:page:taken:)``). While it loads, a boolean `loading` next to the array
+    /// is `true` (cleared when it ends, is cancelled or fails); a `cursor` string next to it is set
     /// to the last new key, `nextPage` is incremented and `hasMore` turns `false` on the last page.
+    /// One load per list at a time; a load writes only while it is the list's current one (no reset
+    /// since it started).
     func loadMore(_ params: [String: JSONValue], session: FormSession) async throws {
         guard let list = Self.pagedList(params, in: session) else {
             record("loadMore", params: params, note: "No list to page", systemImage: "arrow.down.circle")
@@ -187,17 +194,27 @@ final class ScreenHost {
         }
         let pointer = list.pointer
         let page = (pages[pointer] ?? 1) + 1
-        guard page <= pageCount, !loadingLists.contains(pointer) else { return }
-        loadingLists.insert(pointer)
-        defer { loadingLists.remove(pointer) }
+        guard page <= pageCount, loads[pointer] == nil else { return }
+        nextLoadID += 1
+        let id = nextLoadID
+        loads[pointer] = id
+        defer { if loads[pointer] == id { loads[pointer] = nil } }
+        /// Whether this load still owns the list: no reset (a new screen) since it started.
+        func isCurrent() -> Bool { loads[pointer] == id && self.session === session }
 
         let parent = JSONPointer.pointer(Array(JSONPointer.segments(pointer).dropLast()))
         let store = session.store
         let loading = parent + "/loading"
         let hasLoading = store.value(at: loading)?.boolValue != nil
         if hasLoading { store.set(true, at: loading) }
-        try await Task.sleep(for: loadDelay)
-        guard self.session === session else { return }
+        do {
+            try await Task.sleep(for: loadDelay)
+        } catch {
+            // Cancelled (the list left the screen): clear the flag, unless a reset happened since.
+            if hasLoading, isCurrent() { store.set(false, at: loading) }
+            throw error
+        }
+        guard isCurrent() else { return }
 
         let items = store.value(at: pointer)?.arrayValue ?? []
         guard !items.isEmpty else {
@@ -205,10 +222,11 @@ final class ScreenHost {
             record("loadMore", params: params, note: "\(pointer) is empty: nothing to copy", systemImage: "arrow.down.circle")
             return
         }
+        var taken = Set(items.compactMap { item in list.key.flatMap { item[$0] }.map(Self.keyString) })
         let added: [JSONValue] = (0..<pageSize).map { index in
             let item = items[index % items.count]
-            guard let key = list.key, var object = item.objectValue, let value = object[key] else { return item }
-            object[key] = .string("\(value.stringValue ?? value.jsonString())-p\(page)")
+            guard let key = list.key, var object = item.objectValue else { return item }
+            object[key] = .string(Self.newKey(for: object[key].map(Self.keyString) ?? "item", page: page, taken: &taken))
             return .object(object)
         }
         var writes: [(pointer: String, value: JSONValue?)] = [(pointer, .array(items + added))]
@@ -226,6 +244,25 @@ final class ScreenHost {
         pages[pointer] = page
         record("loadMore", params: params, note: "+\(added.count) items in \(pointer) (page \(page) of \(pageCount))",
                systemImage: "arrow.down.circle")
+    }
+
+    /// A repeat key for a copy of the item keyed `key` on `page`, not in `taken` (which gets it):
+    /// `<key>-p<page>`, else `<key>-p<page>-2`, `-3`, … (a list shorter than a page copies an item
+    /// more than once; a list's own keys can look like generated ones).
+    static func newKey(for key: String, page: Int, taken: inout Set<String>) -> String {
+        let base = "\(key)-p\(page)"
+        var candidate = base
+        var suffix = 1
+        while taken.contains(candidate) {
+            suffix += 1
+            candidate = "\(base)-\(suffix)"
+        }
+        taken.insert(candidate)
+        return candidate
+    }
+
+    private static func keyString(_ value: JSONValue) -> String {
+        value.stringValue ?? value.jsonString()
     }
 
     /// The array a `loadMore` pages, and its repeat key.
