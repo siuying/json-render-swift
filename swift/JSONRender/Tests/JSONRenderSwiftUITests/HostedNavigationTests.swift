@@ -76,6 +76,8 @@ struct HostedNavigationTests {
         // SwiftUI vends no accessibility elements to a unit-test process on iOS: run what the
         // link runs, from its row.
         #expect(await host.until { session.renderPlan.instancesByKey["link"]?.count == 2 })
+        // The view has rendered the session with the screen registry (screen semantics).
+        #expect(await host.until { session.hasScreenSemantics })
         let link = session.lifetime(at: InstancePath(scope: .main, steps: [.init(key: "stack"), .init(key: "rows"), .init(key: "link", item: .key("b", occurrence: 0))]))
         await session.run([ActionBinding(action: "push", params: ["route": "detail", "params": ["id": ["$item": "id"]]])], as: link)
         #else
@@ -127,7 +129,9 @@ struct HostedNavigationTests {
         let host = NavigationHost(JSONRenderView(session: session).jsonRenderRegistry(Self.registry(probes)))
         defer { host.close() }
         #if canImport(UIKit)
-        // The iOS test host never attaches a presented sheet: dismiss as the sheet's Cancel does.
+        // The iOS test host never attaches a presented sheet: dismiss as the sheet's Cancel does,
+        // once the view has rendered the session with the screen registry (screen semantics).
+        #expect(await host.until { session.hasScreenSemantics })
         await session.perform("dismiss", params: ["sheet": "sheet"])
         session.store.set(false, at: "/ui/shown")
         #else

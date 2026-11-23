@@ -70,12 +70,20 @@ extension HostedNavigationTests {
         #expect(await host.until { second.dialogPresenters.first.map { second.presents(alert.id, origin: second.dialogOrigin(of: alert.id), by: $0.id) } ?? false })
         #expect(await host.until { Self.showsDialog(host) }, "the alert is on screen")
         second.alert = nil
-        #expect(await host.until { !Self.showsDialog(host) })
 
         // A confirmation.
+        #if os(macOS)
+        #expect(await host.until { !Self.showsDialog(host) })
+        #endif
         let chain = Task { await second.emit("press", from: "ask") }
         #expect(await host.until { second.confirmation != nil })
+        let confirmation = try #require(second.confirmation)
+        #expect(await host.until { second.dialogPresenters.first.map { second.presents(confirmation.id, origin: second.dialogOrigin(of: confirmation.id), by: $0.id) } ?? false })
+        #if os(macOS)
+        // (In the iOS test host a presented controller never finishes its transition, so the
+        // dismissed alert stays the presented controller; there the presenter is checked above.)
         #expect(await host.until { Self.showsDialog(host) }, "the confirmation is on screen")
+        #endif
         second.resolveConfirmation(true)
         await chain.value
         #expect(second.store.peek(at: "/confirmed") == true)
