@@ -220,7 +220,7 @@ The catalogs differ in which element fields they declare, and the validator foll
 
 In every catalog, an omitted prop whose schema is `.nullable()` is checked as `null`, because the prompts present nullable props as optional. Every optional prop of the PDF components is nullable, so a PDF element only needs its required props.
 
-`hostActions` lists actions your app handles itself: they produce no `unknown_action` warning. `hostValidators` lists the custom check types you pass to [`FormSession(validators:)`](/json-render-swift/api/swift/form-session/#initspecvalidatorsrenderlimits): they produce no `unknown_check` warning. Removing warnings doesn't change `valid`, which only counts errors.
+`hostActions` lists actions your app handles itself: they produce no `unknown_action` warning. `hostValidators` lists the custom check types you pass to [`FormSession(validators:)`](/json-render-swift/api/swift/form-session/#initspecvalidatorsrenderlimitsscreensemantics): they produce no `unknown_check` warning. Removing warnings doesn't change `valid`, which only counts errors.
 
 ```swift
 let report = try await bridge.validateSpec(spec, hostActions: ["track", "saveDraft"], hostValidators: ["zipCode"])

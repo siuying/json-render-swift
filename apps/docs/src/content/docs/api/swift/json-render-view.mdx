@@ -225,7 +225,7 @@ Bounds on how much of a spec a session renders and runs, so a hostile or runaway
 
 Elements are counted in render order (depth first, children in order) from the root, hidden ones included. Past a limit the renderer stops descending and draws a placeholder in place of the cut-off children (a caption in DEBUG builds, nothing in release builds), and [`session.isRenderTruncated`](/json-render-swift/api/swift/form-session/#properties) is `true`. Cut-off elements take no part in validation, `submit` or `watch`. Children of a component that doesn't render them don't count.
 
-`maxDepth`, `maxElements` and `maxCascadeRuns` below 1 become 1, and `maxNestedFrames` below 0 becomes 0, in the initializer and when set later, so the limits can't be switched off; raise them for trusted specs that nest deeper. Set on the session with [`FormSession(renderLimits:)`](/json-render-swift/api/swift/form-session/#initspecvalidatorsrenderlimits) or `session.renderLimits`, so rendering, validation and watchers always agree. See [Render limits](/json-render-swift/rendering/#render-limits).
+`maxDepth`, `maxElements` and `maxCascadeRuns` below 1 become 1, and `maxNestedFrames` below 0 becomes 0, in the initializer and when set later, so the limits can't be switched off; raise them for trusted specs that nest deeper. Set on the session with [`FormSession(renderLimits:)`](/json-render-swift/api/swift/form-session/#initspecvalidatorsrenderlimitsscreensemantics) or `session.renderLimits`, so rendering, validation and watchers always agree. See [Render limits](/json-render-swift/rendering/#render-limits).
 
 ## AlertRequest
 

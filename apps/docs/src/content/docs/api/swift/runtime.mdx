@@ -207,7 +207,7 @@ A numeric arg must be a JSON number; a string such as `"8"` makes the check fail
 public typealias ValidationFunction = @Sendable (_ value: JSONValue?, _ args: [String: JSONValue]) -> Bool
 ```
 
-A check implementation. `value` is the field's value (`nil` when absent), and `args` are the check's args after expression resolution. Return `true` when the value is valid. Pass custom functions to [`FormSession(spec:validators:)`](/json-render-swift/api/swift/form-session/#initspecvalidatorsrenderlimits) or as `customFunctions`.
+A check implementation. `value` is the field's value (`nil` when absent), and `args` are the check's args after expression resolution. Return `true` when the value is valid. Pass custom functions to [`FormSession(spec:validators:)`](/json-render-swift/api/swift/form-session/#initspecvalidatorsrenderlimitsscreensemantics) or as `customFunctions`.
 
 ### ValidateOn
 
