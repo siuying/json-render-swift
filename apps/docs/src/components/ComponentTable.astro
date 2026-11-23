@@ -5,7 +5,7 @@
  * catalog definitions in packages/swift/src.
  */
 import { Code } from "@astrojs/starlight/components";
-import { components as formComponents, pdfComponents, pdfFormComponents, screenComponents } from "../lib/catalog";
+import { components as formComponents, exampleElementCode, pdfComponents, pdfFormComponents, screenComponents } from "../lib/catalog";
 
 interface Props {
   /** Component name; omit to render a summary of every component. */
@@ -34,17 +34,7 @@ const anchorBase = catalog === "pdf-forms" ? `${base}/pdf/forms/` : "";
 const component = name ? components.find((c) => c.name === name) : undefined;
 if (name && !component) throw new Error(`Unknown ${catalog} catalog component: ${name}`);
 const isSwiftUI = catalog === "swiftui" || catalog === "swiftui-screen";
-/** Compact JSON on one line, with a space after each colon and comma. */
-const inline = (value: unknown): string =>
-  JSON.stringify(value)
-    .replace(/":/g, '": ')
-    .replace(/,(?=["{\[\d-tfn])/g, ", ")
-    .replace(/^\{/, "{ ")
-    .replace(/\}$/, " }");
-const exampleElement =
-  component && example && component.example !== undefined
-    ? `{ "type": ${JSON.stringify(component.name)}, "props": ${inline(component.example)}, "children": [] }`
-    : undefined;
+const exampleElement = component && example ? exampleElementCode(component) : undefined;
 ---
 
 {

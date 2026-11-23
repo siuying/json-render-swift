@@ -143,6 +143,24 @@ function componentInfos(
   });
 }
 
+/** Compact JSON on one line, with a space after each colon and comma. */
+function inline(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/":/g, '": ')
+    .replace(/,(?=["{\[\d-tfn])/g, ", ")
+    .replace(/^\{/, "{ ")
+    .replace(/\}$/, " }");
+}
+
+/**
+ * The example element a component's reference entry shows (ComponentTable), built from the
+ * catalog definition's `example` props; packages/swift/test/docs-examples.test.ts checks it.
+ */
+export function exampleElementCode(component: Pick<ComponentInfo, "name" | "example">): string | undefined {
+  if (component.example === undefined) return undefined;
+  return `{ "type": ${JSON.stringify(component.name)}, "props": ${inline(component.example)}, "children": [] }`;
+}
+
 /** The SwiftUI forms catalog (packages/swift/src/catalog.ts). */
 export const components = componentInfos(componentDefinitions, new Set(), bindableProps);
 
@@ -231,7 +249,7 @@ export interface OverviewGroup {
 /** The first sentence of a catalog description. */
 export function firstSentence(text: string): string {
   const match = /^(.+?[.!?])(\s|$)/s.exec(text.trim());
-  return (match ? match[1] : text).trim();
+  return (match?.[1] ?? text).trim();
 }
 
 const base = "/json-render-swift";

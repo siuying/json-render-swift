@@ -7,6 +7,7 @@
  *   <RepoFile path="fixtures/specs/registration.json" elements={["email", "company"]} />
  */
 import { Code } from "@astrojs/starlight/components";
+import { repoFileView } from "../lib/repo-file";
 
 interface Props {
   /** Repo-relative path: fixtures/specs/*, fixtures/screens/*.json(l), fixtures/pdf/*.json(l), docs/system-prompt.sample.txt or docs/system-prompt-pdf.sample.txt. */
@@ -47,28 +48,7 @@ const files = {
 const { path, elements, stateOnly, lines, title, lang } = Astro.props;
 const raw = files[`../../../../${path}`];
 if (raw === undefined) throw new Error(`RepoFile: ${path} is not embeddable`);
-
-let code = raw.trimEnd();
-let codeLang = lang ?? (path.endsWith(".json") ? "json" : path.endsWith(".jsonl") ? "json" : "text");
-if (elements || stateOnly) {
-  const spec = JSON.parse(raw);
-  if (stateOnly) {
-    code = JSON.stringify({ state: spec.state }, null, 2);
-  } else {
-    const picked = Object.fromEntries(
-      elements!.map((key) => {
-        if (!(key in spec.elements)) throw new Error(`RepoFile: ${path} has no element "${key}"`);
-        return [key, spec.elements[key]];
-      }),
-    );
-    code = JSON.stringify({ elements: picked }, null, 2);
-  }
-}
-if (lines !== undefined) {
-  const all = code.split("\n");
-  code = all.slice(0, lines).join("\n") + (all.length > lines ? `\n…` : "");
-}
-const excerpt = elements || stateOnly || lines !== undefined;
+const { code, lang: codeLang, excerpt } = repoFileView(path, raw, { elements, stateOnly, lines, lang });
 ---
 
 <Code code={code} lang={codeLang} title={title ?? (excerpt ? `${path} (excerpt)` : path)} />
