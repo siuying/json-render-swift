@@ -46,12 +46,26 @@ extension FormSession {
         dialogPresenters.removeAll { $0.id == id }
     }
 
+    /// A presenter's view disappeared. The content of a sheet the plan no longer presents was
+    /// dismissed: it is withdrawn. Anything else went off screen while still presented (a
+    /// full-screen cover hides the sheet or the view under it): it stays registered, not ready, so
+    /// the walk to the topmost presenter goes on through it, until it appears again.
+    func dialogPresenterDisappeared(_ id: PolicyRegistrationID) {
+        guard let presenter = dialogPresenters.first(where: { $0.id == id }) else { return }
+        if isPresented(presenter) {
+            setDialogPresenter(id, ready: false)
+        } else {
+            removeDialogPresenter(id)
+        }
+    }
+
     // MARK: Choosing the presenter
 
     /// The presenter that shows a dialog asked for from the view `origin` (any view when `nil`, or
     /// when that view is gone: the last one registered), now: starting at that view, the presenter
     /// of the sheet presented on top, then of the sheet presented on top of that, and so on, to the
-    /// topmost. Only that one's readiness counts (a full-screen cover takes the sheet under it off
+    /// topmost, through sheets the plan presents whose content has no presenter (past their grace
+    /// period). Only that one's readiness counts (a full-screen cover takes the sheet under it off
     /// screen, so the sheet stops being ready while the cover is up). `nil` (the dialog waits) while
     /// the topmost isn't ready: a sheet on its way (state presents it but its content hasn't
     /// registered yet, for ``presentationGrace``) or in a transition. Observes the presenters, the
@@ -61,21 +75,36 @@ extension FormSession {
         _ = planRevision
         _ = presentationClock
         let roots = presenters.filter { $0.sheet == nil }
-        guard var current = roots.first(where: { $0.id == origin }) ?? roots.last else { return nil }
+        // The host's own requests go to the last root on screen (ready), else the last one.
+        guard var current = roots.first(where: { $0.id == origin }) ?? roots.last(where: \.isReady) ?? roots.last else { return nil }
         let root = current.id
         let plan = renderPlan
         let now = ContinuousClock.now
+        // Walks the sheets the plan presents, one level at a time, from the root's view up.
+        var scope: InstancePath?
         while true {
-            let sheets = presentedSheets(under: current.sheet, in: plan)
-            if let next = presenters.first(where: { $0.root == root && $0.sheet.map(sheets.contains) == true }) {
+            let sheets = presentedSheets(under: scope, in: plan)
+            // The newest registration for a sheet: an older one of content shown before is gone.
+            if let next = presenters.last(where: { $0.root == root && $0.sheet.map(sheets.contains) == true }) {
                 current = next
+                scope = next.sheet
                 continue
             }
-            let onItsWay = sheets.contains { sheet in
-                sheetPresentedAt[sheet].map { now - $0 < Self.presentationGrace } ?? false
-            }
-            return onItsWay || !current.isReady ? nil : current.id
+            guard let sheet = sheets.first else { return current.isReady ? current.id : nil }
+            // A presented sheet without a presenter: on its way (its content hasn't registered
+            // yet) for its grace period; after that its content is not showing dialogs (it never
+            // showed, or a full-screen cover over it released it), and the walk goes on above it.
+            if sheets.contains(where: { sheetPresentedAt[$0].map { now - $0 < Self.presentationGrace } ?? false }) { return nil }
+            scope = sheet
         }
+    }
+
+    /// Whether `presenter` is part of what is presented now: a root, or the content of a sheet the
+    /// plan presents (a dismissed sheet's presenter stays registered until its view is released).
+    private func isPresented(_ presenter: DialogPresenter) -> Bool {
+        guard let sheet = presenter.sheet else { return true }
+        let plan = renderPlan
+        return plan.presentations.contains { $0.value.presented && plan.path(to: $0.key) == sheet }
     }
 
     /// The sheets presented now whose nearest enclosing sheet is `scope` (`nil`: none), in render order.
@@ -94,7 +123,7 @@ extension FormSession {
     /// to show a dialog keeps it while it is registered, so a dialog never moves to another place
     /// while it is on screen.
     func presents(_ request: UUID, origin: PolicyRegistrationID?, by presenter: PolicyRegistrationID) -> Bool {
-        if let bound = dialogBindings[request], dialogPresenters.contains(where: { $0.id == bound }) {
+        if let bound = dialogBindings[request], let shown = dialogPresenters.first(where: { $0.id == bound }), isPresented(shown) {
             return bound == presenter
         }
         guard dialogPresenter(origin: origin) == presenter else { return false }

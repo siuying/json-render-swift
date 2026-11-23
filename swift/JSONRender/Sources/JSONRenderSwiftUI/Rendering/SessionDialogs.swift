@@ -43,7 +43,11 @@ struct SessionDialogs: ViewModifier {
             .onAppear {
                 registration.register(DialogPresenter(id: id, root: root, sheet: sheet, isReady: sheet == nil || appearance.isReady), with: session)
             }
-            .onDisappear { registration.withdraw() }
+            // A presenter that disappears while still presented (a full-screen cover hides the
+            // sheet or view under it) stays registered but not ready, so the walk to the topmost
+            // presenter goes on through it; a dismissed sheet's presenter is withdrawn
+            // (``FormSession/dialogPresenterDisappeared(_:)``).
+            .onDisappear { registration.disappeared() }
             .alert(
                 alert?.title ?? "",
                 isPresented: Binding(
@@ -101,8 +105,13 @@ final class DialogPresenterRegistration {
         session = nil
     }
 
-    /// The backstop for a view whose `onDisappear` never ran (its state can be released in the
-    /// middle of a view update): withdrawn on the next main-actor turn.
+    /// The view went off screen (``FormSession/dialogPresenterDisappeared(_:)``).
+    func disappeared() {
+        session?.dialogPresenterDisappeared(id)
+    }
+
+    /// Withdrawn when the view's state is released (that can happen in the middle of a view
+    /// update): on the next main-actor turn.
     isolated deinit {
         guard let session else { return }
         let id = id

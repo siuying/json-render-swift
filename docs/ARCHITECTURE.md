@@ -886,12 +886,14 @@ code `navigation`: as errors (`valid: false`) a push or link naming a literal st
   (`FormSession+Dialogs`, `SessionDialogs`). Every `JSONRenderView` is a root presenter, and the content of every
   sheet presented from it a presenter under that root (`DialogPresenter`: id, root, sheet path, ready). A presenter
   registers with the session its view shows (`DialogPresenterRegistration`, from `onChange(of:initial:)` on the
-  session's identity and from `onAppear`), so a view given another session moves its registration to it; it withdraws
-  in `onDisappear` (deinit is the backstop, on the next main-actor turn). A chain started by a view (a button, a row,
+  session's identity and from `onAppear`), so a view given another session moves its registration to it. In
+  `onDisappear` the content of a sheet the plan no longer presents withdraws; anything else that disappears while still
+  presented (a full-screen cover hides the sheet or view under it) stays registered but not ready
+  (`dialogPresenterDisappeared`). Releasing the view's state withdraws it (on the next main-actor turn). A chain started by a view (a button, a row,
   a link, refresh) carries its root in a task-local `DialogOrigin`, recorded with the dialog it asks for; the host's
   own requests have none and use the root registered last. The presenter of a dialog is the topmost of its root:
   starting at the root, the registered presenter of a sheet the plan presents directly under the current one, then
-  under that one, and so on, whatever the readiness of those in between (a full-screen cover takes the sheet under it
+  under that one, and so on, whatever the readiness of those in between, and through a presented sheet with no presenter once its grace period is over (a full-screen cover can release the content of the sheet under it) (a full-screen cover takes the sheet under it
   off screen, so that sheet stops being ready while the cover is up). Only the topmost's readiness counts: the dialog
   waits (no presenter) while it is not ready: a sheet presenter mid-transition (iOS: until its view controller's
   `viewDidAppear`, and again from `viewWillDisappear`), or a sheet that state presents whose content hasn't
