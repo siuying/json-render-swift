@@ -233,6 +233,48 @@ describe("navigation warnings", () => {
   it("are warnings: such specs still validate", () => {
     expect(validate({ root: { type: "NavigationLink", props: { route: "x" }, children: [] } }).valid).toBe(true);
   });
+
+  it("are errors for a literal stack without the literal route, and a literal TabView without the literal tab", () => {
+    const spec = (press: unknown, link: Record<string, unknown> = { route: "a" }) =>
+      validate(
+        {
+          root: { type: "VStack", props: {}, children: ["one", "two", "tabs"] },
+          one: stack(["go", "link", "a"], { path: { $bindState: "/nav/one" } }),
+          two: stack(["b"], { path: { $bindState: "/nav/two" } }),
+          a: { type: "NavigationDestination", props: { route: "a" }, children: [] },
+          b: { type: "NavigationDestination", props: { route: "b" }, children: [] },
+          go: { type: "Button", props: { label: "Go" }, on: { press }, children: [] },
+          link: { type: "NavigationLink", props: link, children: [] },
+          tabs: { type: "TabView", props: { selection: { $bindState: "/nav/tab" } }, children: ["first"] },
+          first: { type: "Tab", props: { title: "First", value: "first" }, children: [] },
+        },
+        { nav: { one: [], two: [], tab: "first" } },
+      );
+    const errors = (result: ReturnType<typeof spec>) =>
+      result.issues.filter((issue) => issue.severity === "error").map((issue) => `${issue.code} ${issue.path}`);
+
+    const push = spec({ action: "push", params: { route: "b", stack: "one" } });
+    expect(push.valid).toBe(false);
+    expect(errors(push)).toEqual(["navigation /elements/go/on/press/params/route"]);
+    const link = spec({ action: "pop" }, { route: "a", stack: "two" });
+    expect(link.valid).toBe(false);
+    expect(errors(link)).toEqual(["navigation /elements/link/props/route"]);
+    const tab = spec({ action: "selectTab", params: { tab: "second", tabView: "tabs" } });
+    expect(tab.valid).toBe(false);
+    expect(errors(tab)).toEqual(["navigation /elements/go/on/press/params/tab"]);
+
+    // Still warnings: routes and tabs any stack or tab view may declare, and computed targets.
+    for (const press of [
+      { action: "push", params: { route: "b" } },
+      { action: "push", params: { route: "c" } },
+      { action: "push", params: { route: "c", stack: { $state: "/nav/target" } } },
+      { action: "push", params: { route: { $state: "/nav/route" }, stack: "one" } },
+      { action: "selectTab", params: { tab: "second" } },
+      { action: "pop", params: { stack: "missing" } },
+    ]) {
+      expect(spec(press).valid, JSON.stringify(press)).toBe(true);
+    }
+  });
 });
 
 describe("screen prompt", () => {

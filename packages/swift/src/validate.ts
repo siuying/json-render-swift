@@ -448,9 +448,11 @@ function structuralView(spec: Record<string, unknown>, profile: Profile): Spec {
  * 3. per-component props and per-binding (`on` and `watch`, each when declared) action params
  *    against the catalog's Zod schemas, accepting well-formed dynamic expressions in member values
  * 4. for `pdfCatalog` only (`hasPdfFormFields`), the PDF form-field name and option checks
- * 5. for catalogs with `NavigationStack` (`swiftui-screen`), navigation warnings (code
- *    `navigation`): destinations and tabs outside their containers, unbound stack paths and
- *    sheets, and routes, tabs and sheets that actions name but the spec doesn't declare
+ * 5. for catalogs with `NavigationStack` (`swiftui-screen`), navigation issues (code
+ *    `navigation`): warnings for destinations and tabs outside their containers, unbound stack
+ *    paths and sheets, and routes, tabs and sheets that actions name but the spec doesn't
+ *    declare; errors for a push or link naming a literal stack without the literal route, and a
+ *    selectTab naming a literal TabView without the literal tab
  */
 export function validateSpecForCatalog(
   catalog: Catalog,

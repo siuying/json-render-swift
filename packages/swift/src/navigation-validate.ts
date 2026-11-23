@@ -1,10 +1,16 @@
 // =============================================================================
 // Navigation checks for catalogs with the app-structure components
 // (`swiftui-screen`): structure the runtime would ignore, and routes, tabs and
-// sheets that actions name but the spec doesn't declare. All warnings: the
-// runtime renders such specs safely and refuses the navigation with a diagnostic.
-// A target named by a literal key (`stack`, `tabView`) is checked against that
-// element only, as the runtime resolves it; otherwise against the whole spec.
+// sheets that actions name but the spec doesn't declare. The runtime renders
+// such specs safely and refuses the navigation with a diagnostic. A target named
+// by a literal key (`stack`, `tabView`) is checked against that element only, as
+// the runtime resolves it; otherwise against the whole spec.
+//
+// Two are errors, because the navigation can never work: a push or link that
+// names a literal stack and a literal route that stack doesn't declare, and a
+// selectTab that names a literal TabView and a literal tab it doesn't have. The
+// rest are warnings: the target may still stream in, or another stack may
+// declare the route.
 // =============================================================================
 
 import type { SwiftUISpecIssue } from "./validate";
@@ -52,13 +58,14 @@ export function hasNavigation(componentNames: readonly string[]): boolean {
   return componentNames.includes("NavigationStack");
 }
 
-/** Navigation warnings (code `navigation`) for `spec.elements`. */
+/** Navigation issues (code `navigation`) for `spec.elements`: warnings, and the two errors above. */
 export function navigationIssues(spec: { elements: Record<string, unknown> }): SwiftUISpecIssue[] {
   const elements = Object.fromEntries(
     Object.entries(spec.elements).filter((entry): entry is [string, Element] => isRecord(entry[1])),
   );
   const issues: SwiftUISpecIssue[] = [];
   const warn = (path: string, message: string) => issues.push({ severity: "warning", message: `${path}: ${message}`, path, code: "navigation" });
+  const fail = (path: string, message: string) => issues.push({ severity: "error", message: `${path}: ${message}`, path, code: "navigation" });
   const parents = new Map<string, string[]>();
   for (const [key, element] of Object.entries(elements)) {
     for (const child of children(element)) parents.set(child, [...(parents.get(child) ?? []), key]);
@@ -132,7 +139,7 @@ export function navigationIssues(spec: { elements: Record<string, unknown> }): S
       if (!named) {
         warn(`${path}/stack`, `"${stack}" is not a NavigationStack element; ${outcome}.`);
       } else if (typeof route === "string" && !named.has(route)) {
-        warn(`${path}/route`, `no NavigationDestination of "${stack}" declares route "${route}"; ${outcome}.`);
+        fail(`${path}/route`, `no NavigationDestination of "${stack}" declares route "${route}"; ${outcome}.`);
       }
     } else if (typeof route === "string" && !routes.has(route)) {
       warn(`${path}/route`, `no NavigationDestination declares route "${route}"; ${outcome}.`);
@@ -163,7 +170,7 @@ export function navigationIssues(spec: { elements: Record<string, unknown> }): S
             if (!named) {
               warn(`${path}/params/tabView`, `"${params.tabView}" is not a TabView element; selectTab is refused.`);
             } else if (tab !== undefined && !named.has(tab)) {
-              warn(`${path}/params/tab`, `no Tab of "${params.tabView}" has value ${JSON.stringify(params.tab)}; selectTab is refused.`);
+              fail(`${path}/params/tab`, `no Tab of "${params.tabView}" has value ${JSON.stringify(params.tab)}; selectTab is refused.`);
             }
           } else if (tab !== undefined && !tabValues.has(tab)) {
             warn(`${path}/params/tab`, `no Tab has value ${JSON.stringify(params.tab)}; selectTab is refused.`);
