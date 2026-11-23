@@ -21,6 +21,7 @@ struct ElementView: View, Equatable {
 
     @Environment(FormSession.self) private var session
     @Environment(\.jsonRenderRegistry) private var registry
+    @Environment(\.jsonRenderDialogRoot) private var dialogRoot
 
     init(key: String, parent: InstancePath) {
         self.key = key
@@ -53,7 +54,8 @@ struct ElementView: View, Equatable {
                 bindings: Expressions.bindings(in: element.props, scope: repeatScope),
                 path: parent.appending(key, item: item),
                 rendersChildren: registry.rendersChildren(of: element.type),
-                itemScope: itemScope
+                itemScope: itemScope,
+                dialogRoot: dialogRoot
             )
             component(context, type: element.type)
         }

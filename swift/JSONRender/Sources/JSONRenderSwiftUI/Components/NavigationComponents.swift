@@ -242,7 +242,7 @@ struct NavigationLinkComponent: View {
         let bindings = (element.on["press"] ?? []) + [ActionBinding(action: "push", params: push)]
         let session = context.session
         let lifetime = context.lifetime
-        Task { await session.run(bindings, as: lifetime) }
+        context.startChain { await session.run(bindings, as: lifetime) }
     }
 }
 

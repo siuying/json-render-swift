@@ -222,10 +222,12 @@ public final class ActionDispatcher {
             if handler(for: action) != nil { return try await runHost(action, params: params) }
             switch action {
             case "showAlert":
-                session.alert = AlertRequest(
+                let alert = AlertRequest(
                     title: params["title"].map(JS.toString) ?? "",
                     message: params["message"].map(JS.toString)
                 )
+                session.alert = alert
+                session.noteDialogOrigin(alert.id)
             case "openURL":
                 guard let string = params["url"]?.stringValue, let url = URL(string: string) else {
                     Logger.jsonRender.warning("openURL: invalid url param")

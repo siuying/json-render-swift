@@ -110,7 +110,9 @@ public final class FormSession {
     public private(set) var initialState: JSONValue
 
     /// Alert requested by `showAlert`; presented by ``JSONRenderView``.
-    public var alert: AlertRequest?
+    public var alert: AlertRequest? {
+        didSet { if let oldValue, oldValue.id != alert?.id { forgetDialog(oldValue.id) } }
+    }
     /// Confirmation requested by an action's `confirm`; presented by ``JSONRenderView``.
     public private(set) var confirmation: ConfirmationRequest?
     /// Per stack path pointer, how many times the session changed the path there
@@ -132,9 +134,17 @@ public final class FormSession {
     @ObservationIgnored var lastPops: [String: (at: ContinuousClock.Instant, sameJob: Bool)] = [:]
     /// The stack path pointers with a rebuild scheduled.
     @ObservationIgnored var scheduledRebuilds: Set<String> = []
-    /// The places showing the session that can present its dialogs, in the order they appeared:
-    /// the last one presents (``SessionDialogs``).
-    var dialogPresenters: [PolicyRegistrationID] = []
+    /// The places showing the session that can present its dialogs, in the order they registered
+    /// (``SessionDialogs``, ``dialogPresenter(origin:)``).
+    var dialogPresenters: [DialogPresenter] = []
+    /// Bumped when a sheet's presentation grace period is over (``presentationGrace``).
+    var presentationClock = 0
+    /// When each sheet presented now started to be presented.
+    @ObservationIgnored var sheetPresentedAt: [InstancePath: ContinuousClock.Instant] = [:]
+    /// The presenter showing each dialog, from when it first showed it.
+    @ObservationIgnored var dialogBindings: [UUID: PolicyRegistrationID] = [:]
+    /// The view each dialog was asked for from (``DialogOrigin``).
+    @ObservationIgnored var dialogOrigins: [UUID: PolicyRegistrationID] = [:]
     /// Host actions currently executing (e.g. `"submit"` while the handler awaits). An
     /// action stays listed until every concurrent run of it has finished.
     public var runningActions: Set<String> { Set(runningCounts.keys) }
@@ -534,7 +544,7 @@ public final class FormSession {
     ) async -> Bool {
         resolveConfirmation(false)
         return await withCheckedContinuation { continuation in
-            confirmation = ConfirmationRequest(
+            let request = ConfirmationRequest(
                 title: title,
                 message: message,
                 confirmLabel: confirmLabel ?? "Confirm",
@@ -542,6 +552,8 @@ public final class FormSession {
                 isDestructive: isDestructive,
                 continuation: continuation
             )
+            noteDialogOrigin(request.id)
+            confirmation = request
         }
     }
 
@@ -549,6 +561,7 @@ public final class FormSession {
     public func resolveConfirmation(_ confirmed: Bool) {
         guard let pending = confirmation else { return }
         confirmation = nil
+        forgetDialog(pending.id)
         pending.continuation?.resume(returning: confirmed)
     }
 }

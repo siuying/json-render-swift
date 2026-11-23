@@ -62,6 +62,7 @@ extension FormSession {
         let plan = RenderPlan(
             spec: spec, state: store.peek(at: "") ?? .object([:]), limits: planningLimits, childPolicies: planningPolicies
         )
+        notePresentations(from: renderPlanCache, to: plan)
         renderPlanCache = plan
         planRevision &+= 1
         #if DEBUG

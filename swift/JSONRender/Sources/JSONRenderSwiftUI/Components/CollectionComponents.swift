@@ -162,7 +162,7 @@ struct ListRows {
         guard list.element.on[event] != nil else { return }
         let session = list.session
         let key = list.key
-        Task { await session.emit(event, from: key, origin: row) }
+        list.startChain { await session.emit(event, from: key, origin: row) }
     }
 }
 
@@ -295,7 +295,9 @@ private struct ListRefreshModifier: ViewModifier {
         if context.element.on["refresh"] != nil {
             let context = context
             let refresh: @MainActor () async -> Void = {
-                await context.session.emit("refresh", from: context.key, origin: context.lifetime)
+                await DialogOrigin.$current.withValue(context.dialogRoot) {
+                    await context.session.emit("refresh", from: context.key, origin: context.lifetime)
+                }
             }
             content
                 .refreshable { await refresh() }

@@ -31,10 +31,14 @@ public struct ComponentContext {
     /// blur validation and events act for this instance's item only, and do nothing once the
     /// lifetime ended, never acting for a later instance at the same path.
     let lifetime: InstanceLifetime
+    /// The ``JSONRenderView`` this instance shows in: the chains it starts ask for their dialogs
+    /// there (``DialogOrigin``).
+    let dialogRoot: PolicyRegistrationID?
 
     init(
         key: String, element: Element, props: Props, session: FormSession, bindings: [String: String],
-        path: InstancePath? = nil, rendersChildren: Bool = true, itemScope: RenderPlan.ItemScope? = nil
+        path: InstancePath? = nil, rendersChildren: Bool = true, itemScope: RenderPlan.ItemScope? = nil,
+        dialogRoot: PolicyRegistrationID? = nil
     ) {
         self.key = key
         self.element = element
@@ -46,6 +50,13 @@ public struct ComponentContext {
         self.itemScope = itemScope
         itemBindings = itemScope == nil ? [:] : element.props.compactMapValues { $0["$bindItem"]?.stringValue }
         lifetime = session.lifetime(at: self.path)
+        self.dialogRoot = dialogRoot
+    }
+
+    /// Runs `chain` (started by this instance's view) in a task that asks for dialogs in this view.
+    func startChain(_ chain: @escaping @MainActor () async -> Void) {
+        let root = dialogRoot
+        Task { await DialogOrigin.$current.withValue(root) { await chain() } }
     }
 
     /// The element's child elements, rendered in order (a `repeat` element's once per item).
@@ -133,7 +144,7 @@ public struct ComponentContext {
         let session = session
         let key = key
         let lifetime = lifetime
-        Task { await session.emit(event, from: key, origin: lifetime, datum: datum) }
+        startChain { await session.emit(event, from: key, origin: lifetime, datum: datum) }
     }
 
     /// Call when editing ends (focus leaves the field). Ignored once the instance ended.
