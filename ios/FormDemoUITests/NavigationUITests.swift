@@ -194,4 +194,112 @@ final class NavigationUITests: XCTestCase {
         waitFor(app.staticTexts["detail for c2"], in: app)
         screenshot("sidebar-detail")
     }
+
+    /// A tab hidden until a button in the first tab unlocks it appears in the tab bar, and tapping
+    /// it shows it.
+    @MainActor
+    func testAHiddenTabAppearsOnceUnlocked() throws {
+        let app = try launch([
+            "root": "tabs",
+            "elements": [
+                "tabs": ["type": "TabView", "props": ["selection": ["$bindState": "/nav/tab"]], "children": ["one", "two"]],
+                "one": ["type": "Tab", "props": ["title": "One", "systemImage": "1.circle", "value": "one"], "children": ["oneBody"]],
+                "oneBody": ["type": "VStack", "children": ["oneText", "unlock"]],
+                "oneText": text("first tab, unlocked=${/unlocked}"),
+                "unlock": ["type": "Button", "props": ["label": "Unlock"], "on": ["press": ["action": "setState", "params": ["statePath": "/unlocked", "value": true]]], "children": []],
+                "two": ["type": "Tab", "props": ["title": "Two", "systemImage": "2.circle", "value": "two"], "visible": ["$state": "/unlocked"], "children": ["twoText"]],
+                "twoText": text("second tab, selection=${/nav/tab}"),
+            ],
+            "state": ["nav": ["tab": "one"], "unlocked": false],
+        ])
+        waitFor(app.staticTexts["first tab, unlocked=false"], in: app)
+        XCTAssertFalse(app.tabBars.buttons["Two"].exists)
+        app.buttons["Unlock"].tap()
+        waitFor(app.staticTexts["first tab, unlocked=true"], in: app)
+        waitFor(app.tabBars.buttons["Two"], in: app)
+        screenshot("tab-unlocked")
+        app.tabBars.buttons["Two"].tap()
+        waitFor(app.staticTexts["second tab, selection=two"], in: app)
+    }
+
+    /// The selection already names a hidden tab (the first visible one shows meanwhile); once a
+    /// button unlocks it, the tab view shows it, as the session does.
+    @MainActor
+    func testASelectedHiddenTabShowsOnceUnlocked() throws {
+        let app = try launch([
+            "root": "tabs",
+            "elements": [
+                "tabs": ["type": "TabView", "props": ["selection": ["$bindState": "/nav/tab"]], "children": ["one", "two"]],
+                "one": ["type": "Tab", "props": ["title": "One", "systemImage": "1.circle", "value": "one"], "children": ["oneBody"]],
+                "oneBody": ["type": "VStack", "children": ["oneText", "unlock"]],
+                "oneText": text("first tab, selection=${/nav/tab}"),
+                "unlock": ["type": "Button", "props": ["label": "Unlock"], "on": ["press": ["action": "setState", "params": ["statePath": "/unlocked", "value": true]]], "children": []],
+                "two": ["type": "Tab", "props": ["title": "Two", "systemImage": "2.circle", "value": "two"], "visible": ["$state": "/unlocked"], "children": ["twoText"]],
+                "twoText": text("second tab, selection=${/nav/tab}"),
+            ],
+            "state": ["nav": ["tab": "two"], "unlocked": false],
+        ])
+        waitFor(app.staticTexts["first tab, selection=two"], in: app)
+        app.buttons["Unlock"].tap()
+        waitFor(app.staticTexts["second tab, selection=two"], in: app)
+        XCTAssertTrue(app.tabBars.buttons["Two"].isSelected)
+    }
+
+    /// One button presents a sheet and then asks to confirm a write: the confirmation shows over the
+    /// sheet, confirming runs the write, and the sheet stays open.
+    @MainActor
+    func testAConfirmationAskedForAsASheetOpensRunsInTheSheet() throws {
+        let app = try launch([
+            "root": "root",
+            "elements": [
+                "root": ["type": "VStack", "children": ["status", "go", "sheet"]],
+                "status": text("root: sheet=${/ui/sheet} confirmed=${/confirmed}"),
+                "go": ["type": "Button", "props": ["label": "Edit and confirm"], "on": ["press": [
+                    ["action": "present", "params": ["sheet": "sheet"]],
+                    ["action": "setState", "params": ["statePath": "/confirmed", "value": true], "confirm": ["title": "Sure?", "message": "Really confirm"]],
+                ]], "children": []],
+                "sheet": ["type": "Sheet", "props": ["isPresented": ["$bindState": "/ui/sheet"], "title": "Edit"], "children": ["sheetStatus"]],
+                "sheetStatus": text("sheet: confirmed=${/confirmed}"),
+            ],
+            "state": ["ui": ["sheet": false], "confirmed": false],
+        ])
+        waitFor(app.staticTexts["root: sheet=false confirmed=false"], in: app)
+        app.buttons["Edit and confirm"].tap()
+        let alert = app.alerts["Sure?"]
+        waitFor(alert, in: app)
+        waitFor(app.staticTexts["sheet: confirmed=false"], in: app)
+        screenshot("confirmation-over-opening-sheet")
+        alert.buttons["Confirm"].tap()
+        waitFor(app.staticTexts["sheet: confirmed=true"], in: app)
+        XCTAssertTrue(app.navigationBars["Edit"].exists, "the sheet stays open")
+    }
+
+    /// The back gesture from the screen's left edge pops it and writes the path back.
+    @MainActor
+    func testEdgeSwipeBackPops() throws {
+        let app = try launch([
+            "root": "stack",
+            "elements": [
+                "stack": ["type": "NavigationStack", "props": ["path": ["$bindState": "/nav/path"], "title": "People"], "children": ["home", "detail"]],
+                "home": ["type": "VStack", "children": ["homeStatus", "link"]],
+                "homeStatus": text("entries=${/nav/path/0/params/id}|"),
+                "link": ["type": "NavigationLink", "props": ["route": "detail", "label": "Open Beta", "params": ["id": "b"]], "children": []],
+                "detail": ["type": "NavigationDestination", "props": ["route": "detail", "title": "Detail"], "children": ["detailText"]],
+                "detailText": text("detail of ${params/id}"),
+            ],
+            "state": ["nav": ["path": []]],
+        ])
+        waitFor(app.staticTexts["entries=|"], in: app)
+        app.buttons["Open Beta"].tap()
+        waitFor(app.staticTexts["detail of b"], in: app)
+        let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.5))
+        edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
+        waitFor(app.staticTexts["entries=|"], in: app)
+        XCTAssertFalse(app.staticTexts["detail of b"].exists)
+        // And a second push and back still work.
+        app.buttons["Open Beta"].tap()
+        waitFor(app.staticTexts["detail of b"], in: app)
+        app.navigationBars["Detail"].buttons.element(boundBy: 0).tap()
+        waitFor(app.staticTexts["entries=|"], in: app)
+    }
 }
