@@ -23,28 +23,50 @@ The site doesn't copy content that lives elsewhere in the repo. It reads it at b
 
 | Input | Used by |
 |---|---|
-| `packages/swift/src/catalog.ts`, `screen-*.ts`, `charts.ts`, `pdf.ts`, `pdf-forms.ts` | The component reference entries, catalog overview, action, check and style tables (`src/lib/catalog.ts`, `ComponentTable`, `CatalogOverview`, `ActionTable`, `CheckTable`, `StyleTable`) |
-| `fixtures/specs/*`, `fixtures/screens/*.json(l)`, `fixtures/pdf/*.json(l)` | Spec and stream excerpts (`RepoFile`) |
+| The catalogs `packages/swift/src/index.ts` exports (`catalog`, `screenCatalog`, `pdfCatalog`), and `catalog.ts`, `screen-*.ts`, `charts.ts`, `pdf-forms.ts` | The component reference entries, catalog overview, action, check and style tables (`src/lib/catalog.ts`, `ComponentTable`, `CatalogOverview`, `ActionTable`, `CheckTable`, `StyleTable`) |
+| `fixtures/specs/*`, `fixtures/screens/*.json(l)`, `fixtures/pdf/*.json(l)` | Spec and stream excerpts (`RepoFile`, `src/lib/repo-file.ts`) |
 | `docs/system-prompt*.sample.txt` | Prompt excerpts (`RepoFile`) |
 | `docs/screenshots/*.png`, `docs/screenshots/screens/*.png`, `docs/screenshots/pdf/*.png` | Demo-app, screen fixture and PDF page images (`Screenshot`), optimised at build time |
 
-`CatalogOverview` groups every component of a catalog; the build fails if a component is missing from
-the groups in `src/lib/catalog.ts`, so the overview can't drift from the catalog.
+Each component table is built from the definition of the catalog it documents, as that catalog holds
+it. The forms reference (`catalog.mdx`) also documents the components the screen and PDF catalogs
+share with it (`sharedWithForms` in `src/lib/catalog.ts`: `Form`, `Section`, the inputs and the
+charts): such an entry lists the catalogs it covers, their events and their binding expressions, and
+the build fails if a sharing catalog's props, children or bindable props differ from the forms ones.
+The two-way column shows `$bindState`, plus `$bindItem` where the screen catalog binds the prop (inside
+a `repeat` item). `CatalogOverview` groups every component of a catalog and links it to the entry that
+documents it for that catalog; the build fails if a component is missing from the groups.
+`packages/swift/test/docs-catalog.test.ts` checks the entries against the catalogs, and that every
+link to an entry lands on a heading followed by that entry's `ComponentTable`.
 
 Regenerate those inputs where they're produced (for example `pnpm --filter @json-render/swift gen:prompt`),
 then rebuild the site.
 
 ## Checked examples
 
-Every fenced `json` block in the pages is checked by `packages/swift/test/docs-examples.test.ts`, which
-runs in `pnpm test`: it must parse, and spec-shaped examples (whole specs, element excerpts, action
-bindings, JSONL patches) must validate against the catalog of the page (`pdf/**`: PDF, `screens/**`:
-screen, everything else: forms). Put an MDX comment on the line before a fence to change that:
+`packages/swift/test/docs-examples.test.ts`, which runs in `pnpm test`, checks every JSON example the
+site shows: fenced `json` blocks, the example element of each `ComponentTable` entry, every file and
+excerpt a `RepoFile` embeds, and JSON string literals in `swift` blocks. Each must parse and be of a
+recognised kind (a spec, an elements excerpt, an element, element fields, props, an action binding,
+a check, JSONL patches, state, a navigation path entry); a value of no kind fails. Each is validated
+against the catalog of the page (`pdf/**`: PDF, `screens/**`: screen, everything else: forms), and
+warnings fail too. JSONL patches are applied with core's stream compiler, and a line that doesn't
+take effect fails. An excerpt must resolve the stacks, routes and tabs it names, or declare the spec
+it comes from with `context=`. `packages/swift/test/docs-check.ts` documents the rules.
+
+Options go in an MDX comment on the line before a fence, or in the `annotations` table of the test:
 
 ```mdx
 {/* spec-check: catalog=swiftui-screen */}
+{/* spec-check: kind=data (an HTTP request body) */}
+{/* spec-check: base=fixtures/specs/registration.json */}
+{/* spec-check: context=fixtures/screens/drilldown.json */}
+{/* spec-check: warnings (the page explains them) */}
 {/* spec-check: skip (why) */}
 ```
+
+`skip` still parses the block and checks its structure; it only skips catalog validation (for
+example, a host component the catalog doesn't have).
 
 ## Base path and links
 
@@ -56,9 +78,11 @@ Internal links in MDX carry the prefix:
 <LinkCard title="Quick Start" href="/json-render-swift/quick-start/" />
 ```
 
-`starlight-links-validator` checks every internal link and heading anchor during `pnpm docs:build`,
-and the build fails on a link without the prefix or an anchor that doesn't exist. Components that
-build URLs use `import.meta.env.BASE_URL`.
+`starlight-links-validator` checks every internal link and heading anchor written in Markdown during
+`pnpm docs:build`, and the build fails on a link without the prefix or an anchor that doesn't exist.
+Links that components generate carry the prefix too (`docsBase` in `src/lib/catalog.ts`); after the
+build, `scripts/check-anchors.mjs` checks every internal link with a fragment in `dist/`, generated
+ones included, and fails the build when the page or the anchor is missing.
 
 ## Diagrams
 
