@@ -1,8 +1,7 @@
 import Foundation
 import Observation
 
-/// Validation state of one field, keyed by its bound state pointer
-/// (mirrors `FieldValidationState` in the React/RN `ValidationProvider`).
+/// Validation state of one field: whether it was touched and validated, and its errors.
 @MainActor
 @Observable
 public final class FieldValidation {

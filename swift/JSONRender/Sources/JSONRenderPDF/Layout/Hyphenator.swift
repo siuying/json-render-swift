@@ -1,7 +1,6 @@
 import Foundation
 
-/// Liang hyphenation with the en-US TeX patterns, ported from `@react-pdf/hyphenate`
-/// (react-pdf's default word hyphenation): words shorter than 5 UTF-16 units are not
+/// Liang hyphenation with the en-US TeX patterns: words shorter than 5 UTF-16 units are not
 /// split, at least two characters stay on each side, and punctuation attached to a word
 /// never hyphenates.
 final class Hyphenator: @unchecked Sendable {

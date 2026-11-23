@@ -11,7 +11,7 @@ specs, which an LLM generates against one of the `@json-render/swift` catalogs, 
   fillable form fields and charts (see [PDF documents](#pdf-documents-jsonrenderpdf)).
 
 - **Native hot path**: state store, expressions, visibility, validation and action dispatch are Swift. They
-  match `@json-render/core` semantics, and the parity fixtures generated from core check that.
+  follow `@json-render/core` semantics, checked against fixtures generated from core (`fixtures/parity`).
 - **JavaScriptCore for the rest**: system prompt, user (edit) prompt, catalog manifest, spec validation and
   autofix, and the JSONL patch stream compiler come from the bundled `json-render-bridge.js`.
 
@@ -457,7 +457,7 @@ five-color palette, so both renderers color slices identically.
   `repeat`. `JSONRenderView` identifies each item by its `repeat.key` (or index), so rows, unbound
   values, per-row validation, watchers and `$bindItem` bindings follow the item through inserts,
   removals and reorders, and splits a repeat element's `visible` into a gate and an item filter
-  (core `splitRepeatVisibility`, parity-tested with `fixtures/parity/repeat-ui.json`). Outside a
+  (core `splitRepeatVisibility`, checked against `fixtures/parity/repeat-ui.json`). Outside a
   scope, `$item`, `$index` and `$bindItem` resolve to absent, as in core. `$computed` and `slots` are not supported.
 
 ## Tests
@@ -482,11 +482,11 @@ practice:
 The suites cover JS semantics, pointers and state, expressions, visibility, validation, actions and the
 submit flow, spec updates and streaming merges, fixture spec decoding, the JSC bridge (system prompt,
 manifest, user prompt, validate/autofix, error surfacing, a custom catalog from `fixtures/bridge`), and chunk-by-chunk JSONL streaming. `ChartData` and `PieChartData` are tested against `fixtures/charts`, and pies are rendered and checked pixel by pixel. There is
-also a render smoke test for every fixture and chart fixture, every streaming prefix and malformed specs, plus all parity
-cases in `fixtures/parity`. The PDF suites cover every fixture rendering inside page bounds, text
+also a render smoke test for every fixture and chart fixture, every streaming prefix and malformed specs, plus every
+case in `fixtures/parity`. The PDF suites cover every fixture rendering inside page bounds, text
 extraction through `PDFDocument.string`, page counts and page numbers, repeat rows, table header
 repetition, image loading and placeholders, link annotations, line breaks and hyphenation against reference renders,
-partial and streaming specs, charts (bars, points, area fills, pie slice angles, donuts and legends, labels, keeping a chart on one page, rows), the PDF catalog through the bridge, the preview view, and fillable forms (field parity with `fixtures/parity/pdf-form-fields.json`, AcroForm
+partial and streaming specs, charts (bars, points, area fills, pie slice angles, donuts and legends, labels, keeping a chart on one page, rows), the PDF catalog through the bridge, the preview view, and fillable forms (fields checked against `fixtures/parity/pdf-form-fields.json`, AcroForm
 dictionaries, `qpdf --check` on macOS when qpdf is installed, a PDFKit fill-and-save round trip through
 `PDFFormReader`, field pagination and duplicate names). Fixtures are
 read from the repo through `#filePath`.

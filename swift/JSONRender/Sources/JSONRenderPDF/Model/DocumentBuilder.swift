@@ -45,7 +45,7 @@ struct DocumentModel: Sendable {
     var form = FormModel()
 }
 
-/// Paper sizes in points (react-pdf / PDFKit values).
+/// Paper sizes in points.
 enum PaperSize: String, CaseIterable {
     case a3 = "A3", a4 = "A4", a5 = "A5", letter = "LETTER", legal = "LEGAL", tabloid = "TABLOID"
 
@@ -61,8 +61,9 @@ enum PaperSize: String, CaseIterable {
     }
 }
 
-/// Maps resolved catalog components to layout nodes, mirroring the style recipes of
-/// `@json-render/react-pdf` `components/standard.tsx`.
+/// Maps resolved catalog components to layout nodes, with each component's default styling
+/// (heading sizes and margins, table padding and colours, list markers, divider and spacer
+/// defaults, `Link` styling).
 final class DocumentBuilder {
     static let componentTypes: Set<String> = [
         "Document", "Page", "View", "Row", "Column", "Heading", "Text", "Image", "Link",

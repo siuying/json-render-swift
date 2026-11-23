@@ -3,7 +3,7 @@ import Foundation
 import JSONRenderSwiftUI
 import PDFKit
 
-/// Renders json-render specs built from the `@json-render/react-pdf` catalog to PDF.
+/// Renders json-render specs built from the PDF catalog (the bridge's `pdf` catalog) to PDF.
 ///
 /// Pipeline: resolve (state, expressions, visibility, `repeat`) → load images →
 /// measure/lay out (Core Text, top-left points) → paginate → draw (Core Graphics PDF
@@ -20,7 +20,7 @@ import PDFKit
 /// throws `CancellationError` when cancelled.
 public struct PDFRenderer: Sendable {
     public struct Options: Sendable {
-        /// Shallowly overrides `spec.state` top-level keys (react-pdf `renderToBuffer`'s `state`).
+        /// Shallowly overrides `spec.state`: each key replaces the top-level member of that name.
         public var state: [String: JSONValue]
         public var imageLoader: PDFImageLoader
         /// Per-image load deadline; slower images render as placeholders.
@@ -71,7 +71,7 @@ public struct PDFRenderer: Sendable {
         return document
     }
 
-    /// Component types this renderer draws (the react-pdf standard catalog).
+    /// Component types this renderer draws (the PDF catalog's components).
     public static var componentTypes: Set<String> { DocumentBuilder.componentTypes }
 
     // MARK: Internal pipeline

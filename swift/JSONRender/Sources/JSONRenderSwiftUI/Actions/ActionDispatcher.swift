@@ -280,7 +280,7 @@ public final class ActionDispatcher {
         return true
     }
 
-    /// RN `pushState` tokens: `"$id"` or `{ "$id": true }` become unique ids.
+    /// `pushState` id tokens: `"$id"` or `{ "$id": true }` become unique ids.
     private func resolveIDTokens(_ value: JSONValue?) -> JSONValue? {
         switch value {
         case .string("$id")?:

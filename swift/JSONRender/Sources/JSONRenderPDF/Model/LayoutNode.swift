@@ -41,7 +41,7 @@ struct BoxStyle: Sendable {
     var borderColor = PDFColor.black
     var borderRadius: CGFloat = 0
     var background: PDFColor?
-    /// `flex: n` — grow weight with a zero basis (yoga semantics).
+    /// `flex: n` — grow weight with a zero basis.
     var flex: CGFloat = 0
     var alignItems = Align.stretch
     var justifyContent = Justify.start

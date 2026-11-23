@@ -1,9 +1,9 @@
 import CoreGraphics
 import Foundation
 
-/// Port of `@react-pdf/textkit`'s line breaker: Knuth & Plass optimal fit (Bram Stein's
-/// implementation, BSD licence) over boxes (syllables), glue (spaces) and hyphenation
-/// penalties, with textkit's parameters, tolerance retries and best-fit fallback.
+/// Knuth & Plass optimal-fit line breaking (after Bram Stein's implementation, BSD licence)
+/// over boxes (syllables), glue (spaces) and hyphenation penalties, retried with a growing
+/// tolerance, with a best-fit fallback.
 enum LineBreaker {
     enum Node {
         /// A syllable: UTF-16 range [start, end).
@@ -24,10 +24,10 @@ enum LineBreaker {
     }
 
     static let infinity: CGFloat = 10_000
-    /// textkit `getNodes`: glue stretch = width·3/6, shrink = width·3/9.
+    /// Glue stretch = width·3/6, shrink = width·3/9.
     private static let glueStretch: CGFloat = 3.0 / 6.0
     private static let glueShrink: CGFloat = 3.0 / 9.0
-    /// textkit uses a fixed 5 pt hyphen width and penalty 600 for non-justified text.
+    /// A fixed 5 pt hyphen width and penalty 600 for non-justified text.
     static let hyphenWidth: CGFloat = 5
     static let hyphenPenalty: CGFloat = 600
 
@@ -56,7 +56,7 @@ enum LineBreaker {
         return nodes
     }
 
-    /// textkit `linebreaker`: K&P with tolerance 4, retried up to 50, else best fit.
+    /// K&P with tolerance 4, retried up to 50, else best fit.
     /// Returns break node indices (excluding the leading 0).
     static func breaks(_ nodes: [Node], lineWidth: CGFloat) -> [Int] {
         var tolerance: CGFloat = 4
