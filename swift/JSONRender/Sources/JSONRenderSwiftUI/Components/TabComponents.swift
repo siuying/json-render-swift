@@ -16,6 +16,9 @@ struct TabViewComponent: View {
         let selection = context.binding("selection", emitsChange: false)
         // Observed, so the tab view follows its selection; which tab it names is the session's call.
         let _ = selection.wrappedValue
+        // The session decides which tabs show without observing state: observe the visibility of
+        // every planned tab, so a tab that appears (or goes) re-renders the tab view.
+        let _ = observeTabVisibility()
         let shown = session.shownTabs(at: path)
         let tabs = shown.visible.compactMap(entry)
         let values = tabs.map(\.value)
@@ -58,6 +61,21 @@ struct TabViewComponent: View {
             default: nil
             }
         }
+    }
+
+    /// Reads the visibility of every planned `Tab` child, hidden ones included, observing what it
+    /// depends on.
+    private func observeTabVisibility() -> Int {
+        let session = context.session
+        let path = context.path
+        let spec = session.spec
+        var visible = 0
+        for child in session.planNode(at: path)?.children ?? [] where spec?.elements[child.key]?.type == NavigationElements.tab {
+            if session.visibleInstance(
+                key: child.key, item: child.item, scope: child.scope, itemFilter: child.itemFilter, parent: path, readsItem: false
+            ) != nil { visible += 1 }
+        }
+        return visible
     }
 
     /// The tab the session shows at `step`, with its props resolved (observing what they read).
