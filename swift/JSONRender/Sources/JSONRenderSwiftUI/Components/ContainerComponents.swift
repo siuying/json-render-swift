@@ -1,8 +1,13 @@
 import SwiftUI
 
 /// `Form` — `title`, `subtitle`. A `Form` nested inside another renders its children inline.
+///
+/// In the forms catalog a `Form` is the screen: it always sets the navigation title and subtitle,
+/// to empty strings when it has none. In the screen catalog the screen it is on (a pushed
+/// destination, a sheet, a stack) has its own title, so a `Form` sets them only when it has them.
 struct FormComponent: View {
     let context: ComponentContext
+    var variant: CatalogVariant = .forms
     @Environment(\.jsonRenderInsideForm) private var insideForm
 
     nonisolated static let contract = ComponentContract(props: ["title": [], "subtitle": []], acceptsChildren: true)
@@ -15,8 +20,46 @@ struct FormComponent: View {
                 context.children
             }
             .environment(\.jsonRenderInsideForm, true)
-            .navigationTitle(context.props.string("title") ?? "")
-            .navigationSubtitle(context.props.string("subtitle") ?? "")
+            .modifier(FormTitles(title: context.props.string("title"), subtitle: context.props.string("subtitle"), variant: variant))
+        }
+    }
+}
+
+/// A `Form`'s navigation title and subtitle (``FormComponent``).
+private struct FormTitles: ViewModifier {
+    let title: String?
+    let subtitle: String?
+    let variant: CatalogVariant
+
+    func body(content: Content) -> some View {
+        switch variant {
+        case .forms:
+            content
+                .navigationTitle(title ?? "")
+                .navigationSubtitle(subtitle ?? "")
+        case .screen:
+            // An unset one leaves the screen's title alone. A title appearing while streaming
+            // rebuilds the form once, like a screen's (values live in the session).
+            content.modifier(OptionalTitles(title: title, subtitle: subtitle))
+        }
+    }
+}
+
+private struct OptionalTitles: ViewModifier {
+    let title: String?
+    let subtitle: String?
+
+    func body(content: Content) -> some View {
+        if let title {
+            if let subtitle {
+                content.navigationTitle(title).navigationSubtitle(subtitle)
+            } else {
+                content.navigationTitle(title)
+            }
+        } else if let subtitle {
+            content.navigationSubtitle(subtitle)
+        } else {
+            content
         }
     }
 }
