@@ -274,6 +274,61 @@ final class NavigationUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Edit"].exists, "the sheet stays open")
     }
 
+    /// A full-screen cover presented from a sheet shows the session's dialogs: an alert from a
+    /// button in the cover appears over it, and a confirmation from it runs its write once confirmed.
+    /// (The cover takes the sheet under it off screen; the dialogs come from the topmost presenter.)
+    @MainActor
+    func testDialogsFromAFullScreenCoverOverASheet() throws {
+        let app = try launch([
+            "root": "root",
+            "elements": [
+                "root": ["type": "VStack", "children": ["status", "open", "sheet"]],
+                "status": text("root: sheet=${/ui/sheet} confirmed=${/confirmed}"),
+                "open": ["type": "Button", "props": ["label": "Open sheet"], "on": ["press": ["action": "present", "params": ["sheet": "sheet"]]], "children": []],
+                "sheet": ["type": "Sheet", "props": ["isPresented": ["$bindState": "/ui/sheet"], "title": "Sheet"], "children": ["sheetStatus", "showCover", "cover"]],
+                "sheetStatus": text("sheet: cover=${/ui/cover}"),
+                "showCover": ["type": "Button", "props": ["label": "Show cover"], "on": ["press": ["action": "present", "params": ["sheet": "cover"]]], "children": []],
+                "cover": ["type": "Sheet", "props": ["isPresented": ["$bindState": "/ui/cover"], "style": "fullScreenCover", "title": "Cover"], "children": ["coverStatus", "alert", "write", "closeCover"]],
+                "coverStatus": text("cover: confirmed=${/confirmed}"),
+                "alert": ["type": "Button", "props": ["label": "Show alert"], "on": ["press": [
+                    "action": "showAlert", "params": ["title": "Hello from the cover", "message": "Over a cover over a sheet"],
+                ]], "children": []],
+                "write": ["type": "Button", "props": ["label": "Confirm write"], "on": ["press": [
+                    "action": "setState", "params": ["statePath": "/confirmed", "value": true],
+                    "confirm": ["title": "Write it?", "message": "Sets confirmed"],
+                ]], "children": []],
+                "closeCover": ["type": "Button", "props": ["label": "Close cover"], "on": ["press": ["action": "dismiss"]], "children": []],
+            ],
+            "state": ["ui": ["sheet": false, "cover": false], "confirmed": false],
+        ])
+        waitFor(app.staticTexts["root: sheet=false confirmed=false"], in: app)
+        app.buttons["Open sheet"].tap()
+        waitFor(app.staticTexts["sheet: cover=false"], in: app)
+        app.buttons["Show cover"].tap()
+        waitFor(app.staticTexts["cover: confirmed=false"], in: app)
+
+        // An alert from the cover.
+        app.buttons["Show alert"].tap()
+        let alert = app.alerts["Hello from the cover"]
+        waitFor(alert, in: app)
+        XCTAssertTrue(alert.staticTexts["Over a cover over a sheet"].exists)
+        screenshot("alert-over-cover-over-sheet")
+        alert.buttons["OK"].tap()
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: alert)
+        waitForExpectations(timeout: 10)
+
+        // A confirmation from the cover: confirming runs the write.
+        app.buttons["Confirm write"].tap()
+        let confirmation = app.alerts["Write it?"]
+        waitFor(confirmation, in: app)
+        confirmation.buttons["Confirm"].tap()
+        waitFor(app.staticTexts["cover: confirmed=true"], in: app)
+
+        // The cover closes back onto the sheet.
+        app.buttons["Close cover"].tap()
+        waitFor(app.staticTexts["sheet: cover=false"], in: app)
+    }
+
     /// The back gesture from the screen's left edge pops it and writes the path back.
     @MainActor
     func testEdgeSwipeBackPops() throws {

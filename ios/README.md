@@ -508,4 +508,5 @@ validation issues show (and dismiss) in the runner. `NavigationUITests` launches
 the `JSONRENDER_SCREEN_FIXTURE` environment variable (a JSON document); the app then shows only that
 spec, rendered with the screen components, instead of its usual UI. The tests open a sheet, type in it,
 confirm a dialog from it and swipe it away; tap the tab bar; tap a navigation link and the back
-button; and select a sidebar row on an iPhone, where the split view collapses into a stack.
+button; select a sidebar row on an iPhone, where the split view collapses into a stack; and, from a
+full-screen cover presented from a sheet, show an alert and confirm a write.
