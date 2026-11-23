@@ -22,6 +22,10 @@ import Foundation
 /// - `-read-values`: open "Read filled values" once the document has rendered
 /// - `-demo-fill`: type sample values into the document's text fields first (screenshots)
 /// - `-demo <id>`: run the scripted walkthrough `<id>.demo.json` (Debug builds; screen recordings)
+///
+/// UI tests also use two environment variables: `JSONRENDER_REPLAY_JSONL`, a stream replayed in
+/// the initial mode at launch (instead of `-replay`'s recorded one), and `JSONRENDER_REPLAY_FAILURE`,
+/// an error message that replay then ends with, as a cut-off model response does.
 struct LaunchOptions: Equatable {
     var mode: GenerationKind = .form
     var example: String?
@@ -40,12 +44,16 @@ struct LaunchOptions: Equatable {
     var readValues = false
     var demoFill = false
     var demo: String?
+    /// UI tests: a stream to replay at launch (`JSONRENDER_REPLAY_JSONL`) and the error it ends
+    /// with (`JSONRENDER_REPLAY_FAILURE`).
+    var replayJSONL: String?
+    var replayFailure: String?
 
     static var current: LaunchOptions {
-        LaunchOptions(arguments: ProcessInfo.processInfo.arguments)
+        LaunchOptions(arguments: ProcessInfo.processInfo.arguments, environment: ProcessInfo.processInfo.environment)
     }
 
-    init(arguments: [String]) {
+    init(arguments: [String], environment: [String: String] = [:]) {
         func value(after flag: String) -> String? {
             guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1) else { return nil }
             return arguments[index + 1]
@@ -67,5 +75,7 @@ struct LaunchOptions: Equatable {
         readValues = arguments.contains("-read-values")
         demoFill = arguments.contains("-demo-fill")
         demo = value(after: "-demo")
+        replayJSONL = environment["JSONRENDER_REPLAY_JSONL"]
+        replayFailure = environment["JSONRENDER_REPLAY_FAILURE"]
     }
 }

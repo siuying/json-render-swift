@@ -130,11 +130,12 @@ final class GenerationController {
 
     /// Plays recorded JSONL through the same pipeline (no network). With `prompt` (scripted
     /// demos), the run shows as generating that prompt and edits the current spec, like ``generate(_:)``.
+    /// With `failure` (UI tests), the stream then fails with that message, as a cut-off response does.
     @discardableResult
-    func replay(_ jsonl: String, as prompt: String? = nil, delay: Duration = .milliseconds(25)) -> Task<Void, Never> {
+    func replay(_ jsonl: String, as prompt: String? = nil, delay: Duration = .milliseconds(25), failure: String? = nil) -> Task<Void, Never> {
         let initial = prompt != nil && hasSpec ? spec : nil
         return start(prompt.map { .generating(prompt: $0) } ?? .replaying, initial: initial) { _, _, _ in
-            ReplayStream.stream(ReplayStream.chunks(of: jsonl), delay: delay)
+            ReplayStream.stream(ReplayStream.chunks(of: jsonl), delay: delay, failure: failure)
         }
     }
 

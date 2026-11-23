@@ -348,7 +348,12 @@ struct WorkspaceView: View {
             if let id = launchOptions.screenExample, let example = ExampleSpec.named(id, kind: .screen) { load(example) }
         }
         guard launchOptions.mode == kind else { return }
-        if let id = launchOptions.replay { await replay(id.isEmpty ? nil : id)?.value }
+        if let jsonl = launchOptions.replayJSONL {
+            mode = .ui
+            await controller.replay(jsonl, failure: launchOptions.replayFailure).value
+        } else if let id = launchOptions.replay {
+            await replay(id.isEmpty ? nil : id)?.value
+        }
         if let tab = launchOptions.tab, kind.viewModes.contains(tab) { mode = tab }
         #if DEBUG
         if let id = launchOptions.demo {
