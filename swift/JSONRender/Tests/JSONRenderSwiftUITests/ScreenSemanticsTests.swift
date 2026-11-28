@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 @testable import JSONRenderSwiftUI
 
@@ -144,5 +145,67 @@ struct ScreenSemanticsTests {
         let upfront = FormSession(spec: Self.stackSpec(), screenSemantics: true)
         await upfront.emit("press", from: "home")
         #expect(upfront.store.peek(at: "/nav/path")?.arrayValue?.count == 1)
+    }
+
+    // MARK: Gaining screen semantics while mounted
+
+    /// The probe views on screen, and whether each is laid out inside a `Box` (inline).
+    final class Placements {
+        private var views: [UUID: Bool] = [:]
+        var inline: Int { views.values.filter { $0 }.count }
+        func appeared(_ view: UUID, inline: Bool) { views[view] = inline }
+        func disappeared(_ view: UUID) { views[view] = nil }
+    }
+
+    private struct PlacementProbe: View {
+        let placements: Placements
+        @Environment(\.placementProbeIsInline) private var isInline
+        @State private var view = UUID()
+
+        var body: some View {
+            Text("tool")
+                .onAppear { placements.appeared(view, inline: isInline) }
+                .onDisappear { placements.disappeared(view) }
+        }
+    }
+
+    /// A forms host renders a custom `ToolbarItem` in place. Once another view renders the same
+    /// session with a registry that has screen semantics (giving the session them), the first host
+    /// re-renders too: the `ToolbarItem` is attached to the toolbar there as well, no longer laid
+    /// out inline. The second registry has the same components as the first, so its child policy
+    /// re-plans nothing: only the promotion itself can re-render the first host.
+    @Test func gainingScreenSemanticsReRendersEveryMountedHost() async {
+        let placements = Placements()
+        let forms = ComponentRegistry.standard
+            .registering("Box") { context in
+                VStack { context.children }.environment(\.placementProbeIsInline, true)
+            }
+            .registering("ToolbarItem", acceptsChildren: false) { _ in PlacementProbe(placements: placements) }
+        let session = FormSession(spec: screenSpec([
+            "root": ["type": "Box", "children": ["label", "tool"]],
+            "label": ["type": "Text", "props": ["content": "Label"]],
+            "tool": ["type": "ToolbarItem"],
+        ]))
+        let first = ScreenHosting.Host(NavigationStack { JSONRenderView(session: session).jsonRenderRegistry(forms) })
+        defer { first.close() }
+        #expect(await eventually { first.layout(); return placements.inline == 1 }, "laid out inline in a plain form")
+        #expect(!session.hasScreenSemantics)
+
+        var screen = forms
+        screen.hasScreenSemantics = true
+        let second = ScreenHosting.Host(NavigationStack { JSONRenderView(session: session).jsonRenderRegistry(screen) })
+        defer { second.close() }
+        #expect(session.hasScreenSemantics)
+        #expect(await eventually { first.layout(); return placements.inline == 0 }, "attached in the first host too")
+    }
+}
+
+private struct PlacementProbeInlineKey: EnvironmentKey { static let defaultValue = false }
+
+extension EnvironmentValues {
+    /// Set inside a test `Box`'s layout (``ScreenSemanticsTests/PlacementProbe``).
+    fileprivate var placementProbeIsInline: Bool {
+        get { self[PlacementProbeInlineKey.self] }
+        set { self[PlacementProbeInlineKey.self] = newValue }
     }
 }

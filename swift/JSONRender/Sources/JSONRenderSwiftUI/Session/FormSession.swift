@@ -41,8 +41,10 @@ public final class FormSession {
     /// A session has screen semantics from the first time a ``JSONRenderView`` renders it with a
     /// registry that has them (``ComponentRegistry/hasScreenSemantics``: ``ComponentRegistry/screen``),
     /// or from the start when created with `screenSemantics: true` (for a session the host drives
-    /// before or without a view). It never loses them.
-    @ObservationIgnored public private(set) var hasScreenSemantics: Bool
+    /// before or without a view). It never loses them. Observed: gaining them re-renders every view
+    /// showing the session, so one rendering it with the forms registry attaches its sheets and
+    /// toolbar items too once another view gave it screen semantics.
+    public private(set) var hasScreenSemantics: Bool
     /// Per-field validation state.
     @ObservationIgnored public let validation = ValidationStore()
     /// Built-in and host action handling.
@@ -220,7 +222,7 @@ public final class FormSession {
         planningLimits = renderLimits
         let seed = spec?.state ?? .object([:])
         initialState = seed
-        if let spec { repeatDeclarations.declare(spec, screenSemantics: hasScreenSemantics) }
+        if let spec { repeatDeclarations.declare(spec, screenSemantics: screenSemantics) }
         store = StateStore(initialState: seed)
         // Before any host observer, so they see the session reconciled with each change.
         store.sessionHook = { [weak self] change in self?.stateDidChange(change) }
