@@ -21,7 +21,7 @@ public final class FormSession {
     )
 
     public let store: StateStore
-    @ObservationIgnored public private(set) var hasScreenSemantics: Bool
+    public private(set) var hasScreenSemantics: Bool
     @ObservationIgnored public let validation: ValidationStore
     @ObservationIgnored public private(set) lazy var actions: ActionDispatcher
     @ObservationIgnored public var validators: [String: ValidationFunction]
@@ -114,7 +114,7 @@ A spec can then use `{ "type": "zipCode", "message": "Enter a 5-digit zip code" 
 | Member | Type | Description |
 |---|---|---|
 | `store` | [`StateStore`](/json-render-swift/api/swift/state-store/) | The state document. Seeded from `spec.state`, then changed by inputs, actions and spec updates. |
-| `hasScreenSemantics` | `Bool` | Whether the session has [screen semantics](#screen-semantics). Not observed. |
+| `hasScreenSemantics` | `Bool` | Whether the session has [screen semantics](#screen-semantics). Observed: when another view gives the session screen semantics, every view showing it re-renders, so sheets and toolbar items attach in all of them. |
 | `validation` | [`ValidationStore`](#validationstore) | Validation state per field: keyed by the field's bound state pointer, or per item for a field inside a `repeat`. |
 | `actions` | [`ActionDispatcher`](/json-render-swift/api/swift/action-dispatcher/) | Runs action bindings. Register host handlers here. Created on first access. |
 | `validators` | `[String: ValidationFunction]` | Custom check types. Built-in check types take precedence, so a custom `email` never runs. Not observed: a change applies from the next validation run. |
@@ -231,7 +231,7 @@ The write doesn't trigger change-validation. `watch` bindings on the reset value
 public func emit(_ event: String, from elementKey: String, datum: JSONValue? = nil) async
 ```
 
-Dispatches the action bindings that element `elementKey` declares for `event` in its `on` field, and returns when the chain finishes. `datum` is what `{ "$datum": "<pointer>" }` params read, such as the pressed point of a chart; without it they resolve to `null`. Does nothing when the element or the event binding doesn't exist. The chain runs as the element's first rendered instance, as a tap on it would: with [screen semantics](#screen-semantics), navigation actions and `submit` act for the screen it is on. A chain from a `repeat` item, a pushed screen, a sheet, a `Tab` or a split-view column stops once something else removes, pops or dismisses it (a stream update that removes its tab or column included); switching tabs or hiding a column stops nothing. An element inside a `repeat`, a `Sheet`, a `NavigationDestination`, a `Tab` or a split-view column that isn't rendered dispatches nothing; any other element dispatches whether rendered or not. Components call it through [`ComponentContext.emit(_:datum:)`](/json-render-swift/api/swift/component-registry/#componentcontext).
+Dispatches the action bindings that element `elementKey` declares for `event` in its `on` field, and returns when the chain finishes. `datum` is what `{ "$datum": "<pointer>" }` params read, such as the pressed point of a chart; without it they resolve to `null`. Does nothing when the element or the event binding doesn't exist. The chain runs as the element's first rendered instance, as a tap on it would: with [screen semantics](#screen-semantics), navigation actions and `submit` act for the screen it is on. A chain from a `repeat` item stops once something else removes it. With screen semantics, so does a chain from a pushed screen, a sheet, a `Tab` or a split-view column once something else pops or dismisses it (a stream update that removes its tab or column included); switching tabs or hiding a column stops nothing. An element inside a `repeat` that isn't rendered dispatches nothing, and with screen semantics so does one inside a `Sheet`, a `NavigationDestination`, a `Tab` or a split-view column; any other element dispatches whether rendered or not. Without screen semantics those names are ordinary element types. Components call it through [`ComponentContext.emit(_:datum:)`](/json-render-swift/api/swift/component-registry/#componentcontext).
 
 ### perform(_:params:)
 

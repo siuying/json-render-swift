@@ -620,10 +620,12 @@ column are navigation boundaries (`actsAsInstance`, `emit`'s off-plan rule, watc
 Without them those names are ordinary element types, as custom components of a plain form: every child plans and
 lays out like any container's, fields are keyed by pointer, and an element outside the plan dispatches unless it
 is inside a repeat. Gaining screen semantics re-plans (`RenderPlan.screenSemantics`; the repeat declarations add
-the stacks' paths). A `JSONRenderView` with a screen registry gives its session screen semantics in its body, before
+the stacks' paths; without them a spec with no `repeat` is never walked for declarations, `NavigationStack`s or
+not). A `JSONRenderView` with a screen registry gives its session screen semantics in its body, before
 any element below it reads the plan, so its first render (a one-shot `ImageRenderer` render included) already plans
 navigation; this happens once per session, and the commit after the update does the same for a registry that
-changes later. Views decide attachments by their registry's `hasScreenSemantics` or the session's.
+changes later. Views decide attachments by their registry's `hasScreenSemantics` or the session's; the session's is
+observed, so gaining it re-renders every view showing the session (a forms-registry view mounted earlier included).
 `FormSession.runningActions` lists host actions in flight (e.g. `"submit"` while its handler awaits).
 `FormSession.perform(_:params:)` runs an action by name from the host.
 
