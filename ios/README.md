@@ -269,6 +269,11 @@ derived data folder, installs it, overrides the status bar (9:41) and takes:
 
 `WAIT` (seconds, default 3) is how long each launch renders before the screenshot.
 
+`scripts/mode-screenshots.sh <simulator-udid> [form|document|all]` does the same for the Form and Document
+modes and Settings: `docs/screenshots/01-empty.png` to `11-feedback.png`, `form-export-*.png` and
+`document-*.png`, at full resolution, each from the launch arguments listed in the script. The two
+mid-stream shots are timed with `FORM_STREAM_WAIT` and `DOCUMENT_STREAM_WAIT` (seconds after launch).
+
 ### Scripted demo (screen recordings)
 
 `-demo intake` (Debug builds) plays a scripted walkthrough for screen recordings, such as the explainer video
@@ -341,6 +346,7 @@ FormDemoTests/                 Swift Testing: SSE, OpenAI + Anthropic clients, s
                                form + document + screen pipelines, mode isolation, summary PDF, export
 FormDemoUITests/               XCUITest: charts, JSON-rendered navigation, the Screens mode
 scripts/screen-screenshots.sh  screen fixture and Screens mode screenshots
+scripts/mode-screenshots.sh    Form mode, Document mode and Settings screenshots
 ```
 
 ### Generation pipeline (`GenerationController`)

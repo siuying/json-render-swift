@@ -240,9 +240,11 @@ These arguments put the app in the state shown in each screenshot in these docs:
 | `form-export-pdf.png` | `-example event-rsvp -submit-pdf` |
 | `form-export-fillable.png` | `-example event-rsvp -submit-fillable` |
 
-The Screens mode and screen fixture screenshots are made by a script: `ios/scripts/screen-screenshots.sh <simulator-udid> [fixtures|mode|all]` builds the app into its own folder, overrides the status bar to 9:41, and writes `docs/screenshots/screens/<fixture>.png` (every `fixtures/screens/*.json`, rendered on its own through the `JSONRENDER_SCREEN_FIXTURE` launch environment, plus `-dark` variants for the dashboard, tabbed-app, settings and profile fixtures) and `docs/screenshots/screens-mode-*.png` (the mode itself, from launch arguments such as `-mode screen -screen-example dashboard` and `-mode screen -replay tabbed-app`).
+`ios/scripts/mode-screenshots.sh <simulator-udid> [form|document|all]` takes all of the screenshots in this table: it builds the app into its own folder, overrides the status bar to 9:41 and launches the app once per row. `-provider` is the app's `provider` user default, set from the launch arguments. The two mid-stream shots are timed (`FORM_STREAM_WAIT` and `DOCUMENT_STREAM_WAIT`, in seconds after launch); check that they show 7 and 31 patches.
 
-Capture with `xcrun simctl io booted screenshot <file>.png`. The screenshots show a 9:41 status bar; `xcrun simctl status_bar booted override --time 9:41` sets it.
+The Screens mode and screen fixture screenshots are made by a second script: `ios/scripts/screen-screenshots.sh <simulator-udid> [fixtures|mode|all]` builds the app into its own folder, overrides the status bar to 9:41, and writes `docs/screenshots/screens/<fixture>.png` (every `fixtures/screens/*.json`, rendered on its own through the `JSONRENDER_SCREEN_FIXTURE` launch environment, plus `-dark` variants for the dashboard, tabbed-app, settings and profile fixtures) and `docs/screenshots/screens-mode-*.png` (the mode itself, from launch arguments such as `-mode screen -screen-example dashboard` and `-mode screen -replay tabbed-app`).
+
+To capture one by hand, use `xcrun simctl io booted screenshot <file>.png`. The screenshots show a 9:41 status bar; `xcrun simctl status_bar booted override --time 9:41` sets it.
 
 ## Tests
 
