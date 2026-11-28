@@ -493,6 +493,7 @@ Input that isn't an object with an `elements` object returns one `schema` error 
    - A prop whose schema is `.nullable()` and that the element omits is checked as `null`, so an omitted optional PDF prop passes. Props that aren't nullable keep their own rules.
    - A `checks` entry whose `type` isn't a built-in check type (catalogs with `checkTypes` only) is a host validator: it produces an `unknown_check` warning unless listed in `hostValidators`, its `args` must be an object, and its `message` is still type-checked.
    - Props the component doesn't declare produce warnings.
+   - An `Image` that declares `url` (`screenCatalog`): `name` together with `url` is a `props` error at `/elements/<key>/props/url`. An `Image` with none of `systemName`, `name` and `url` is a `props` warning at `/elements/<key>/props`, and a literal `url` string that isn't `https://` with a host is a `props` warning at `/elements/<key>/props/url`.
    - When the catalog declares `on`: each `on` event must be one the component emits. Each binding in a declared `on` or `watch` must name an action; catalog actions have their `params` checked the same way as props.
 4. **Form fields**: for `pdfCatalog` only, the [form rules](/json-render-swift/pdf/forms/#validation) (field names, duplicates, options). A catalog of your own with a `FieldSet` component doesn't get them.
 5. **Navigation**: for catalogs with a `NavigationStack` component (`screenCatalog`), the [navigation checks](#navigation-checks).
@@ -515,7 +516,7 @@ Input that isn't an object with an `elements` object returns one `schema` error 
 | `repeat_without_children` | error | 2 | Catalogs with `repeat` only. An element has `repeat` but no `children`. |
 | `repeat_item_outside_scope` | error | 2 | Catalogs with `repeat` only. An `{ "$item": ... }` `statePath` with no repeating ancestor. |
 | `repeat_state_mismatch` | error | 2 | Catalogs with `repeat` only. The spec has `state` and the value at a repeat's `statePath` isn't an array (nested repeats are checked against the outer array's first item). |
-| `props` | error | 3 | A prop value doesn't match the component's schema, or a host check's `args` isn't an object. |
+| `props` | error | 3 | A prop value doesn't match the component's schema, a host check's `args` isn't an object, or a screen `Image` sets both `name` and `url`. As a warning: a screen `Image` with no source, or with a literal `url` that isn't `https`. |
 | `expression` | error | 3 | A malformed expression: a non-string `$state`, `$bindState` or `$template`, a `$cond` without `$then`/`$else` or with an invalid condition, or (with `repeat`) a non-string `$item` or `$bindItem` or an `$index` other than `true`. |
 | `unsupported_expression` | warning | 3 | `$computed` in any catalog, and `$item`, `$index` or `$bindItem` in a catalog without `repeat`. They resolve to absent. |
 | `unknown_prop` | warning | 3 | A prop the component doesn't declare; the renderer ignores it. |

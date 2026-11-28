@@ -32,7 +32,7 @@ This guide generates a screen from a request such as "a dashboard for today's or
    - lay out with stacks, `Grid`/`GridRow`, `Spacer` and `Card`s, and keep nesting shallow;
    - show list data with `repeat` and a `key` on a `List`, `LazyVStack`, `LazyVGrid` or `LazyHStack` rather than one element per item, with an empty state and `endReached` for loading more ([Lists and Repeat](/json-render-swift/screens/lists/));
    - style only with tokens and modifier props, with semantic colours;
-   - pick the most specific display component, and prefer SF Symbols over bundled images unless the user names an asset;
+   - pick the most specific display component, and prefer SF Symbols over bundled images unless the user names an asset; use an `Image` `url` only for an `https` image the user or the data provides, never an invented one, with a `frame` and a fallback `systemName`;
    - seed every state path it reads or binds, with data under descriptive roots (`/order`, `/user`), entered values under `/form` and UI state under `/ui`;
    - label meaningful images for VoiceOver and hide decorative ones.
 
@@ -142,7 +142,7 @@ The model learns about types from the catalog. Add the component to the TypeScri
 The catalog is the whole vocabulary. A model can lay out any screen from these components, bind them to state, filter and repeat lists, move between screens, and run actions. It can't:
 
 - draw custom graphics, animations or gestures beyond what the components do (taps, swipes on `List` rows, pull to refresh);
-- load images from the network (`Image` shows SF Symbols and bundled images);
+- load images from anywhere but `https` URLs your [URL policy](/json-render-swift/screens/hosting/#remote-images) allows, or know an image URL your app didn't give it: put real image URLs in state;
 - fetch data, persist anything, or call APIs: it can only name host actions your app implements, and show what your app writes into state;
 - compute values beyond `$template`, `$cond` and the visibility operators (`$computed` is not supported);
 - nest without limit: specs past the [render limits](/json-render-swift/screens/hosting/#render-limits) are cut off.

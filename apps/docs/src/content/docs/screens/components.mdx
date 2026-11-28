@@ -230,7 +230,35 @@ A resizable image that scales to the frame it gets: `contentMode` `"fit"` (defau
 }
 ```
 
+An image has one source: `systemName` (an SF Symbol), `name` (a bundled image) or `url` (a remote image). `systemName` can accompany `name` or `url` as the symbol to show when the image can't be shown. Setting both `name` and `url` is a validation error, and an `Image` with no source gets a warning.
+
 `name` is an image in the app's asset catalog or bundle, looked up in `EnvironmentValues.jsonRenderImageBundle` (the main bundle unless set with `.jsonRenderImageBundle(_:)`). Names that start with `/` or `~`, contain `..`, `\` or `:`, or are longer than 200 characters are refused, so a spec can't name a file path or URL. When the asset is missing or refused, `systemName` is used, and when that is missing or unknown too, the `photo` symbol.
+
+#### Remote images
+
+`url` loads an image over the network:
+
+```json
+{
+  "type": "Image",
+  "props": {
+    "url": { "$state": "/user/avatarURL" },
+    "systemName": "person.crop.circle.fill",
+    "contentMode": "fill",
+    "frame": { "minWidth": 96, "maxWidth": 96, "minHeight": 96, "maxHeight": 96 },
+    "cornerRadius": "full",
+    "accessibilityLabel": "Profile photo"
+  }
+}
+```
+
+- Only `https` URLs load by default. The URL goes through the environment's `JSONRenderURLPolicy` first, which can limit images to some hosts or allow other schemes ([Hosting screens](/json-render-swift/screens/hosting/#remote-images)). The validator warns about a literal `url` that isn't `https`.
+- While the image loads, the frame shows a spinner on the `surfaceSecondary` colour.
+- When the URL is refused or longer than 2,048 characters, the load fails or takes longer than the loader's timeout (20 seconds by default), or the data is not an image, it shows `systemName` (sized like a symbol `Image`), or else a `photo` symbol on the `surface` colour.
+- Images are downsampled so their longest side is at most 2,048 pixels; images over 40 million pixels are refused before decoding. The default loader reads at most 10 MB per image.
+- The image is loaded again when `url` changes. A load is cancelled when the image leaves the screen.
+
+Give a remote image a `frame`: until it loads, the placeholder has no size of its own. `contentMode`, `frame` and `cornerRadius` work as for other images. `accessibilityLabel` is what VoiceOver reads for the image in every state; set `accessibilityHidden: true` on decorative ones.
 
 ### Badge
 

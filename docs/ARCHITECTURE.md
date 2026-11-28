@@ -978,7 +978,7 @@ component. Components:
 - layout: `ScrollView`, `ZStack`, `Grid`/`GridRow` (native SwiftUI grid), `Spacer`, `Card` (`press`),
   `DisclosureGroup` (bindable `isExpanded`);
 - display: `Markdown` (inline; links run the `openURL` action when the `JSONRenderURLPolicy` allows them), `Label`,
-  `Icon`, `Image` (SF Symbol or bundled asset name only), `Badge`, `ProgressView`;
+  `Icon`, `Image` (SF Symbol, bundled asset name or `https` URL), `Badge`, `ProgressView`;
 - collections: `List` (`style`, bindable `selection`; `press`, `delete`, `refresh`, `endReached`), `LazyVStack`,
   `LazyHStack` and `LazyVGrid` (fixed `columns` 1 to 6, or adaptive `minColumnWidth`), each with `endReached`;
 - app structure: `NavigationStack` (bindable `path`), `NavigationDestination`, `NavigationLink` (`press`),
@@ -1013,15 +1013,33 @@ expression, `null` or a value without a valid size is no frame.
 ### URLs and images
 
 URLs from specs are untrusted. `JSONRenderURLPolicy` (environment, `.jsonRenderURLPolicy(_:)`) decides each one by
-`Source` (`markdownLink`, links tapped in `Markdown`) as `allow`, `reject` (inert, a warning is logged) or `handled` (the
-host took it). Default: `http`, `https`, `mailto`, case-insensitive. The explicit `openURL` action is not filtered: a
+`Source` (`markdownLink`, links tapped in `Markdown`; `image`, an `Image` `url`) as `allow`, `reject` (inert, a warning is logged) or `handled` (the
+host took it). Default: `http`, `https`, `mailto` for links and `https` for images (any host unless
+`allowedImageHosts` is set), case-insensitive. The explicit `openURL` action is not filtered: a
 host handler or `FormSession.urlOpener` decides what it opens. `Source` is an open struct, so more sources can be added;
 `switch` over it with a `default`.
 
-`Image` loads only SF Symbols (`systemName`) and images bundled with the app (`name`, looked up in
-`jsonRenderImageBundle`, the main bundle by default). Names shaped like paths or URLs (a leading `/` or `~`, a `..`
-segment, `\` or `:`) are refused; asset-catalog folder namespaces (`Icons/star`) are allowed. A missing asset falls back
-to `systemName`, then to a placeholder symbol. Remote images are not supported.
+`Image` shows SF Symbols (`systemName`), images bundled with the app (`name`, looked up in
+`jsonRenderImageBundle`, the main bundle by default) and remote images (`url`). Names shaped like paths or URLs (a
+leading `/` or `~`, a `..` segment, `\` or `:`) are refused; asset-catalog folder namespaces (`Icons/star`) are allowed.
+A missing asset falls back to `systemName`, then to a placeholder symbol.
+
+A `url` (`RemoteImage`) is loaded in a `.task(id: url)`, so it starts when the image appears, is cancelled when it
+leaves, and restarts when the URL changes; a decoded image is kept in view state for its URL.
+
+```mermaid
+flowchart LR
+    url["Image url"] --> policy{"JSONRenderURLPolicy<br/>source .image"}
+    policy -- "reject / handled" --> failed["failure state:<br/>systemName or photo symbol"]
+    policy -- allow --> loader["JSONRenderImageLoader<br/>(off the main actor, timeout)"]
+    loader -- "error / timeout" --> failed
+    loader -- bytes --> decode["ImageIO: ≤ 40 MP,<br/>downsampled to 2,048 px"]
+    decode -- "not an image" --> failed
+    decode --> shown["resizable Image,<br/>contentMode fit / fill"]
+```
+
+While loading, the frame shows a `ProgressView` on `surfaceSecondary`. The validator reports `name` together with `url`
+as an error, and warns about an `Image` with no source and about a literal `url` that is not `https`.
 
 ### Component registries
 

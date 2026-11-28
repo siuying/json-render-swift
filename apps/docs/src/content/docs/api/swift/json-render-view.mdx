@@ -137,20 +137,23 @@ extension EnvironmentValues {
     @Entry public var jsonRenderTheme: JSONRenderTheme = .standard
     @Entry public var jsonRenderURLPolicy: JSONRenderURLPolicy = .standard
     @Entry public var jsonRenderImageBundle: Bundle = .main
+    @Entry public var jsonRenderImageLoader: JSONRenderImageLoader = .default
 }
 
 extension View {
     public func jsonRenderTheme(_ theme: JSONRenderTheme) -> some View
     public func jsonRenderURLPolicy(_ policy: JSONRenderURLPolicy) -> some View
     public func jsonRenderImageBundle(_ bundle: Bundle) -> some View
+    public func jsonRenderImageLoader(_ loader: JSONRenderImageLoader) -> some View
 }
 ```
 
 | Value | Description |
 |---|---|
 | `jsonRenderTheme` | The values behind the screen style tokens: spacing, corner radii and colours. See [JSONRenderTheme](/json-render-swift/api/swift/theme/). |
-| `jsonRenderURLPolicy` | Which URLs from the spec are used, e.g. tapped `Markdown` links (`http`, `https` and `mailto` by default). See [JSONRenderURLPolicy](#jsonrenderurlpolicy). |
-| `jsonRenderImageBundle` | The bundle the screen `Image` component loads its `name` from (default `Bundle.main`), for assets in a framework or package. Names that look like paths or URLs are refused; remote images are not supported. |
+| `jsonRenderURLPolicy` | Which URLs from the spec are used: tapped `Markdown` links (`http`, `https` and `mailto` by default) and `Image` URLs (`https` by default). See [JSONRenderURLPolicy](#jsonrenderurlpolicy). |
+| `jsonRenderImageBundle` | The bundle the screen `Image` component loads its `name` from (default `Bundle.main`), for assets in a framework or package. Names that look like paths or URLs are refused. |
+| `jsonRenderImageLoader` | What fetches the `url` of a screen `Image` once the URL policy allows it. See [JSONRenderImageLoader](#jsonrenderimageloader). |
 
 ## JSONRenderURLPolicy
 
@@ -162,12 +165,19 @@ public struct JSONRenderURLPolicy: Sendable {
         public init(stringLiteral value: String)
         public var description: String { get }   // rawValue
         public static let markdownLink: Self
+        public static let image: Self
     }
     public enum Decision: Sendable, Hashable { case allow, reject, handled }
     public typealias Decide = @MainActor @Sendable (_ url: URL, _ source: Source) -> Decision
 
     public let allowedSchemes: Set<String>
-    public init(allowedSchemes: Set<String> = ["http", "https", "mailto"])
+    public let allowedImageSchemes: Set<String>
+    public let allowedImageHosts: Set<String>?
+    public init(
+        allowedSchemes: Set<String> = ["http", "https", "mailto"],
+        allowedImageSchemes: Set<String> = ["https"],
+        allowedImageHosts: Set<String>? = nil
+    )
     public init(_ decide: @escaping Decide)
     public static let standard: JSONRenderURLPolicy
     @MainActor public func decision(for url: URL, from source: Source) -> Decision
@@ -178,11 +188,11 @@ Specs are usually generated, so the URLs in them are untrusted. Before a compone
 
 | Decision | Effect |
 |---|---|
-| `allow` | The URL is used. For a `Markdown` link, the `openURL` action runs with it. |
-| `reject` | Nothing happens. A warning with the URL's scheme is logged under the `JSONRenderSwiftUI` subsystem. |
-| `handled` | The policy dealt with the URL itself, for example by routing it inside the app. Nothing else happens. |
+| `allow` | The URL is used. For a `Markdown` link, the `openURL` action runs with it; an `Image` loads it. |
+| `reject` | Nothing happens (an `Image` shows its failure state). A warning with the URL's scheme is logged under the `JSONRenderSwiftUI` subsystem. |
+| `handled` | The policy dealt with the URL itself, for example by routing it inside the app. Nothing else happens (an `Image` shows its failure state). |
 
-`JSONRenderURLPolicy.standard` allows `http`, `https` and `mailto` (case-insensitive) and rejects everything else, including `javascript:`, `file:`, `tel:`, app schemes and relative links. Widen or narrow the schemes, or decide each URL yourself:
+`JSONRenderURLPolicy.standard` allows links with `http`, `https` and `mailto` (case-insensitive) and rejects everything else, including `javascript:`, `file:`, `tel:`, app schemes and relative links. For images it allows `https` URLs with a host and rejects the rest. `allowedImageHosts` limits images to those hosts and their subdomains (`"example.com"` also allows `cdn.example.com`). Widen or narrow the schemes, or decide each URL yourself:
 
 ```swift
 JSONRenderView(session: session)
@@ -198,7 +208,37 @@ JSONRenderView(session: session)
     })
 ```
 
-`allowedSchemes` holds the lowercased schemes of a scheme-based policy, and is empty for a policy made with a closure. `Source` tells the policy where the URL came from; `markdownLink` is a link tapped in `Markdown` content, which runs the spec's `openURL` action when allowed. More sources may be added, so `switch` over them with a `default`. The explicit `openURL` action is not filtered by the policy: a host `openURL` handler or [`FormSession.urlOpener`](/json-render-swift/api/swift/form-session/#properties) decides what it opens. [Hosting screens](/json-render-swift/screens/hosting/) puts the policy together with the other controls a host has over a generated spec.
+`allowedSchemes`, `allowedImageSchemes` and `allowedImageHosts` hold the lowercased values of a scheme-based policy; for a policy made with a closure the sets are empty and `allowedImageHosts` is `nil`. `Source` tells the policy where the URL came from: `markdownLink` is a link tapped in `Markdown` content, which runs the spec's `openURL` action when allowed, and `image` is the `url` of an `Image`, which loads when allowed. More sources may be added, so `switch` over them with a `default`. The explicit `openURL` action is not filtered by the policy: a host `openURL` handler or [`FormSession.urlOpener`](/json-render-swift/api/swift/form-session/#properties) decides what it opens. [Hosting screens](/json-render-swift/screens/hosting/) puts the policy together with the other controls a host has over a generated spec.
+
+## JSONRenderImageLoader
+
+```swift
+public struct JSONRenderImageLoader: Sendable {
+    public typealias Load = @Sendable (_ url: URL) async throws -> Data
+    public var timeout: Duration
+    public init(timeout: Duration = .seconds(20), _ load: @escaping Load)
+    public static let `default`: JSONRenderImageLoader
+    public static func urlSession(_ session: URLSession = .shared, maxBytes: Int = 10_000_000,
+                                  requestTimeout: TimeInterval = 15) -> JSONRenderImageLoader
+    public static let disabled: JSONRenderImageLoader
+}
+```
+
+Fetches the bytes of a screen `Image` `url` after the [URL policy](#jsonrenderurlpolicy) allows it. The renderer calls `load` off the main actor when the image appears, decodes the bytes with ImageIO (images over 40 million pixels are refused, the rest downsampled to at most 2,048 pixels on the longest side) and shows the failure state when `load` throws, takes longer than `timeout`, or returns data that is not an image. The load is cancelled when the image leaves the screen or its `url` changes; a loader that ignores cancellation finishes in the background and its result is dropped.
+
+| Loader | Behaviour |
+|---|---|
+| `default` | `urlSession()`: `URLSession.shared`, so responses use the shared `URLCache`. |
+| `urlSession(_:maxBytes:requestTimeout:)` | `GET` with `Accept: image/*` and `requestTimeout`; a non-2xx status or a body over `maxBytes` throws. |
+| `disabled` | Throws for every URL, so every remote image shows its failure state. For previews, snapshots and offline modes. |
+
+```swift
+JSONRenderView(session: session)
+    .jsonRenderRegistry(.screen)
+    .jsonRenderImageLoader(JSONRenderImageLoader { url in
+        try await imageCache.data(for: url)
+    })
+```
 
 ## RenderLimits
 
