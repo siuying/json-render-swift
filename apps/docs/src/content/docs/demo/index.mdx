@@ -21,7 +21,7 @@ This page describes the screen and the code. [Life of a Prompt](/json-render-swi
 
 `RootView` is a `TabView` with one tab per `GenerationKind`: **Form** (`list.bullet.rectangle`), **Document** (`doc.richtext`) and **Screens** (`iphone`). Each tab is a full `WorkspaceView` with its own `GenerationController`, so the modes are separate workspaces. Switching tabs keeps the other mode's spec, raw stream, banners and form input.
 
-`AppModel` holds the selected mode and the three controllers. Both controllers get the same two clients and read the same settings, but each creates its own `JSONRenderBridge` on first use and caches its own system prompt.
+`AppModel` holds the selected mode and the three controllers. All three controllers get the same two clients and read the same settings, but each creates its own `JSONRenderBridge` on first use and caches its own system prompt.
 
 `GenerationKind` supplies everything that differs between the modes:
 
@@ -30,7 +30,7 @@ This page describes the screen and the code. [Life of a Prompt](/json-render-swi
 | Bridge catalog (`catalog`) | `.swiftui` | `.pdf` | `.screen` |
 | Custom prompt rules (`customRules`) | One rule announcing the `log` action | None | Rules announcing the demo's host actions (`ScreenHost.promptRules`) |
 | Host actions for validation (`hostActions`) | `["log"]` | None | `log`, `loadMore`, `refresh`, `refreshInbox`, `signOut`, `openAlbum` |
-| Offline examples | Registration, Event RSVP, Feedback Survey, Shipping Address, Sales Review (charts) | Invoice, Quarterly Report, Resume, Business Letter, Bank Statement, Rental Application (fillable), Sales Report (charts) | The 13 specs in `fixtures/screens`: dashboard, profile, onboarding, settings, feed, gallery, todos, inbox, contacts, and the apps tabbed-app, master-detail, drilldown and settings-flow |
+| Offline examples | Chart data options, Tap a chart, Composition and trends, Live chart updates, Registration, Event RSVP, Feedback Survey, Shipping Address, Sales Review (charts) | Invoice, Quarterly Report, Resume, Business Letter, Bank Statement, Rental Application (fillable), Sales Report (charts) | The 13 specs in `fixtures/screens`: dashboard, profile, onboarding, settings, feed, gallery, todos, inbox, contacts, and the apps tabbed-app, master-detail, drilldown and settings-flow |
 | Recorded streams (`replays`) | Replay registration (`registration.jsonl`) | Replay bank statement (`statement.jsonl`), Replay fillable application (`application-form.jsonl`) | Dashboard (default), tabbed app, master-detail, drill-down, settings flow, feed, to-dos |
 | Spec held as | A `FormSession` (spec plus live state) | A bare `Spec` | A `FormSession` |
 | UI tab | `JSONRenderView` | `DocumentPreview`, a PDFKit `PDFView` you can fill in | `JSONRenderView` with `ComponentRegistry.screen`, or the full-screen runner |
@@ -47,14 +47,14 @@ The first entry of `replays` is the mode's default stream, which **Replay stream
   <Screenshot name="screens-mode-log.png" alt="The Log tab listing three loadMore calls, each with the page it appended to /feed/posts and its params" caption="The action log" width={220} />
 </Screenshots>
 
-**Screens that bring their own navigation run full screen.** A spec whose root is a `NavigationStack`, `TabView` or `NavigationSplitView` is app structure: inside the workspace's own `NavigationStack` it would become a stack in a stack, or a second tab bar inside the demo's tab bar. So the workspace presents such a screen in a `fullScreenCover`, where it owns the whole screen as it would in an app. A slim bar stacked above it keeps the demo reachable: **Close**, the stream's progress with **Stop**, and the action log with its count. The bar sits above the screen in a `VStack` rather than in a safe-area inset, because the screen's own navigation bar would ignore the inset and slide under it. The runner opens by itself when an example, a replay or a generation produces such a root, once per run; after **Close**, a "Run full screen" card in the canvas reopens it, and an edit reopens it so you see the change. `-inline` keeps it closed. Every other screen (a `List`, `ScrollView`, `Form` or stack root) renders in the canvas inside the workspace's stack, like a form.
+**Screens that bring their own navigation run full screen.** A spec whose root is a `NavigationStack`, `TabView` or `NavigationSplitView` is app structure: inside the workspace's own `NavigationStack` it would become a stack in a stack, or a second tab bar inside the demo's tab bar. So the workspace presents such a screen in a `fullScreenCover`, where it owns the whole screen as it would in an app. A slim bar stacked above it keeps the demo reachable: **Close**, the stream's progress with **Stop**, the action log with its count, and the run's error or validation banner, which the cover would otherwise hide. The bar sits above the screen in a `VStack` rather than in a safe-area inset, because the screen's own navigation bar would ignore the inset and slide under it. The runner opens by itself when an example, a replay or a generation produces such a root, once per run; after **Close**, a "Run full screen" card in the canvas reopens it, and an edit reopens it so you see the change. `-inline` keeps it closed. Only **Close**, or **Clear** in the workspace, closes the runner. A root that stops being app structure while it is open (mid-stream, or after an edit that replaces the root) leaves it open: the runner shows that root in a navigation stack, as the canvas would, and its bar reads, for example, "VStack · not app structure, shown in a stack". While the runner is open the canvas shows the "Run full screen" card, so the screen is never rendered twice. Every other screen (a `List`, `ScrollView`, `Form` or stack root) renders in the canvas inside the workspace's stack, like a form.
 
 **Host actions.** `ScreenHost` registers the demo's handlers on each screen's session (`session.actions.register`), so they work in the canvas and full screen alike, and records every call in the action log:
 
 | Action | What the demo does |
 |---|---|
 | `submit` | Records the data and shows "Submitted"; the spec's `onSuccess` (such as `dismiss` or `pop`) then runs. |
-| `loadMore` | After 0.7 s, appends 3 items to the list being paged (copies of the first items with new keys), and updates `loading`, `cursor`, `nextPage` and `hasMore` next to the list where they exist. Four pages per list. Used by the feed and inbox examples. |
+| `loadMore` | After 0.7 s, appends 3 items to the list being paged: the array named by `statePath`, else the one repeated by (or inside) the element whose `endReached` runs `loadMore`. The items are copies of the first ones with keys no other item has (`p1-p2`, or `p1-p2-2` when a short list copies an item twice). A boolean `loading` next to the array is `true` while the load runs and `false` again when it ends or is cancelled; lists that share the flag keep it `true` until the last of their loads ends. `cursor`, `nextPage` and `hasMore` next to the list are updated where they exist. One load per list at a time, and a load started before a new screen never writes to it. A list has four pages, the spec's items being the first. Used by the feed and inbox examples. |
 | `refresh`, `refreshInbox` | Waits 0.8 s, so the pull-to-refresh indicator shows. |
 | `openURL` | Opens `http`, `https` and `mailto` URLs and logs any other URL as rejected. `Markdown` links that the `JSONRenderURLPolicy` rejects are logged too. |
 | `log`, `signOut`, `openAlbum` | Recorded, with a toast. |
@@ -63,7 +63,7 @@ The navigation actions are not intercepted: the library's built-ins perform them
 
 ## Providers and models
 
-Settings → **Provider** chooses **OpenAI** or **Claude** for both modes. Until you pick one, the app uses OpenAI, unless only a Claude key is configured (no OpenAI key in the Keychain or the environment, and a Claude key in either). The choice, the model and the effort are read once when a generation starts, so changing them mid-stream doesn't affect the running request.
+Settings → **Provider** chooses **OpenAI** or **Claude** for every mode. Until you pick one, the app uses OpenAI, unless only a Claude key is configured (no OpenAI key in the Keychain or the environment, and a Claude key in either). The choice, the model and the effort are read once when a generation starts, so changing them mid-stream doesn't affect the running request.
 
 | | OpenAI | Claude |
 |---|---|---|
@@ -85,32 +85,34 @@ Settings → **Provider** chooses **OpenAI** or **Claude** for both modes. Until
 
 ### Empty state
 
-Before a spec exists, `EmptyStateView` shows a title ("Describe a form" or "Describe a document"), a one-line explanation, suggestion buttons and two offline buttons under "No API key? Try offline". A suggestion sends its text as a prompt. **Examples** opens a menu of the mode's bundled specs ([forms](/json-render-swift/examples/), [documents](/json-render-swift/pdf/examples/)), and **Replay stream** plays the mode's default recorded stream.
+Before a spec exists, `EmptyStateView` shows a title ("Describe a form", "Describe a document" or "Describe a screen"), a one-line explanation, suggestion buttons and two offline buttons under "No API key? Try offline". A suggestion sends its text as a prompt. **Examples** opens a menu of the mode's bundled specs ([forms](/json-render-swift/examples/), [documents](/json-render-swift/pdf/examples/), [screens](/json-render-swift/screens/)), and **Replay stream** plays the mode's default recorded stream.
 
 | Mode | Suggestions |
 |---|---|
 | Form | Sign-up form with password confirmation, Event RSVP, Customer feedback survey, Shipping address, Job application, Restaurant reservation |
 | Document | Invoice for a web design project, Fillable rental application form, One-page resume for an iOS engineer, Quarterly sales report, Cover letter, Meeting minutes, Rental agreement summary |
+| Screens | Fitness dashboard with weekly stats, Recipe app with tabs, Photo gallery grid, Team chat inbox, Podcast player, Travel itinerary with a detail screen |
 
 Once a stream has started but no patch has set a root yet, the empty state is replaced by a "Waiting for the first patch…" spinner.
 
 ### Prompt bar
 
-`PromptBar` floats at the bottom in a Liquid Glass shape. Its placeholder is "Describe a form…" or "Describe a document…" when the workspace is empty, and "Ask for a change…" when a spec is showing, because the next prompt then edits it. The field grows to five lines; pressing Return sends instead of inserting a newline. Send is disabled while the text is blank.
+`PromptBar` floats at the bottom in a Liquid Glass shape. Its placeholder is "Describe a form…", "Describe a document…" or "Describe a screen or an app…" when the workspace is empty, and "Ask for a change…" when a spec is showing, because the next prompt then edits it. The field grows to five lines; pressing Return sends instead of inserting a newline. Send is disabled while the text is blank.
 
 While a stream runs, the send button turns into a red **Stop** button, and a capsule above the bar shows "Generating" or "Replaying stream" with the running patch count.
 
-### UI, JSON and JSONL tabs
+### UI, JSON, JSONL and Log tabs
 
-When a spec with a root exists, a segmented control under the title switches between three views. Sending a prompt, loading an example or starting a replay switches back to **UI**.
+When a spec with a root exists, a segmented control under the title switches between the mode's views: three in Form and Document mode, four in Screens mode. Sending a prompt, loading an example or starting a replay switches back to **UI**.
 
-| Tab | Form | Document |
-|---|---|---|
-| UI | The form, rendered by `JSONRenderView` with the app's action handlers and button override. | The fillable PDF preview. |
-| JSON | Two cards: **Spec**, the current spec pretty-printed, and **State · live**, the state store, which updates as you type. | One card: **Spec**. |
-| JSONL | The raw text of the latest stream, titled "JSONL stream · N patches". | Same. |
+| Tab | Form | Document | Screens |
+|---|---|---|---|
+| UI | The form, rendered by `JSONRenderView` with the app's action handlers and button override. | The fillable PDF preview. | The screen, rendered by `JSONRenderView` with `ComponentRegistry.screen`; for a screen that brings its own navigation, or while the runner is open, the "Run full screen" card. |
+| JSON | Two cards: **Spec**, the current spec pretty-printed, and **State · live**, the state store, which updates as you type. | One card: **Spec**. | **Spec** and **State · live**, which includes the navigation state. |
+| JSONL | The raw text of the latest stream, titled "JSONL stream · N patches". | Same. | Same. |
+| Log | | | The host actions the screen ran, newest first, each with its params and what the app did, and a **Clear** button. |
 
-Each card has a copy button (disabled when the card is empty) and a "Copied" toast confirms the copy. Examples load a finished spec, so after an example the JSONL card reads "Examples load the finished spec directly, so there is no stream. Generate a form or use Replay stream to see one." (with "document" in Document mode).
+Each card has a copy button (disabled when the card is empty) and a "Copied" toast confirms the copy. Examples load a finished spec, so after an example the JSONL card reads "Examples load the finished spec directly, so there is no stream. Generate a form or use Replay stream to see one." (with "document" or "screen" in the other modes).
 
 <Screenshots>
   <Screenshot name="02-registration.png" alt="The Create Account form with the UI/JSON/JSONL tabs, the prompt bar reading 'Ask for a change…' and the tab bar" caption="Form UI tab: the title comes from the Form element" width={260} />
@@ -120,7 +122,7 @@ Each card has a copy button (disabled when the card is empty) and a "Copied" toa
 
 ### Title
 
-In Form mode the navigation title is the root element's `title` prop, shown large, or "Form Demo" when the root has no string title. In Document mode it is the resolved `Document.title` (a `$template` title is resolved against the spec's `state`), or "Document", shown inline. Both are empty while no spec exists.
+In Form mode the navigation title is the root element's `title` prop, shown large, or "Form Demo" when the root has no string title. In Document mode it is the resolved `Document.title` (a `$template` title is resolved against the spec's `state`), or "Document", shown inline. In Screens mode it is the loaded example's or replay's title, else the root element's `title` prop, else "Generated screen", shown inline; the runner's bar shows the same title. All are empty while no spec exists.
 
 ### PDF preview
 
@@ -183,7 +185,7 @@ Either way, the bytes are written to a new folder in the temporary directory. Th
 | Share PDF (top right, Document mode) | Shares the current document as a PDF file. Hidden while streaming or without a spec. |
 | More, ⋯ (top right) | **Copy JSON** (the spec; disabled without one), **Clear**, **Settings**. |
 
-**Clear** is enabled when a spec exists or a stream is running. It asks "Clear the current form?" (or "document?") first, then stops any run, empties the workspace and the prompt field, drops the cached PDF and its edits, and returns to the UI tab.
+**Clear** is enabled when a spec exists or a stream is running. It asks "Clear the current form?" (or "document?", "screen?") first, then stops any run, empties the workspace and the prompt field, drops the cached PDF and its edits, closes the full-screen runner, and returns to the UI tab.
 
 ### Banners and toasts
 
@@ -192,7 +194,11 @@ Banners appear above the prompt bar and close with ×. An error banner takes pre
 - **Error**: titled "Something went wrong", with the message from the failed run: a missing key (naming the provider and where to set it), an HTTP status with the API's message, a stream or decode failure, a refusal, a reply with no patches, or a cut-off response. When the currently selected provider has no key, it has a **Settings** button. [Life of a Prompt](/json-render-swift/demo/prompt-lifecycle/#errors-and-refusals) lists every message for both providers.
 - **Validation**: after each completed generation, replay or example load, the spec is validated against the mode's catalog. The banner reads, for example, "Spec validation: 1 error, 2 warnings" (red icon when there are errors, orange for warnings only), and **Show** lists each issue's message and path. If `autoFixSpec` repaired the spec, it adds "The spec was repaired with autoFixSpec."; if the repair left no issues, the title is "Spec fixed automatically".
 
-Toasts appear at the top in a glass capsule: "Copied" and "Applied N values to state" (1.5 seconds), the `log` action's message (2 seconds), and "Continued on `<model>`" after a Claude refusal fallback (4 seconds).
+- **Render limits**: in Form and Screens mode, a warning banner titled "Part of the form isn't rendered" (or "screen") appears while `FormSession.isRenderTruncated` is `true`, with the session's depth and element limits.
+
+While a screen runs full screen, the runner's bar shows the error or validation banner, and its status line reports a spec that exceeds the render limits.
+
+Toasts appear at the top in a glass capsule: "Copied" and "Applied N values to state" (1.5 seconds), the `log` action's message (2 seconds), the Screens mode's "Submitted", "Signed out (demo)" and "Open album" (2 seconds), and "Continued on `<model>`" after a Claude refusal fallback (4 seconds).
 
 ### Submission sheet
 
@@ -278,8 +284,10 @@ flowchart LR
     App --> Model["AppModel"]
     Model --> FormGC["GenerationController<br/>kind: .form"]
     Model --> DocGC["GenerationController<br/>kind: .document"]
+    Model --> ScreenGC["GenerationController<br/>kind: .screen"]
     Gen --> FormGC
     Gen --> DocGC
+    Gen --> ScreenGC
 ```
 
 One controller: the options snapshot decides the text source, and the bridge compiles its output into the mode's spec.
@@ -293,8 +301,10 @@ flowchart LR
     GC -- "replay(jsonl)" --> RS["ReplayStream"]
     GC --> Bridge["JSONRenderBridge"]
     Bridge --> Compiler["SpecStreamCompiler"]
-    GC --> Session["FormSession<br/>(form)"]
+    GC --> Session["FormSession<br/>(form, screen)"]
     GC --> DocSpec["Spec<br/>(document)"]
+    GC --> Host["ScreenHost<br/>(screen)"]
+    Host -- "session.actions.register" --> Session
 ```
 
 The clients: both parse server-sent events with the same parser and yield `TextStreamEvent` values.
@@ -317,6 +327,12 @@ Views: each tab is a workspace that renders its controller's output. The two PDF
 flowchart LR
     Root["RootView (TabView)"] --> FormWS["WorkspaceView: Form"]
     Root --> DocWS["WorkspaceView: Document"]
+    Root --> ScreenWS["WorkspaceView: Screens"]
+    ScreenWS --> ScreenCanvas["ScreenContent<br/>JSONRenderView + .screen registry"]
+    ScreenWS --> Runner["ScreenRunner<br/>(fullScreenCover)"]
+    Runner --> ScreenCanvas
+    ScreenWS --> Log["ActionLogView"]
+    Runner --> Log
     FormWS --> Canvas["FormCanvas<br/>JSONRenderView(session:)"]
     FormWS --> Sheet["SubmissionSheet"]
     Sheet --> FillSub["FillableSubmissionPreview"]
@@ -338,16 +354,19 @@ flowchart LR
   - FormDemo/
     - App/
       - FormDemoApp.swift wires AppSettings + both clients into AppModel
-      - LaunchOptions.swift -mode, -example, -pdf-example, -replay, -tab, …
+      - LaunchOptions.swift -mode, -example, -pdf-example, -screen-example, -replay, -tab, …
+      - ScreenFixtureView.swift a screen spec from the launch environment, for UI tests
+      - DemoScript.swift the -demo walkthrough (Debug builds)
     - Models/
       - AppModel.swift selected mode + one GenerationController per mode
-      - GenerationKind.swift form | document: catalog, rules, host actions, examples, copy
+      - GenerationKind.swift form | document | screen: catalog, rules, host actions, examples, copy
       - GenerationController.swift the pipeline: prompt → stream → compiler → spec → validate
       - SubmissionSummary.swift form spec + submitted data → summary PDF spec
       - FillablePDFMapper.swift form spec + submitted data → fillable PDF form spec
       - PDFPreviewModel.swift the previewed PDFDocument, renders, reads filled values
       - ExampleSpec.swift bundled fixture specs and replay streams
-      - ViewMode.swift UI / JSON / JSONL
+      - ViewMode.swift UI / JSON / JSONL / Log
+      - ScreenHost.swift Screens mode: host actions, action log, URL policy, full-screen runs
     - Services/
       - TextGenerating.swift protocol, GenerationRequest, TextStreamEvent
       - Provider.swift openai | anthropic: models, defaults, efforts, key names
@@ -363,9 +382,10 @@ flowchart LR
       - AppSettings.swift provider, per-provider model, effort and key
       - ReplayStream.swift deterministic chunks for the offline replay
     - Views/
-      - RootView.swift TabView: Form | Document
+      - RootView.swift TabView: Form | Document | Screens
       - WorkspaceView.swift one mode's screen, toolbar, tabs, FormCanvas
       - DocumentPreview.swift fillable preview, also FillablePDFView
+      - ScreenViews.swift ScreenContent, ScreenLauncher, ScreenRunner, ActionLogView
       - FilledValuesSheet.swift values read from the PDF, Apply to state
       - PromptBar.swift also StreamingStatus
       - Banners.swift MessageBanner, IssuesBanner
@@ -379,7 +399,7 @@ flowchart LR
   - FormDemoTests/ Swift Testing suites
 </FileTree>
 
-The app has no copy of the fixtures: `project.yml` adds `../fixtures/specs` (five form specs and `registration.jsonl`) and `../fixtures/pdf` (seven document specs, `statement.jsonl` and `application-form.jsonl`, excluding `reference/`) as resources, so they are bundled straight from the repository.
+The app has no copy of the fixtures: `project.yml` adds `../fixtures/specs` (nine form specs and `registration.jsonl`), `../fixtures/pdf` (seven document specs, `statement.jsonl` and `application-form.jsonl`, excluding `reference/`) and `../fixtures/screens` (13 screen specs and seven recorded streams) as resources, so they are bundled straight from the repository.
 
 ### Types
 
@@ -387,9 +407,9 @@ The app has no copy of the fixtures: `project.yml` adds `../fixtures/specs` (fiv
 |---|---|---|
 | `FormDemoApp` | App/FormDemoApp.swift | Creates `AppSettings`, an `OpenAIClient` and an `AnthropicClient` that each read their key through the matching `APIKeyProvider`, and an `AppModel` whose `generators` closure maps a `Provider` to its client and whose options closure returns `settings.generationOptions`. |
 | `LaunchOptions` | App/LaunchOptions.swift | Parses launch arguments for screenshots and demos. See [Running the Demo](/json-render-swift/demo/running/#launch-arguments). |
-| `AppModel` | Models/AppModel.swift | `@MainActor @Observable`. The selected `mode` and two controllers, `forms` and `documents`; `controller(for:)` picks one. A convenience initializer takes one `generator` for every provider (tests). |
-| `GenerationKind` | Models/GenerationKind.swift | `form` or `document`. Catalog, custom rules, host actions, examples, replays, suggestions and the empty-state and placeholder text. |
-| `GenerationController` | Models/GenerationController.swift | `@MainActor @Observable`, one per mode. Owns the spec (a `FormSession` for forms, a `Spec` for documents), the `revision`, the raw JSONL, the patch count, the activity (`idle`, `generating`, `replaying`), the banners, the submission and the toast. Runs generations and replays, loads examples, stops, clears and applies filled values. |
+| `AppModel` | Models/AppModel.swift | `@MainActor @Observable`. The selected `mode` and three controllers, `forms`, `documents` and `screens`; `controller(for:)` picks one. A convenience initializer takes one `generator` for every provider (tests). |
+| `GenerationKind` | Models/GenerationKind.swift | `form`, `document` or `screen`. Catalog, custom rules, host actions, the tabs a workspace offers, examples, replays, suggestions and the empty-state and placeholder text. |
+| `GenerationController` | Models/GenerationController.swift | `@MainActor @Observable`, one per mode. Owns the spec (a `FormSession` for forms and screens, a `Spec` for documents), the `ScreenHost` of the Screens mode, the `revision`, the raw JSONL, the patch count, the activity (`idle`, `generating`, `replaying`), the banners, the submission and the toast. Runs generations and replays, loads examples, stops, clears and applies filled values. |
 | `GenerationOptions` | Models/GenerationController.swift | `provider` (default `.openAI`), `model` and `reasoningEffort`, read once when a generation starts. |
 | `Toast` | Models/GenerationController.swift | A short note: message and SF Symbol. |
 | `Submission` | Models/GenerationController.swift | The data the `submit` action received, whether validation ran, the summary PDF spec and the fillable PDF spec. |
@@ -397,7 +417,9 @@ The app has no copy of the fixtures: `project.yml` adds `../fixtures/specs` (fiv
 | `FillablePDFMapper` | Models/FillablePDFMapper.swift | Maps a form spec to a fillable PDF form spec seeded with the submitted values. |
 | `PDFPreviewModel` | Models/PDFPreviewModel.swift | `@MainActor @Observable`. Holds the previewed `PDFDocument`, its form fields and the spec and revision it shows; renders on change with the streaming throttle; `filledValues()`, `export(for:revision:fileSuffix:)`, `reset()`, and `fill(_:)` for screenshots and tests. |
 | `ExampleSpec` | Models/ExampleSpec.swift | The offline examples (`id`, title, SF Symbol) per mode, `load(from:)` with `Spec(jsonData:)`, and `replayStream(named:from:)`. A missing resource throws "… is missing from the app bundle." |
-| `ViewMode` | Models/ViewMode.swift | The three tabs, `ui`, `json`, `jsonl`. The raw values are the `-tab` argument values. |
+| `ViewMode` | Models/ViewMode.swift | The tabs `ui`, `json`, `jsonl` and `log` (Screens mode only). The raw values are the `-tab` argument values. |
+| `ScreenHost` | Models/ScreenHost.swift | `@MainActor @Observable`, Screens mode only. Registers the host actions on each new session (`attach(_:)`), keeps the action log, holds the URL policy, and decides when a screen that brings its own navigation runs full screen (`isRunning`, `autoRun`). |
+| `ActionLogEntry` | Models/ScreenHost.swift | One host action in the log: the action, its params as JSON, a note on what the app did and an SF Symbol. |
 | `TextGenerating` | Services/TextGenerating.swift | `streamText(_:) -> AsyncThrowingStream<TextStreamEvent, any Error>`. Cancelling the consuming task cancels the request. `OpenAIClient` and `AnthropicClient` are the live implementations; tests inject mocks. |
 | `GenerationRequest` | Services/TextGenerating.swift | `model`, `instructions`, `input`, optional `reasoningEffort`. |
 | `TextStreamEvent` | Services/TextGenerating.swift | `.text(String)`, the next output text, or `.servingModelChanged(model:)`, a notification that another model continues the output. |
@@ -416,6 +438,11 @@ The app has no copy of the fixtures: `project.yml` adds `../fixtures/specs` (fiv
 | `ReplayStream` | Services/ReplayStream.swift | Splits recorded text into deterministic chunks and streams them as `.text` events with a delay. |
 | `RootView` | Views/RootView.swift | The `TabView` with one `WorkspaceView` per mode. |
 | `WorkspaceView` | Views/WorkspaceView.swift | One mode's screen: content, toolbar, tabs, banners, toasts, prompt bar, sheets and launch options. Owns the document `PDFPreviewModel` and contains the private `FormCanvas`. |
+| `ScreenContent` | Views/ScreenViews.swift | `JSONRenderView` with `.jsonRenderRegistry(.screen)` and the host's URL policy. |
+| `ScreenLauncher` | Views/ScreenViews.swift | The "Run full screen" card the canvas shows for a screen that brings its own navigation, and for any screen while the runner is open. |
+| `ScreenRunner` | Views/ScreenViews.swift | The full-screen cover: the bar (Close, status, Stop, action log, banners) above the screen. |
+| `ActionLogView` | Views/ScreenViews.swift | The action log, in the Log tab and in the runner's sheet. |
+| `ScreenFixtureView` | App/ScreenFixtureView.swift | UI tests only: renders the screen spec in the `JSONRENDER_SCREEN_FIXTURE` environment variable on its own. |
 | `DocumentPreview` | Views/DocumentPreview.swift | Runs `PDFPreviewModel.show` from a `.task(id:)` and shows the render-error capsule. |
 | `FillablePDFView` | Views/DocumentPreview.swift | `UIViewRepresentable` around PDFKit's `PDFView`, in which the user fills in widgets. |
 | `FilledValuesSheet` | Views/FilledValuesSheet.swift | The values read from the PDF, Copy, Apply to state and Done. |
@@ -455,10 +482,11 @@ init(
     self.mode = mode
     forms = GenerationController(kind: .form, generators: generators, options: options)
     documents = GenerationController(kind: .document, generators: generators, options: options)
+    screens = GenerationController(kind: .screen, generators: generators, options: options)
 }
 ```
 
-The key closures run when each request is built, and the options closure runs when each generation starts. Saving a key or changing the provider, model or effort in Settings applies to the next prompt in either mode without restarting.
+The key closures run when each request is built, and the options closure runs when each generation starts. Saving a key or changing the provider, model or effort in Settings applies to the next prompt in any mode without restarting.
 
 `GenerationController` depends on `any TextGenerating`, not on a concrete client. That is the test seam: the pipeline tests drive the full pipeline with a scripted `MockGenerator`, and a few tests use the real clients against a stubbed `URLProtocol`.
 
@@ -591,6 +619,21 @@ JSONRenderView(session: session)
 `FormCanvas` installs its handlers with `.onJSONRenderAction`, which takes precedence over handlers registered on `session.actions`. Because the form controller replaces the session for each new form, environment handlers are the simpler choice: they apply to whichever session is showing.
 </Aside>
 
+### Screen rendering
+
+`ScreenContent` in `ScreenViews.swift` renders a screen, in the canvas and in the full-screen runner:
+
+```swift title="ios/FormDemo/Views/ScreenViews.swift"
+JSONRenderView(session: session)
+    .jsonRenderRegistry(.screen)
+    .jsonRenderURLPolicy(host.urlPolicy)
+    .scrollDismissesKeyboard(.interactively)
+```
+
+- **`.jsonRenderRegistry(.screen)`** adds the screen components and gives the session screen semantics, so the navigation actions and the scoped `submit` are built in.
+- **Host actions** are registered on the session by `ScreenHost.attach(_:)` with `session.actions.register`, not with `.onJSONRenderAction`, so the same handlers apply in the canvas, in the runner and in unit tests without a view.
+- **`host.urlPolicy`** applies `JSONRenderURLPolicy.standard` to `Markdown` links and records the rejected ones in the action log. The `openURL` handler runs the same scheme check on the action's URL.
+
 ### PDF preview, forms and export
 
 - **`PDFRenderer(options:).renderResult(_:)`** renders the document preview and the fillable submission preview. The result's `data` becomes the `PDFDocument`, and its `formFields` tell the app whether the document is fillable and how fields map to state. See [PDFRenderResult](/json-render-swift/api/swift/pdf-render-result/).
@@ -606,5 +649,6 @@ See [Custom components](/json-render-swift/guides/custom-components/) for `jsonR
 - [Life of a Prompt](/json-render-swift/demo/prompt-lifecycle/): one prompt from the text field through OpenAI or Claude to the rendered form or document.
 - [Running the Demo](/json-render-swift/demo/running/): build, configure and test it.
 - [Generating with OpenAI](/json-render-swift/guides/openai/): the same pipeline in your own app.
+- [Screens](/json-render-swift/screens/) and [Hosting Screens](/json-render-swift/screens/hosting/): the catalog behind Screens mode and what a host decides.
 - [PDF documents](/json-render-swift/pdf/): the catalog and renderer behind Document mode.
 - [PDF forms](/json-render-swift/pdf/forms/): the fillable components in the rental application.

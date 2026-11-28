@@ -7,7 +7,7 @@ import { Aside, Steps } from "@astrojs/starlight/components";
 import Screenshot from "../../../components/Screenshot.astro";
 import Screenshots from "../../../components/Screenshots.astro";
 
-This page follows one prompt, "Sign-up form with password confirmation", through the demo app's Form mode, and notes where Document mode and the two providers differ. Almost all of it happens in `GenerationController` (`ios/FormDemo/Models/GenerationController.swift`); the code excerpts on this page are from that file unless their title says otherwise.
+This page follows one prompt, "Sign-up form with password confirmation", through the demo app's Form mode, and notes where Document mode, Screens mode and the two providers differ. Almost all of it happens in `GenerationController` (`ios/FormDemo/Models/GenerationController.swift`); the code excerpts on this page are from that file unless their title says otherwise.
 
 ## Overview
 
@@ -99,8 +99,9 @@ Stop, Clear and loading an example all go through `cancelRun()`, which also bump
    func generate(_ prompt: String) -> Task<Void, Never> {
        let prompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
        let current = hasSpec ? spec : nil
-       // Forms send the live (user-entered) state; a document's state is part of its spec.
-       let state = current != nil && kind == .form ? session.store.state : nil
+       // Forms and screens send the live state (user input, navigation, loaded pages); a
+       // document's state is part of its spec.
+       let state = current != nil && kind.usesSession ? session.store.state : nil
        // Snapshot now: changing provider or model later doesn't affect this run.
        let settings = options()
        let generator = generators(settings.provider)
@@ -177,7 +178,7 @@ Stop, Clear and loading an example all go through `cancelRun()`, which also bump
    }
    ```
 
-   `GenerationKind` supplies both arguments. Forms use the `.swiftui` catalog and one custom rule that tells the model about the app's `log` action; documents use the `.pdf` catalog and no rules:
+   `GenerationKind` supplies both arguments. Forms use the `.swiftui` catalog and one custom rule that tells the model about the app's `log` action; documents use the `.pdf` catalog and no rules; screens use the `.screen` catalog and the rules that announce the demo's host actions:
 
    ```swift title="ios/FormDemo/Models/GenerationKind.swift"
    var customRules: [String] {
@@ -186,6 +187,8 @@ Stop, Clear and loading an example all go through `cancelRun()`, which also bump
            [#"The app also handles a custom action "log" with params { "message": string, "data"?: any }; it records an analytics event and shows a confirmation toast. Use it only for secondary buttons such as "Save draft", e.g. { "action": "log", "params": { "message": "Draft saved", "data": { "$state": "/form" } } }."#]
        case .document:
            []
+       case .screen:
+           ScreenHost.promptRules
        }
    }
    ```
@@ -234,14 +237,15 @@ Stop, Clear and loading an example all go through `cancelRun()`, which also bump
    }
    ```
 
-   `setSpec` updates the spec in place. For a form it assigns `session.spec`, which merges state instead of resetting it; for a document it replaces the stored `Spec`:
+   `setSpec` updates the spec in place. For a form or a screen it assigns `session.spec`, which merges state instead of resetting it; for a document it replaces the stored `Spec`. In Screens mode it also tells the `ScreenHost`, which opens the full-screen runner for the first app root of a run:
 
    ```swift
    private func setSpec(_ spec: Spec) {
        switch kind {
-       case .form: session.spec = spec
+       case .form, .screen: session.spec = spec
        case .document: documentSpec = spec
        }
+       screen?.specDidChange(spec)
    }
    ```
 
@@ -502,6 +506,22 @@ Document runs use the same controller class and the same code path. The differen
 | Result | Submission sheet with Data, PDF and Fillable PDF tabs | **Share PDF**, and **Read filled values** for fillable documents |
 | Empty reply message | "The model returned no form. …" | "The model returned no document. …" |
 
+## Screens mode
+
+Screen runs use the same controller class and code path as form runs: the spec lives in a `FormSession`, every applied patch renders, and an edit sends the current spec and the live state, which includes the navigation state and the pages `loadMore` appended. The differences come from `GenerationKind.screen` and `ScreenHost`:
+
+| Step | Screens |
+|---|---|
+| System prompt | `systemPrompt(customRules: ScreenHost.promptRules, catalog: .screen)` |
+| Rendering while streaming | `JSONRenderView` with `ComponentRegistry.screen`, on every applied patch. The first root of a run that is a `NavigationStack`, `TabView` or `NavigationSplitView` opens the full-screen runner. |
+| Host actions | `ScreenHost.attach(_:)` registers them on each new session and starts a new action log. |
+| Validation | `validateSpec(_:hostActions: ScreenHost.hostActions, catalog: .screen)` |
+| Auto-fix | `autoFixSpec(_:catalog: .screen)` |
+| Result | The screen in the canvas or the runner, and the **Log** tab |
+| Empty reply message | "The model returned no screen. …" |
+
+[How the Demo Works](/json-render-swift/demo/#screens-mode) describes the runner and the host actions.
+
 ## Follow-up edits
 
 When a spec is showing, the prompt bar reads "Ask for a change…" and the next prompt edits that spec instead of replacing it:
@@ -563,7 +583,7 @@ Every failure ends up as `errorMessage`, which shows the "Something went wrong" 
 | Stream | Claude | `fallback` content block | Not an error: a "Continued on `<model>`" toast, and the stream continues. |
 | Stream | Both | Bytes end before `response.completed` / `[DONE]` or `message_stop` | The stream ended before the response completed. |
 | Network | Both | `URLSession` error (offline, timeout) | The system's localized description. |
-| Result | Both | No patches for a new spec | The model returned no form. Try rephrasing your request. (or document) |
+| Result | Both | No patches for a new spec | The model returned no form. Try rephrasing your request. (or document, or screen) |
 | Result | Both | No patches for an edit | The model didn't change the form. Try rephrasing your request. (or document) |
 | Validation | Both | The bridge threw while validating | Validation failed: `<description>` |
 | Examples | None | A bundled fixture is missing | `<name>.json` is missing from the app bundle. |
@@ -586,12 +606,12 @@ func replay(_ jsonl: String, delay: Duration = .milliseconds(25)) -> Task<Void, 
 }
 ```
 
-`WorkspaceView` passes the chosen recording: the empty screen's **Replay stream** and `-replay` without an ID play the mode's first one (`registration.jsonl` for forms, `statement.jsonl` for documents), and **Examples → Recorded streams** also offers `application-form.jsonl` in Document mode. `initial: nil` means a replay always starts a new spec (a fresh session for forms, a new revision), even when one is showing. The stream factory skips steps 4 to 7: there is no provider, no system prompt, no user prompt and no network. From step 8 on, everything is identical: the chunks (4 to 27 characters, deterministic) are appended to the JSONL tab, pushed through the compiler, rendered progressively, flushed, checked for patches and validated. The status capsule reads "Replaying stream" instead of "Generating", and **Stop** works the same way.
+`WorkspaceView` passes the chosen recording: the empty screen's **Replay stream** and `-replay` without an ID play the mode's first one (`registration.jsonl` for forms, `statement.jsonl` for documents, `dashboard.jsonl` for screens), and **Examples → Recorded streams** also offers `application-form.jsonl` in Document mode and six more screen recordings in Screens mode. `initial: nil` means a replay always starts a new spec (a fresh session for forms and screens, a new revision), even when one is showing. The stream factory skips steps 4 to 7: there is no provider, no system prompt, no user prompt and no network. From step 8 on, everything is identical: the chunks (4 to 27 characters, deterministic) are appended to the JSONL tab, pushed through the compiler, rendered progressively, flushed, checked for patches and validated. The status capsule reads "Replaying stream" instead of "Generating", and **Stop** works the same way.
 
 Because the code path is shared, the tests feed `registration.jsonl`, `statement.jsonl` and `application-form.jsonl` through the pipeline in replay-sized chunks and expect exactly `registration.json`, `statement.json` and `application-form.json`.
 
 <Aside type="tip">
-**Examples** don't use this pipeline. `controller.load(_:)` cancels any run, replaces the spec (a new `FormSession` for forms, a new revision for both) and then validates it, so the validation banner works for examples, but the JSONL tab stays empty.
+**Examples** don't use this pipeline. `controller.load(_:)` cancels any run, replaces the spec (a new `FormSession` for forms and screens, a new revision in every mode) and then validates it, so the validation banner works for examples, but the JSONL tab stays empty.
 
 ```swift
 func load(_ spec: Spec) {

@@ -147,6 +147,7 @@ The demo also generates with Claude through the Anthropic Messages API (`POST /v
        switch self {
        case .form: .swiftui
        case .document: .pdf
+       case .screen: .screen
        }
    }
 
@@ -156,6 +157,8 @@ The demo also generates with Claude through the Anthropic Messages API (`POST /v
            [#"The app also handles a custom action "log" with params { "message": string, "data"?: any }; it records an analytics event and shows a confirmation toast. Use it only for secondary buttons such as "Save draft", e.g. { "action": "log", "params": { "message": "Draft saved", "data": { "$state": "/form" } } }."#]
        case .document:
            []
+       case .screen:
+           ScreenHost.promptRules
        }
    }
    ```
@@ -173,8 +176,9 @@ The demo also generates with Claude through the Anthropic Messages API (`POST /v
 
    ```swift title="GenerationController.swift (excerpt)"
    let current = hasSpec ? spec : nil
-   // Forms send the live (user-entered) state; a document's state is part of its spec.
-   let state = current != nil && kind == .form ? session.store.state : nil
+   // Forms and screens send the live state (user input, navigation, loaded pages); a
+   // document's state is part of its spec.
+   let state = current != nil && kind.usesSession ? session.store.state : nil
    ```
 
    ```swift title="GenerationController.swift (excerpt)"
@@ -190,7 +194,7 @@ The demo also generates with Claude through the Anthropic Messages API (`POST /v
    ```swift title="GenerationController.swift (excerpt)"
    private func setSpec(_ spec: Spec) {
        switch kind {
-       case .form: session.spec = spec
+       case .form, .screen: session.spec = spec
        case .document: documentSpec = spec
        }
    }
@@ -346,7 +350,17 @@ The same pipeline generates PDF documents. The HTTP client, SSE parser, compile 
 - Validate and auto-fix with `catalog: .pdf`: `validateSpec(spec, catalog: .pdf)` and `autoFixSpec(spec, catalog: .pdf)`. The PDF catalog has no actions, so there are no `hostActions` to pass.
 - Render with `JSONRenderPDFView(spec:)` from `JSONRenderPDF` instead of a `FormSession`, and throttle re-renders while the stream runs ([Streaming a PDF document](/json-render-swift/streaming/#streaming-a-pdf-document)).
 
-The demo switches between the two with a `GenerationKind` enum (`.form` or `.document`) that supplies the catalog, custom rules and host actions for each run. [PDF Quick Start](/json-render-swift/pdf/quick-start/) walks through rendering a document.
+[PDF Quick Start](/json-render-swift/pdf/quick-start/) walks through rendering a document.
+
+## Generating screens
+
+Screens and apps use the same pipeline as forms, with the screen catalog:
+
+- Build the instructions with `bridge.systemPrompt(customRules:catalog: .screen)`, announcing your host actions in `customRules`.
+- Validate and auto-fix with `catalog: .screen`, passing your `hostActions`.
+- Render the `FormSession` with `JSONRenderView(session:)` and `.jsonRenderRegistry(.screen)`. An edit sends the live state, which includes the navigation state.
+
+The demo switches between the three with a `GenerationKind` enum (`.form`, `.document` or `.screen`) that supplies the catalog, custom rules and host actions for each run. [Generating Screens](/json-render-swift/guides/generating-screens/) covers the screen prompt and its validation.
 
 ## Next
 
