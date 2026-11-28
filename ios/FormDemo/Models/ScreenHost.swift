@@ -81,6 +81,9 @@ final class ScreenHost {
     /// its `loading` flag); a reset (``attach(_:)``) forgets every load, so a load from before it
     /// never writes again.
     @ObservationIgnored private var loads: [String: Int] = [:]
+    /// Loads in flight per `loading` flag pointer: lists with the same parent share one flag, which
+    /// stays `true` until the last of their loads ends. A reset forgets the counts with the loads.
+    @ObservationIgnored private var loadingFlags: [String: Int] = [:]
     @ObservationIgnored private var nextLoadID = 0
     @ObservationIgnored private var nextEntryID = 0
 
@@ -107,6 +110,7 @@ final class ScreenHost {
         log = []
         pages = [:]
         loads = [:]
+        loadingFlags = [:]
         let actions = session.actions
         actions.register("submit") { [weak self] params, _ in
             self?.record("submit", params: params, note: "Data received", systemImage: "paperplane")
@@ -190,7 +194,8 @@ final class ScreenHost {
     /// `statePath` param, else the array repeated by (or inside) the element whose `endReached`
     /// runs `loadMore`. Items are copies of the list's first items, each with a repeat key no other
     /// item has (``newKey(for:page:taken:)``). While it loads, a boolean `loading` next to the array
-    /// is `true` (cleared when it ends, is cancelled or fails); a `cursor` string next to it is set
+    /// is `true` (cleared when it ends, is cancelled or fails, and only once no other list's load
+    /// that shares the flag is still running); a `cursor` string next to it is set
     /// to the last new key, `nextPage` is incremented and `hasMore` turns `false` on the last page.
     /// One load per list at a time; a load writes only while it is the list's current one (no reset
     /// since it started).
@@ -213,19 +218,30 @@ final class ScreenHost {
         let store = session.store
         let loading = parent + "/loading"
         let hasLoading = store.value(at: loading)?.boolValue != nil
-        if hasLoading { store.set(true, at: loading) }
+        if hasLoading {
+            loadingFlags[loading, default: 0] += 1
+            store.set(true, at: loading)
+        }
+        /// This load is over: whether it was the last one using the flag (which then clears).
+        func releasesFlag() -> Bool {
+            guard hasLoading else { return false }
+            let remaining = (loadingFlags[loading] ?? 1) - 1
+            loadingFlags[loading] = remaining > 0 ? remaining : nil
+            return remaining <= 0
+        }
         do {
             try await Task.sleep(for: loadDelay)
         } catch {
             // Cancelled (the list left the screen): clear the flag, unless a reset happened since.
-            if hasLoading, isCurrent() { store.set(false, at: loading) }
+            if isCurrent(), releasesFlag() { store.set(false, at: loading) }
             throw error
         }
+        // After a reset the counts are gone with the loads: nothing to release.
         guard isCurrent() else { return }
 
         let items = store.value(at: pointer)?.arrayValue ?? []
         guard !items.isEmpty else {
-            if hasLoading { store.set(false, at: loading) }
+            if releasesFlag() { store.set(false, at: loading) }
             record("loadMore", params: params, note: "\(pointer) is empty: nothing to copy", systemImage: "arrow.down.circle")
             return
         }
@@ -237,7 +253,7 @@ final class ScreenHost {
             return .object(object)
         }
         var writes: [(pointer: String, value: JSONValue?)] = [(pointer, .array(items + added))]
-        if hasLoading { writes.append((loading, false)) }
+        if releasesFlag() { writes.append((loading, false)) }
         if store.value(at: parent + "/cursor")?.stringValue != nil, let key = list.key, let last = added.last?[key] {
             writes.append((parent + "/cursor", last))
         }

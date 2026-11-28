@@ -235,6 +235,42 @@ struct ScreenModeTests {
         #expect(ids(second).count == 6, "the list loads again")
     }
 
+    /// Two lists whose arrays share a parent share its `loading` flag: one list's load ending
+    /// (finished or cancelled) leaves the flag set while the other's is still in flight, and the
+    /// last one to end clears it.
+    @Test(arguments: [false, true])
+    func listsSharingALoadingFlagKeepItUntilTheLastLoadEnds(firstIsCancelled: Bool) async throws {
+        let controller = makeController()
+        let host = try #require(controller.screen)
+        controller.load(Spec(json: [
+            "root": "column",
+            "elements": [
+                "column": ["type": "VStack", "children": ["first", "second"]],
+                "first": ["type": "List", "repeat": ["statePath": "/feed/first", "key": "id"], "children": ["row"]],
+                "second": ["type": "List", "repeat": ["statePath": "/feed/second", "key": "id"], "children": ["row"]],
+                "row": ["type": "Text", "props": ["content": ["$item": "id"]], "children": []],
+            ],
+            "state": ["feed": ["first": [["id": "a"]], "second": [["id": "b"]], "loading": false]],
+        ]))
+        let session = controller.session
+        host.loadDelay = firstIsCancelled ? .seconds(30) : .milliseconds(300)
+        let first = Task { try await host.loadMore(["statePath": "/feed/first"], session: session) }
+        try await waitUntil({ loading(session) == .bool(true) }, "the first load starts")
+        host.loadDelay = .seconds(30)
+        let second = Task { try await host.loadMore(["statePath": "/feed/second"], session: session) }
+        try await Task.sleep(for: .milliseconds(50))
+
+        if firstIsCancelled { first.cancel() }
+        _ = await first.result
+        let firstCount = session.store.value(at: "/feed/first")?.arrayValue?.count
+        #expect(firstCount == (firstIsCancelled ? 1 : 4))
+        #expect(loading(session) == .bool(true), "the second list is still loading")
+
+        second.cancel()
+        _ = await second.result
+        #expect(loading(session) == .bool(false), "the last load to end clears the flag")
+    }
+
     @Test func hostActionsReachTheLog() async throws {
         let controller = makeController()
         let host = try #require(controller.screen)
