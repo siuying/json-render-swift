@@ -15,7 +15,7 @@ The bridge holds three catalogs: the SwiftUI forms catalog (the default), the Sw
 1. `bridge.systemPrompt()` returns the instructions: the output format, every component and action in the catalog, and the rules.
 2. `bridge.buildUserPrompt(_:currentSpec:state:)` wraps the user's request, adding the current form when you're editing one.
 3. The model streams JSONL patches. `SpecStreamCompiler` turns them into specs ([Streaming](/json-render-swift/streaming/)).
-4. `bridge.validateSpec(_:hostActions:catalog:)` checks the result against the catalog, and `bridge.autoFixSpec(_:catalog:)` repairs common structural mistakes.
+4. `bridge.validateSpec(_:hostActions:hostValidators:catalog:)` checks the result against the catalog, and `bridge.autoFixSpec(_:catalog:)` repairs common structural mistakes.
 
 ```swift
 let bridge = try JSONRenderBridge()
@@ -25,7 +25,7 @@ let input = try await bridge.buildUserPrompt("A sign-up form for a climbing gym"
 let report = try await bridge.validateSpec(spec)
 ```
 
-`JSONRenderBridge` is an actor, so every call is `try await`. Create one bridge and reuse it: initialization evaluates about 330 KB of JavaScript. The system prompt doesn't change between requests with the same rules, so cache it too.
+`JSONRenderBridge` is an actor, so every call is `try await`. Create one bridge and reuse it: initialization evaluates about 340 KB of JavaScript. The system prompt doesn't change between requests with the same rules, so cache it too.
 
 ## Choosing a catalog
 
@@ -73,9 +73,9 @@ The script (`scripts/gen-system-prompt.ts`) writes `catalog.prompt()`, `screenCa
 | `VISIBILITY` | Truthiness, `not`, `eq`/`neq`/`gt`/`gte`/`lt`/`lte`, arrays, `$and`, `$or`, `true`/`false`. |
 | `ACTIONS` | The `on` binding shape, arrays of bindings, `confirm`, and each catalog action with its params. |
 | `EDITING` | What to output when the user message contains `CURRENT UI STATE`: only the changing patches, how to append a child, `replace` for props, `remove` for elements. |
-| `RULES` | The 11 form rules, then your custom rules, numbered. |
+| `RULES` | The 11 form rules, the chart rule, then your custom rules, numbered. |
 
-The forms prompt never mentions `repeat` or `$item`, which the forms renderer doesn't expand (a test checks this).
+The forms prompt never mentions `repeat` or `$item` (a test checks this): the forms catalog doesn't declare them, although `JSONRenderView` renders a `repeat` in any spec. Generate lists with the [screen catalog](#the-screen-prompt).
 
 ### Rules
 
@@ -93,7 +93,7 @@ The 11 built-in rules (`swiftUIFormRules` in `schema.ts`) tell the model to:
 10. Use only the listed components, props and actions, and omit unneeded optional props instead of sending `null`.
 11. Keep element keys unique, short and descriptive.
 
-`customRules` are appended as rules 12, 13 and so on. Use them for product conventions ("Always ask for a phone number") and to announce [host actions](/json-render-swift/guides/custom-actions-and-validators/#announce-the-action-to-the-model) the catalog doesn't list.
+A twelfth rule (`chartRules` in `charts.ts`) says which chart fits which data. `customRules` are appended as rules 13, 14 and so on. Use them for product conventions ("Always ask for a phone number") and to announce [host actions](/json-render-swift/guides/custom-actions-and-validators/#announce-the-action-to-the-model) the catalog doesn't list.
 
 The bridge passes only `customRules` and `mode` to `catalog.prompt()` (plus `catalog`, which selects the catalog). Core's other prompt options, such as a replacement opening line (`system`) or extra edit modes (`editModes`), aren't exposed.
 
@@ -191,10 +191,11 @@ The `EDITING` section of the system prompt tells the model what to do with `CURR
 
 ## Validate and auto-fix the result
 
-A finished spec can still be wrong: an unknown component, a prop of the wrong type, a dangling child key, `visible` inside `props`. `validateSpec(_:hostActions:catalog:)` reports these without throwing:
+A finished spec can still be wrong: an unknown component, a prop of the wrong type, a dangling child key, `visible` inside `props`. `validateSpec(_:hostActions:hostValidators:catalog:)` reports these without throwing:
 
 ```swift
 let report = try await bridge.validateSpec(spec, hostActions: ["log"])   // forms
+let screen = try await bridge.validateSpec(screenSpec, catalog: .screen)  // screens
 let document = try await bridge.validateSpec(pdfSpec, catalog: .pdf)     // PDF
 for issue in report.issues {
     print(issue.severity, issue.code ?? "", issue.path ?? "", issue.message)
@@ -210,7 +211,7 @@ It runs these passes:
 4. With `catalog: .pdf`, the fillable form fields are checked for duplicate and invalid names and options.
 5. With `catalog: .screen`, navigation is checked (code `navigation`): `NavigationDestination`s and `Tab`s outside their containers, stacks and sheets whose `path` or `isPresented` binds nothing, and routes, tabs and sheets that actions name but the spec doesn't declare. Naming a stack without the route, or a tab view without the tab, is an error; the rest are warnings.
 
-`report.valid` is `false` when any issue is an error. Warnings alone keep it `true`. `hostActions` removes the `unknown_action` warnings for actions your app handles.
+`report.valid` is `false` when any issue is an error. Warnings alone keep it `true`. `hostActions` removes the `unknown_action` warnings for actions your app handles, and `hostValidators` the `unknown_check` warnings for check types your app registers.
 
 `autoFixSpec(_:catalog:)` applies core's `autoFixSpec`: it moves `visible`, `on`, `repeat` and `watch` out of `props` to the element, and removes child keys that point to missing elements. When there is nothing to fix, the result equals the input. Fields the selected catalog ignores (forms: `repeat` and `slots`; PDF: `slots`, `on` and `watch`) and malformed `props` or `children` are kept as they were.
 
@@ -244,13 +245,14 @@ manifest.components   // ["Form", "Section", "VStack", …, "Button"]
 manifest.actions      // ["submit", "resetForm", "setState", …, "openURL"]
 ```
 
-`jsonSchema(strict:catalog:)` returns the spec's JSON Schema as a `JSONValue`. It describes `root`, `elements` (with `type` limited to the catalog's component names) and `state`. Each element lists `type`, `props`, `children` and `visible`, plus `on` and `watch` for forms or `repeat` for PDF. Per-component props aren't in the schema; the system prompt describes them and `validateSpec` checks them.
+`jsonSchema(strict:catalog:)` returns the spec's JSON Schema as a `JSONValue`. It describes `root`, `elements` (with `type` limited to the catalog's component names) and `state`. Each element lists `type`, `props`, `children` and `visible`, plus `on` and `watch` for forms, `on`, `watch` and `repeat` for screens, or `repeat` for PDF. Per-component props aren't in the schema; the system prompt describes them and `validateSpec` checks them.
 
 `strict: true` throws `JSONRenderBridgeError.javaScript`. Strict structured-output schemas need every object to list fixed keys with `additionalProperties: false`, but `elements` and `state` are maps keyed by names the model chooses, so a strict schema could only allow an empty `elements` map. Generate with the system prompt and the JSONL stream; use the schema for tooling and documentation.
 
 ## Next
 
 - [Generating with OpenAI](/json-render-swift/guides/openai/): these steps end to end with the Responses API.
+- [Generating Screens](/json-render-swift/guides/generating-screens/): the screen prompt, navigation checks and prompt size.
 - [PDF Quick Start](/json-render-swift/pdf/quick-start/): generate and render a document.
 - [Streaming](/json-render-swift/streaming/): compile and render the reply.
 - [Custom Actions and Validators](/json-render-swift/guides/custom-actions-and-validators/): announce host actions with custom rules.

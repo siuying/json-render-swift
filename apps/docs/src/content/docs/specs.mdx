@@ -61,7 +61,7 @@ The tree comes from `children` lists, not from nesting: `form` lists `main`, and
 | `visible` | condition | Shows the element only while the condition holds. See [Visibility](/json-render-swift/visibility/). |
 | `on` | object | Event name to action binding (or an array of bindings). See [Actions](/json-render-swift/actions/). |
 | `watch` | object | State pointer to action binding (or an array), run when the value at the pointer changes. See [Watchers](/json-render-swift/watchers/). |
-| `repeat` | object | `{ "statePath": "/array", "key"?: "id" }`: renders `children` once per array item. PDF renderer only. See [Repeat](/json-render-swift/data-binding/#repeat-item-and-index). |
+| `repeat` | object | `{ "statePath": "/array", "key"?: "id" }`: renders `children` once per array item. Declared by the screen and PDF catalogs. See [Repeat](/json-render-swift/data-binding/#repeat-item-and-index). |
 
 `visible`, `on`, `watch` and `repeat` are siblings of `props`, never inside it. Validation config (`checks`, `validateOn`, `enabled`) is the exception: it lives in `props` of input components. See [Validation](/json-render-swift/validation/).
 
@@ -79,7 +79,7 @@ The tree comes from `children` lists, not from nesting: `form` lists `main`, and
 ```
 
 <Aside type="note" title="repeat and slots">
-`repeat` (render children once per array item) is expanded by the PDF renderer and ignored by the forms renderer, which renders a repeat element's children once with no item scope. The forms validator ignores the field and warns about `$item`, `$index` and `$bindItem` in props. Named `slots` are unsupported by both renderers: they are parsed and ignored, the validator skips them, and `Spec.json` keeps them, so they survive a round trip.
+`repeat` (render children once per array item) is expanded by `JSONRenderView` and by the PDF renderer. The screen and PDF catalogs declare it; the forms catalog doesn't, so the forms prompt never teaches it, and the forms validator ignores the field and warns about `$item`, `$index` and `$bindItem` in props, although a forms spec that uses it still renders. Named `slots` are unsupported by both renderers: they are parsed and ignored, the validator skips them, and `Spec.json` keeps them, so they survive a round trip.
 </Aside>
 
 ## Why the map is flat

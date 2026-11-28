@@ -1,11 +1,11 @@
 ---
 title: Rendering
-description: How JSONRenderView turns a FormSession's spec into native SwiftUI views, which renderers ship in the standard registry, and how to replace them.
+description: How JSONRenderView turns a FormSession's spec into native SwiftUI views, which renderers ship in the standard and screen registries, how to replace them, and the render limits.
 ---
 
 import { Aside } from "@astrojs/starlight/components";
 
-This page covers what happens between `session.spec` and the views on screen: the view you embed, how each element renders, the 15 standard renderers, and how to override them.
+This page covers what happens between `session.spec` and the views on screen: the view you embed, how each element renders, the standard renderers, how to override them, and the render limits.
 
 ## JSONRenderView
 
@@ -25,7 +25,7 @@ On every body evaluation it:
 - renders `session.spec?.root` through the internal `ElementView`. With no root (an empty or not-yet-streamed spec) it renders nothing.
 - injects the `FormSession` into the SwiftUI environment, so every element view reads the same session.
 - presents an alert when a `showAlert` action sets `session.alert`, with a single **OK** button.
-- presents the confirmation dialog for an action binding's `confirm` (`session.confirmation`). The confirm button uses `confirmLabel` (default "Confirm") and becomes destructive for `variant: "danger"`; the cancel button uses `cancelLabel` (default "Cancel"). Dismissing the alert any other way counts as cancel. While a `Sheet` of the spec is presented, the sheet presents these instead, over itself.
+- presents the confirmation dialog for an action binding's `confirm` (`session.confirmation`). The confirm button uses `confirmLabel` (default "Confirm") and becomes destructive for `variant: "danger"`; the cancel button uses `cancelLabel` (default "Cancel"). Dismissing the alert any other way counts as cancel. While a `Sheet` of the spec is presented, the topmost sheet over the view that asked presents these instead, over itself; a dialog waits while that sheet is still in a transition.
 - hands the handlers installed with `.onJSONRenderAction` to `session.actions`, and gives the session the environment's `openURL` action for the `openURL` built-in.
 
 Because the last two happen when `JSONRenderView` evaluates its body, handlers attached with `.onJSONRenderAction` and the `openURL` built-in only work once a `JSONRenderView` for the session has rendered. Before that, the session has no view handlers and `openURL` logs a warning. Handlers registered with `session.actions.register(_:handler:)` work without a view. See [Custom Actions and Validators](/json-render-swift/guides/custom-actions-and-validators/).
@@ -72,9 +72,9 @@ None of these steps throws. Malformed props, wrong types and dangling keys degra
 | `Slider` | `Slider` | Range defaults to `0...1`; snaps to `step`. Emits `change` once, when a drag ends. Disabled when `minimum == maximum`. |
 | `Button` | `Button` | Emits `press`. `role`, `style` and `systemImage` map to SwiftUI. Shows a spinner and disables itself while one of its `press` actions is in `session.runningActions`. |
 
-[Catalog](/json-render-swift/catalog/) lists every prop each component accepts.
+The registry also has `BarChart`, `LineChart`, `AreaChart` and `PieChart`, drawn with Swift Charts; see [Charts](/json-render-swift/charts/). [Catalog](/json-render-swift/catalog/) lists every prop each component accepts.
 
-`ComponentRegistry.screen` starts from these renderers, adds the [screen components](/json-render-swift/screens/components/) (`ScrollView`, `Grid`, `Card`, `Markdown`, `Image`, …), accepts spacing tokens in `VStack` and `HStack`, adds `weight`, `alignment` and `lineLimit` to `Text` and `fullWidth` to `Button`, and applies the style modifiers. Render screen specs with it: `.jsonRenderRegistry(.screen)`.
+`ComponentRegistry.screen` starts from these renderers, adds the [screen components](/json-render-swift/screens/components/) (`ScrollView`, `Grid`, `Card`, `Markdown`, `Image`, …), accepts spacing tokens in `VStack` and `HStack`, adds `weight`, `alignment` and `lineLimit` to `Text` and `fullWidth` to `Button`, and applies the style modifiers. Render screen specs with it: `.jsonRenderRegistry(.screen)`. A `JSONRenderView` that renders a session with it also gives the session screen semantics: the navigation components and actions, and a `submit` that validates the screen it is on ([Navigation actions](/json-render-swift/actions/#navigation-actions)).
 
 ### Errors under fields
 

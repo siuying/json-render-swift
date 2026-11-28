@@ -235,7 +235,7 @@ Hosts can still override the new renderer per screen with `.jsonRenderComponent(
 
 ## Add an action
 
-Add an entry to `actionDefinitions` in `catalog.ts` with a Zod `params` schema and a `description` that shows the params. The prompt's `ACTIONS` section lists it, `validateSpec` type-checks its params instead of warning `unknown_action`, and `catalogManifest().actions` includes it. Add the name to `ARCHITECTURE_ACTIONS` in `test/catalog.test.ts`.
+Add an entry to `actionDefinitions` in `catalog.ts` (or, for an action only screens have, `screenActionDefinitions` in `screen-navigation.ts`) with a Zod `params` schema and a `description` that shows the params. The prompt's `ACTIONS` section lists it, `validateSpec` type-checks its params instead of warning `unknown_action`, and `catalogManifest().actions` includes it. Add the name to `ARCHITECTURE_ACTIONS` in `test/catalog.test.ts`.
 
 The Swift runtime still needs something to run. Either register a host handler (`.onJSONRenderAction` or `session.actions.register`), or implement it as a built-in in `ActionDispatcher` inside the SDK. An action the model can use but no app handles is logged and ignored at runtime.
 
@@ -243,7 +243,7 @@ If only your app handles the action, you don't need a catalog change: announce i
 
 ## Add a rule
 
-Rules in `swiftUIFormRules` (`schema.ts`) apply to every app that uses the bundle. Change them, rebuild the bridge and regenerate the prompt sample.
+Rules in `swiftUIFormRules` (`schema.ts`, the forms prompt) and `swiftUIScreenRules` (`screen-schema.ts`, the screen prompt) apply to every app that uses the bundle. Change them, rebuild the bridge and regenerate the prompt sample.
 
 For app-specific guidance, pass `customRules` to `systemPrompt(customRules:)` instead. Custom rules need no rebuild and are numbered after the built-in ones.
 
@@ -280,7 +280,7 @@ The prompt lists the check types in the catalog's `checkTypes`, and `validateSpe
 
 ## The PDF catalog
 
-`pdf.ts` defines the second catalog: the 14 document components (`pdfComponentDefinitions`) plus the fillable form-field components from `pdf-forms.ts` (`pdfFormComponentDefinitions`) and the charts from `charts.ts` (`pdfChartComponentDefinitions`), the prompt rules (`pdfDocumentRules`, `pdfNativeRules`, `pdfFormRules`), a spec schema with `state`, and a document prompt template (`pdfDocumentPrompt`). It declares no actions. All of its components are drawn natively by `JSONRenderPDF`, and `PDFBridgeTests` fails if `catalogManifest(catalog: .pdf).components` differs from `PDFRenderer.componentTypes`.
+`pdf.ts` defines the PDF catalog: the 14 document components (`pdfComponentDefinitions`) plus the fillable form-field components from `pdf-forms.ts` (`pdfFormComponentDefinitions`) and the charts from `charts.ts` (`pdfChartComponentDefinitions`), the prompt rules (`pdfDocumentRules`, `pdfNativeRules`, `pdfFormRules`), a spec schema with `state`, and a document prompt template (`pdfDocumentPrompt`). It declares no actions. All of its components are drawn natively by `JSONRenderPDF`, and `PDFBridgeTests` fails if `catalogManifest(catalog: .pdf).components` differs from `PDFRenderer.componentTypes`.
 
 To change the PDF prompt, edit `pdfDocumentPrompt` or pass `customRules`, then run `gen:prompt` and review `docs/system-prompt-pdf.sample.txt`. `pnpm --filter @json-render/swift gen:pdf-stream` rewrites `fixtures/pdf/statement.jsonl`, the statement example as a model would stream it.
 

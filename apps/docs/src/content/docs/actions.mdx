@@ -7,7 +7,7 @@ import ActionTable from "../../components/ActionTable.astro";
 
 import { Aside } from "@astrojs/starlight/components";
 
-Actions are what a form does: write state, validate and submit, show an alert, or call your app. This page covers the `on` field, the binding format, every built-in action, confirmations, follow-ups and host handlers.
+Actions are what a form or screen does: write state, validate and submit, show an alert, navigate, or call your app. This page covers the `on` field, the binding format, every built-in action, confirmations, follow-ups and host handlers.
 
 ## The `on` field
 
@@ -41,8 +41,18 @@ Actions are what a form does: write state, validate and submit, show an alert, o
 | `TextField`, `SecureField` | `change`, `submit` | `change` after every edit; `submit` when the user presses Return. |
 | `Toggle`, `Picker`, `DatePicker`, `Stepper` | `change` | After each committed change. |
 | `Slider` | `change` | Once, when a drag ends. |
+| `BarChart`, `LineChart`, `AreaChart`, `PieChart` | `press` | A bar, point or slice is tapped ([Charts](/json-render-swift/charts/)). |
 
-Containers and display components emit no events. `validateSwiftUISpec` warns about bindings for events a component never emits.
+The screen catalog adds events on these components:
+
+| Component | Events | When |
+|---|---|---|
+| `Card` | `press` | The card is tapped. |
+| `List` | `press`, `delete`, `refresh`, `endReached` | A row is tapped; a row is swiped to delete; the list is pulled to refresh; the last row appears ([Lists and Repeat](/json-render-swift/screens/lists/)). |
+| `LazyVStack`, `LazyHStack`, `LazyVGrid` | `endReached` | The last row, item or cell appears. |
+| `NavigationLink` | `press` | The link is tapped, before it pushes its route. |
+
+Other containers and display components emit no events. `validateSwiftUISpec` warns about bindings for events a component never emits.
 
 ## Binding format
 
@@ -172,7 +182,7 @@ Sets `session.alert`, which `JSONRenderView` presents as an alert with an OK but
 
 Opens `url` with the SwiftUI `openURL` environment action of the `JSONRenderView`. A missing or unparsable `url`, or a session that isn't rendered by a `JSONRenderView`, logs a warning and does nothing.
 
-Register a handler named `showAlert` or `openURL` to replace the built-in behaviour, for example to open links in an in-app browser.
+Register a handler named `showAlert` or `openURL` to replace the built-in behaviour, for example to open links in an in-app browser. The `openURL` action isn't filtered by [`JSONRenderURLPolicy`](/json-render-swift/screens/hosting/#links-and-urls), which applies to links tapped in `Markdown` content; a handler is the place to restrict what the action opens.
 
 ### Navigation actions
 
@@ -233,7 +243,7 @@ When a binding has an `onError`, the error counts as handled: the `onError` foll
 
 - `{ "set": { pointer: value } }` writes each value in one state change. Values are written as given, not resolved as expressions. In `onError`, the string `"$error.message"` is replaced with the error's `localizedDescription`.
 - `{ "action", "params"? }` runs another binding, with the same param resolution, `confirm` and follow-ups as any other.
-- `{ "navigate": … }` isn't supported by the SwiftUI runtime. It is logged and ignored.
+- `{ "navigate": … }` isn't supported by the SwiftUI runtime. It is logged and ignored. To navigate after an action in a screen, use a navigation action as the follow-up, such as `{ "action": "dismiss" }`.
 
 ## Host handlers
 

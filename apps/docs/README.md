@@ -68,6 +68,10 @@ Options go in an MDX comment on the line before a fence, or in the `annotations`
 `skip` still parses the block and checks its structure; it only skips catalog validation (for
 example, a host component the catalog doesn't have).
 
+## Wording
+
+`packages/swift/test/docs-wording.test.ts`, also part of `pnpm test`, reads the site content, every `README.md` in the repository and the Swift doc comments, and fails on a comparison with another library or renderer. The pages describe what the package does. A legitimate mention (naming where a definition comes from) goes in the test's `ALLOWED` list with its reason.
+
 ## Base path and links
 
 The site is built with `base: "/json-render-swift"`, so it is served from `/json-render-swift/`.

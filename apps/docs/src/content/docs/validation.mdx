@@ -204,7 +204,8 @@ A `ValidationFunction` is `@Sendable (_ value: JSONValue?, _ args: [String: JSON
 ## Validating from Swift
 
 ```swift
-// Validate every visible field; true when all pass. This is what `submit` does.
+// Validate every visible field; true when all pass. This is what `submit` does in a
+// session without screen semantics; with them, `submit` validates the fields of its scope.
 let ok = session.validateAll()
 
 // Validate one field.

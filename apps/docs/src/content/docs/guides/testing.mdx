@@ -34,6 +34,8 @@ pnpm test           # pnpm check:bridge and check:contract, then vitest
 
 The vitest suites cover the forms, screen and PDF catalogs, the prompts (including the checked-in samples in `docs/`), the stream compiler, validation, and the bridge bundle evaluated in a bare `node:vm` context. A prompt test fails when `docs/system-prompt*.sample.txt` is stale; regenerate the samples with `pnpm --filter @json-render/swift gen:prompt`.
 
+Three more suites check this documentation: `docs-examples.test.ts` validates every JSON example the site shows against the catalog of its page, `docs-catalog.test.ts` checks the component reference entries against the catalogs, and `docs-wording.test.ts` fails on comparisons with other renderers in the site, the READMEs and the Swift doc comments. `apps/docs/README.md` describes the example and reference checks.
+
 ## Demo app
 
 ```bash

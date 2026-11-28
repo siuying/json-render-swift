@@ -177,6 +177,10 @@ The demo's `GenerationController` also gives every run an id and checks it after
 `SpecStreamCompiler` is `Sendable` and all its methods are `async`, but patches must be applied to the session on the main actor. Run the loop in a `@MainActor` context, as above.
 </Aside>
 
+## Streaming a screen
+
+A screen or an app streams the same way as a form. Prompt the model with `systemPrompt(catalog: .screen)`, compile its output with `makeStreamCompiler()`, and assign each spec to the `FormSession` of a `JSONRenderView` that uses `.jsonRenderRegistry(.screen)`. The loop and the state rules above apply unchanged. `fixtures/screens/dashboard.jsonl` is a screen recorded as a stream. [Generating Screens](/json-render-swift/guides/generating-screens/) covers the prompt and validation, and [Build Your First Screen](/json-render-swift/screens/first-screen/) streams one end to end.
+
 ## Streaming a PDF document
 
 The compiler is catalog-agnostic: it applies JSON Patches to a spec without knowing which catalog the spec is for. A model prompted with `systemPrompt(catalog: .pdf)` streams the same JSONL, and `makeStreamCompiler()` compiles it with no changes. `fixtures/pdf/statement.jsonl` is the statement document as a stream; note the state patches right after the elements that read them:
