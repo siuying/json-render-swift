@@ -23,9 +23,17 @@ import SwiftUI
 ///     })
 /// ```
 ///
-/// The policy applies to ``Source/markdownLink`` (links tapped in `Markdown` content). The
-/// `openURL` action itself is not filtered: a host handler or ``FormSession/urlOpener`` decides
-/// what it opens.
+/// The policy applies to ``Source/markdownLink`` (links tapped in `Markdown` content) and
+/// ``Source/image`` (the `url` of an `Image`). Images have their own allow-list: only `https`
+/// by default, optionally limited to some hosts:
+///
+/// ```swift
+/// JSONRenderView(session: session)
+///     .jsonRenderURLPolicy(JSONRenderURLPolicy(allowedImageHosts: ["images.example.com"]))
+/// ```
+///
+/// The `openURL` action itself is not filtered: a host handler or ``FormSession/urlOpener``
+/// decides what it opens.
 public struct JSONRenderURLPolicy: Sendable {
     /// Where a URL comes from. More sources may be added; `switch` over them with a `default`.
     public struct Source: RawRepresentable, Hashable, Sendable, ExpressibleByStringLiteral, CustomStringConvertible {
@@ -44,46 +52,74 @@ public struct JSONRenderURLPolicy: Sendable {
         /// A link in `Markdown` content, tapped by the user. An allowed link runs the spec's
         /// `openURL` action.
         public static let markdownLink: Self = "markdownLink"
+
+        /// The `url` of an `Image`. An allowed URL is fetched with the environment's
+        /// ``JSONRenderImageLoader``; any other decision shows the image's failure state.
+        public static let image: Self = "image"
     }
 
     /// What to do with a URL.
     public enum Decision: Sendable, Hashable {
-        /// Use the URL (for a Markdown link: run the `openURL` action).
+        /// Use the URL (for a Markdown link: run the `openURL` action; for an image: load it).
         case allow
         /// Ignore the URL: nothing opens and a warning is logged (`JSONRenderSwiftUI` subsystem).
         case reject
-        /// The policy took care of the URL itself; nothing else happens.
+        /// The policy took care of the URL itself; nothing else happens (an image shows its
+        /// failure state).
         case handled
     }
 
     /// A custom decision: called on the main actor for each URL with where it comes from.
     public typealias Decide = @MainActor @Sendable (_ url: URL, _ source: Source) -> Decision
 
-    /// Schemes (lowercase) the scheme-based policy allows.
+    /// Schemes (lowercase) the scheme-based policy allows for links.
     public let allowedSchemes: Set<String>
+    /// Schemes (lowercase) the scheme-based policy allows for ``Source/image`` URLs.
+    public let allowedImageSchemes: Set<String>
+    /// Hosts (lowercase) images may load from, each with its subdomains; `nil` allows any host.
+    public let allowedImageHosts: Set<String>?
     private let decide: Decide?
 
-    /// Allows URLs whose scheme is in `allowedSchemes` (compared case-insensitively) and
-    /// rejects the rest.
-    public init(allowedSchemes: Set<String> = ["http", "https", "mailto"]) {
+    /// Allows links whose scheme is in `allowedSchemes` and images whose scheme is in
+    /// `allowedImageSchemes` (both compared case-insensitively), and rejects the rest. When
+    /// `allowedImageHosts` is set, images also need a host in it or a subdomain of one
+    /// (`"example.com"` allows `cdn.example.com`). Image URLs without a host are rejected.
+    public init(
+        allowedSchemes: Set<String> = ["http", "https", "mailto"],
+        allowedImageSchemes: Set<String> = ["https"],
+        allowedImageHosts: Set<String>? = nil
+    ) {
         self.allowedSchemes = Set(allowedSchemes.map { $0.lowercased() })
+        self.allowedImageSchemes = Set(allowedImageSchemes.map { $0.lowercased() })
+        self.allowedImageHosts = allowedImageHosts.map { Set($0.map { $0.lowercased() }) }
         decide = nil
     }
 
     /// Decides each URL with `decide`.
     public init(_ decide: @escaping Decide) {
         allowedSchemes = []
+        allowedImageSchemes = []
+        allowedImageHosts = nil
         self.decide = decide
     }
 
-    /// The default policy: `http`, `https` and `mailto` are allowed.
+    /// The default policy: links with `http`, `https` and `mailto`, images with `https` from
+    /// any host.
     public static let standard = JSONRenderURLPolicy()
 
     /// The decision for `url` from `source`.
     @MainActor
     public func decision(for url: URL, from source: Source) -> Decision {
         if let decide { return decide(url, source) }
-        guard let scheme = url.scheme?.lowercased(), allowedSchemes.contains(scheme) else { return .reject }
+        guard let scheme = url.scheme?.lowercased() else { return .reject }
+        guard source == .image else { return allowedSchemes.contains(scheme) ? .allow : .reject }
+        guard allowedImageSchemes.contains(scheme), let host = url.host()?.lowercased(), !host.isEmpty else {
+            return .reject
+        }
+        if let allowedImageHosts,
+           !allowedImageHosts.contains(where: { host == $0 || host.hasSuffix("." + $0) }) {
+            return .reject
+        }
         return .allow
     }
 

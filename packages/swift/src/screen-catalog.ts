@@ -233,10 +233,11 @@ const displayComponents = {
     props: z.object({
       systemName: z.string().nullish(),
       name: z.string().nullish(),
+      url: z.string().nullish(),
       contentMode: z.enum(["fit", "fill"]).nullish(),
     }),
     description:
-      'A picture scaled to its frame: an SF Symbol (systemName) or an image bundled with the app (name). Remote URLs are not supported. contentMode "fit" (default) shows all of it, "fill" covers the frame; size it with frame (e.g. { "maxWidth": "fill", "maxHeight": 180 }) and round it with cornerRadius.',
+      'A picture scaled to its frame, from one source: an SF Symbol (systemName), an image bundled with the app (name) or a remote image (url, https only). A url shows a placeholder while it loads; if it fails, the systemName symbol (when also set) or a "photo" symbol. contentMode "fit" (default) shows all of it, "fill" covers the frame; size it with frame (e.g. { "maxWidth": "fill", "maxHeight": 180 }) and round it with cornerRadius.',
     example: {
       systemName: "photo",
       contentMode: "fit",

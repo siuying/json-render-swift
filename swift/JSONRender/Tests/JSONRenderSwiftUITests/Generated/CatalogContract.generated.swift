@@ -545,6 +545,7 @@ enum GeneratedContract {
             props: [
                 "systemName": [],
                 "name": [],
+                "url": [],
                 "contentMode": ["fit", "fill"],
             ],
             events: [],
@@ -907,7 +908,7 @@ enum GeneratedContract {
         "Markdown": "{\"content\":\"By continuing you accept the [terms](https://example.com/terms).\",\"style\":\"footnote\"}",
         "Label": "{\"title\":\"Free delivery\",\"systemImage\":\"shippingbox\",\"style\":\"largeTitle\"}",
         "Icon": "{\"name\":\"checkmark.circle.fill\",\"style\":\"title\",\"foreground\":\"success\"}",
-        "Image": "{\"systemName\":\"photo\",\"name\":\"Sample\",\"contentMode\":\"fit\",\"frame\":{\"maxWidth\":80,\"maxHeight\":80}}",
+        "Image": "{\"systemName\":\"photo\",\"name\":\"Sample\",\"url\":\"Sample\",\"contentMode\":\"fit\",\"frame\":{\"maxWidth\":80,\"maxHeight\":80}}",
         "Badge": "{\"label\":\"New\",\"tone\":\"success\"}",
         "ProgressView": "{\"value\":{\"$state\":\"/order/progress\"},\"total\":1,\"label\":\"Preparing\",\"style\":\"linear\"}",
         "LabeledContent": "{\"label\":\"Guests\",\"value\":{\"$template\":\"${/form/guests} people\"}}",

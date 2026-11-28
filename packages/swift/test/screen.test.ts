@@ -175,6 +175,67 @@ describe("screen catalog", () => {
   });
 });
 
+describe("Image sources", () => {
+  const image = (props: Record<string, unknown>) =>
+    validate(screen({ root: { type: "Image", props, children: [] } }, { photo: { url: "https://example.com/a.jpg" } }));
+
+  it("accepts one of systemName, name or url, and systemName as a fallback", () => {
+    for (const props of [
+      { systemName: "photo" },
+      { name: "Hero" },
+      { url: "https://images.example.com/a.jpg" },
+      { url: "https://images.example.com/a.jpg", systemName: "person.crop.circle" },
+      { name: "Hero", systemName: "sparkles" },
+      { url: { $state: "/photo/url" }, frame: { maxWidth: "fill", maxHeight: 180 }, accessibilityLabel: "Photo" },
+    ]) {
+      expect(image(props), JSON.stringify(props)).toEqual({ valid: true, issues: [] });
+    }
+  });
+
+  it("rejects name together with url", () => {
+    expect(image({ name: "Hero", url: "https://example.com/a.jpg" })).toEqual({
+      valid: false,
+      issues: [
+        {
+          severity: "error",
+          code: "props",
+          path: "/elements/root/props/url",
+          message: 'Element "root" (Image) sets both name and url; use one (add systemName for a fallback symbol).',
+        },
+      ],
+    });
+  });
+
+  it("warns about an Image with no source", () => {
+    const result = image({ contentMode: "fit", url: null });
+    expect(result.valid).toBe(true);
+    expect(result.issues).toEqual([
+      {
+        severity: "warning",
+        code: "props",
+        path: "/elements/root/props",
+        message: 'Element "root" (Image) has no systemName, name or url; it shows a placeholder symbol.',
+      },
+    ]);
+  });
+
+  it("warns about literal urls that are not https", () => {
+    for (const url of ["http://example.com/a.jpg", "file:///etc/passwd", "data:image/png;base64,AAAA", "/a.jpg", "https://", "javascript:alert(1)"]) {
+      const result = image({ url });
+      expect(result.valid, url).toBe(true);
+      expect(result.issues.map((i) => [i.severity, i.code, i.path]), url).toEqual([
+        ["warning", "props", "/elements/root/props/url"],
+      ]);
+      expect(result.issues[0]!.message, url).toContain("is not an https URL");
+    }
+    expect(image({ url: "HTTPS://EXAMPLE.COM/A.JPG" }).issues).toEqual([]);
+  });
+
+  it("refuses a non-string url", () => {
+    expect(image({ url: 42 }).valid).toBe(false);
+  });
+});
+
 describe("repeat", () => {
   const list = (repeat: unknown, rowProps: Record<string, unknown> = { content: { $item: "title" } }) =>
     screen(
@@ -391,7 +452,7 @@ describe("screen prompt", () => {
     expect(prompt).toContain("never put one inside a ScrollView or stack");
   });
 
-  it("teaches repeat, item scopes, keys, lists and loading more, but not remote images", () => {
+  it("teaches repeat, item scopes, keys, lists and loading more", () => {
     expect(prompt).toContain('REPEAT (the element-level "repeat" field):');
     for (const expression of ['{ "$item": "title" }', '{ "$index": true }', '{ "$bindItem": "done" }']) {
       expect(prompt).toContain(expression);
@@ -401,7 +462,14 @@ describe("screen prompt", () => {
     expect(prompt).toContain("on.endReached");
     expect(prompt).toContain("Never put a List inside a ScrollView");
     expect(screenPromptExampleJsonl).toContain('"repeat":{"statePath":"/order/lines","key":"id"}');
-    expect(prompt).toContain("Remote URLs are not supported");
+  });
+
+  it("teaches https-only remote images with a fallback symbol", () => {
+    expect(prompt).toContain("a remote image (url, https only)");
+    expect(prompt).toContain("Only https URLs load");
+    expect(prompt).toContain("never invent image URLs");
+    expect(prompt).not.toContain("Remote URLs are not supported");
+    expect(prompt).not.toContain("cannot load URLs");
   });
 
   it("leaves the forms prompt without repeat", () => {

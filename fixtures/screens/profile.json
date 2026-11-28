@@ -15,9 +15,11 @@
     "avatar-image": {
       "type": "Image",
       "props": {
+        "url": { "$state": "/user/avatarURL" },
         "systemName": "person.crop.circle.fill",
-        "contentMode": "fit",
+        "contentMode": "fill",
         "frame": { "minWidth": 96, "maxWidth": 96, "minHeight": 96, "maxHeight": 96 },
+        "cornerRadius": "full",
         "foreground": "accent",
         "accessibilityLabel": "Profile photo"
       },
@@ -76,7 +78,14 @@
     }
   },
   "state": {
-    "user": { "name": "Ada Park", "role": "Product designer", "teamSize": 6, "email": "ada@example.com", "phone": "+1 555 0100" },
+    "user": {
+      "name": "Ada Park",
+      "role": "Product designer",
+      "avatarURL": "https://raw.githubusercontent.com/siuying/json-render-swift/master/assets/avatar.png",
+      "teamSize": 6,
+      "email": "ada@example.com",
+      "phone": "+1 555 0100"
+    },
     "ui": { "following": false }
   }
 }

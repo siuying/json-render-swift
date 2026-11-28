@@ -454,6 +454,43 @@ function structuralView(spec: Record<string, unknown>, profile: Profile): Spec {
  *    declare; errors for a push or link naming a literal stack without the literal route, and a
  *    selectTab naming a literal TabView without the literal tab
  */
+/**
+ * The source props of a screen `Image`: `name` and `url` are alternatives (the renderer would
+ * ignore `name`), an Image with no source shows a placeholder, and a literal `url` that isn't
+ * https never loads with the default URL policy. `systemName` may accompany either as the
+ * fallback symbol.
+ */
+function imageSourceIssues(key: string, props: Record<string, unknown>): SwiftUISpecIssue[] {
+  const has = (prop: string) => props[prop] !== undefined && props[prop] !== null;
+  const issues: SwiftUISpecIssue[] = [];
+  if (has("name") && has("url")) {
+    issues.push({
+      severity: "error",
+      message: `Element "${key}" (Image) sets both name and url; use one (add systemName for a fallback symbol).`,
+      path: pointer(["elements", key, "props", "url"]),
+      code: "props",
+    });
+  }
+  if (!has("systemName") && !has("name") && !has("url")) {
+    issues.push({
+      severity: "warning",
+      message: `Element "${key}" (Image) has no systemName, name or url; it shows a placeholder symbol.`,
+      path: pointer(["elements", key, "props"]),
+      code: "props",
+    });
+  }
+  const url = props.url;
+  if (typeof url === "string" && !/^https:\/\/[^/?#\s]+/i.test(url)) {
+    issues.push({
+      severity: "warning",
+      message: `Element "${key}" (Image) url "${url.slice(0, 80)}" is not an https URL; only https images load by default, so it shows the failure state.`,
+      path: pointer(["elements", key, "props", "url"]),
+      code: "props",
+    });
+  }
+  return issues;
+}
+
 export function validateSpecForCatalog(
   catalog: Catalog,
   spec: unknown,
@@ -652,6 +689,9 @@ export function validateSpecForCatalog(
         ),
       );
       const known = shapeKeys(def.props);
+      if (element.type === "Image" && known?.includes("url")) {
+        issues.push(...imageSourceIssues(key, props));
+      }
       if (known) {
         for (const prop of Object.keys(props)) {
           if (!known.includes(prop)) {
