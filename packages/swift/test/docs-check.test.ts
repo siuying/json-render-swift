@@ -150,6 +150,30 @@ describe("docs example checker: formerly missed examples fail", () => {
     const [ok] = swiftJsonLiterals(valid);
     expect(checkExample({ source: "test", code: ok!.code, catalog: "swiftui", directive: ok!.directive })).toEqual([]);
   });
+
+  it("(l) an escaped backslash before ( in an escaped one-line literal is no interpolation", () => {
+    const swift = String.raw`let spec = try Spec(jsonString: "{\"root\":\"t\",\"elements\":{\"t\":{\"type\":\"Bogus\",\"props\":{\"content\":\"C:\\\\(x)\"},\"children\":[]}}}")`;
+    const [literal] = swiftJsonLiterals(swift);
+    expect(literal?.directive.kind).toBe("snapshot");
+    expect(JSON.parse(literal!.code).elements.t.props.content).toBe(String.raw`C:\(x)`);
+    const failures = checkExample({ source: "test", code: literal!.code, catalog: "swiftui", directive: literal!.directive });
+    expect(failures.join("\n")).toMatch(/\/elements\/t\/type: Invalid option/);
+    // An unescaped \( is interpolation, after an escaped backslash too: not a literal.
+    expect(swiftJsonLiterals(String.raw`let spec = try Spec(jsonString: "{\"root\":\"\(name)\"}")`)).toEqual([]);
+    expect(swiftJsonLiterals(String.raw`let spec = try Spec(jsonString: "{\"root\":\"\\\(name)\"}")`)).toEqual([]);
+  });
+
+  it("(m) a copy or a move to the end of an array (-) appends, as add does", () => {
+    const base = { root: "t", elements: { t: text("Hi") }, state: { rows: ["a", "b"], spare: "c" } };
+    const copied = applyPatches([{ op: "copy", from: "/state/spare", path: "/state/rows/-" }], base);
+    expect(copied.diagnostics).toEqual([]);
+    expect(copied.spec.state).toEqual({ rows: ["a", "b", "c"], spare: "c" });
+    const moved = applyPatches([{ op: "move", from: "/state/spare", path: "/state/rows/-" }], base);
+    expect(moved.diagnostics).toEqual([]);
+    expect(moved.spec.state).toEqual({ rows: ["a", "b", "c"] });
+    // `-` names no item to read from or replace.
+    expect(applyPatches([{ op: "copy", from: "/state/rows/-", path: "/state/spare" }], base).diagnostics.join("\n")).toContain("is not an array index");
+  });
 });
 
 describe("docs example checker: kinds", () => {

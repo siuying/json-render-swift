@@ -654,8 +654,8 @@ function lookup(doc: unknown, path: string): { found: boolean; value?: unknown }
 
 /**
  * Why `path` names no location `op` can write in `doc`, if it doesn't: a token below an array
- * that isn't a canonical index (`-` only as the last token of an `add`, an append). Below an
- * object any token is a key, `-` included.
+ * that isn't a canonical index (`-` only as the last token of an `add`, `copy` or `move`
+ * destination, an append). Below an object any token is a key, `-` included.
  */
 function arrayTokenIssue(doc: unknown, path: string, op: string): string | undefined {
   const tokens = pointerTokens(path);
@@ -663,7 +663,7 @@ function arrayTokenIssue(doc: unknown, path: string, op: string): string | undef
   for (const [index, token] of tokens.entries()) {
     const last = index === tokens.length - 1;
     if (Array.isArray(current)) {
-      if (last && token === "-" && op === "add") return undefined;
+      if (last && token === "-" && ["add", "copy", "move"].includes(op)) return undefined;
       if (!ARRAY_INDEX.test(token)) return `"${token}" in ${path} is not an array index (the parent is an array)`;
       current = current[Number(token)];
     } else if (isRecord(current)) {
@@ -864,6 +864,19 @@ function unescapeSwift(content: string): string {
 }
 
 /**
+ * Whether the content of a non-raw Swift string literal interpolates: an unescaped `\(`. Escape
+ * sequences are scanned in order, so an escaped backslash (`\\`) followed by `(` stays literal.
+ */
+function interpolates(content: string): boolean {
+  for (let index = 0; index < content.length; index++) {
+    if (content[index] !== "\\") continue;
+    if (content[index + 1] === "(") return true;
+    index++; // the escaped character
+  }
+  return false;
+}
+
+/**
  * JSON literals in Swift code: string literals whose content starts with `{` or `[` — raw
  * `#"…"#` strings, multi-line `"""…"""` strings (raw or without interpolation), and ordinary
  * one-line `"…"` strings without interpolation (escapes resolved) that are passed to one of the
@@ -876,7 +889,7 @@ export function swiftJsonLiterals(code: string): SwiftJsonLiteral[] {
   const lineAt = (index: number) => code.slice(0, index).split("\n").length;
   const add = (content: string, start: number, raw: boolean, escaped = false) => {
     if (!/^\s*[[{]/.test(content)) return;
-    if (!raw && content.includes("\\(")) return; // interpolated: not a literal
+    if (!raw && interpolates(content)) return; // interpolated: not a literal
     const json = raw ? content : escaped ? unescapeSwift(content) : content.replace(/\\(["\\])/g, "$1");
     // The code before the literal on its line decides what it is passed to.
     const before = code.slice(code.lastIndexOf("\n", start - 1) + 1, start);
