@@ -76,7 +76,7 @@ This tutorial builds an order-tracking screen in five steps: a hand-written spec
 
 2. ### Render it
 
-   Load the spec into a `FormSession` and render it with `JSONRenderView`. `.jsonRenderRegistry(.screen)` installs the screen components and applies the style props; without it, the view uses the forms components and draws nothing for `Card`, `Badge` and the other screen-only types.
+   Load the spec into a `FormSession` and render it with `JSONRenderView`. `.jsonRenderRegistry(.screen)` installs the screen components and applies the style props; without it, the view uses the forms components and draws nothing for `Card`, `Badge` and the other screen-only types (in DEBUG builds, a caption naming the unknown type).
 
    ```swift title="OrderScreen.swift"
    import JSONRenderSwiftUI
@@ -182,7 +182,7 @@ This tutorial builds an order-tracking screen in five steps: a hand-written spec
        .jsonRenderRegistry(.screen)
    ```
 
-   The drilldown fixture is the same pattern grown into a small app: a list that pushes a task screen, with an add button that presents a sheet.
+   The drilldown fixture is the same pattern grown into a small app: a list that pushes a task screen, an Add button in the toolbar that appends a task, and an Edit button on the task screen that presents a sheet.
 
    <Screenshots>
      <Screenshot name="screens/drilldown.png" alt="A Tasks list with two rows that push a task screen, and an add button in the toolbar" caption="fixtures/screens/drilldown.json" width={200} />

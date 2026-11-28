@@ -130,7 +130,7 @@ A `Sheet` is a child of the screen that presents it, but it is not laid out ther
 
 Open it with `present` and close it with `dismiss` (from inside the sheet, or naming it with `sheet`; a name no `Sheet` has is refused). Dismissing, by `dismiss`, a swipe down or the Escape key, clears every binding that keeps the sheet up in one change: a bound `isPresented` becomes `false` and a bound `item` `null`. What the sheet held is dropped when it closes: typed text, errors (a sheet's fields have their own, which a closed sheet never shows again), and actions still running from it, unless the action closed the sheet itself (`[dismiss, save]` saves). Presenting it again starts afresh.
 
-A confirmation or alert appears over the topmost sheet of the window whose button asked for it, however the sheets are nested (a full-screen cover over a sheet included), once that topmost sheet has finished presenting. A button that presents a sheet and then asks for a confirmation gets it over the new sheet; confirming runs the action with the sheet still open.
+A confirmation or alert appears over the topmost sheet presented from the `JSONRenderView` whose button asked for it, however the sheets are nested (a full-screen cover over a sheet included), once that topmost sheet has finished presenting; with no sheet presented, the view itself shows it. A button that presents a sheet and then asks for a confirmation gets it over the new sheet; confirming runs the action with the sheet still open.
 
 `style` is `"sheet"` (the default), `"fullScreenCover"` (iOS; a sheet elsewhere) or `"popover"`. `detents` `["medium", "large"]` make a half-height sheet on iPhone.
 

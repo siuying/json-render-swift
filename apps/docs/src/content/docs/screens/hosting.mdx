@@ -196,7 +196,7 @@ What follows for a host:
 - Put confirmations for destructive or paid actions in your handler, not only in the spec.
 - Register an `openURL` handler if generated specs may contain links (see above).
 - State is shared with the model on follow-up prompts when you pass it to `buildUserPrompt(_:currentSpec:state:)`. Leave it out, or remove sensitive values first, if users type things the model shouldn't see.
-- Validate generated specs with `bridge.validateSpec(_:hostActions:catalog:)` and send the issues back to the model, or auto-fix them. The renderer doesn't need a valid spec (it skips what it can't render), so validation is for quality, not safety.
+- Validate generated specs with `bridge.validateSpec(_:hostActions:hostValidators:catalog:)` and send the issues back to the model, or auto-fix them. The renderer doesn't need a valid spec (it skips what it can't render), so validation is for quality, not safety.
 
 ## Next
 
