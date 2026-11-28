@@ -63,7 +63,7 @@ Contents: [Overview](#overview) · [Spec model](#spec-model) · [Expressions and
 | Path | Contents |
 |---|---|
 | `specs/*.json`, `*.jsonl` | hand-authored form specs; the demo app bundles them as offline examples |
-| `screens/*.json`, `*.jsonl` | hand-authored `swiftui-screen` specs, validated by the TS tests and rendered by the Swift tests |
+| `screens/*.json`, `*.jsonl` | hand-authored `swiftui-screen` specs, validated by the TS tests and rendered by the Swift tests; the demo app bundles them as the Screens mode's offline examples |
 | `charts/*.json` | chart specs rendered by the SwiftUI and PDF chart tests |
 | `parity/*.json` | generated: expected results from `@json-render/core` |
 | `pdf/*.json`, `pdf/reference/` | PDF specs and upstream reference renders |
@@ -908,10 +908,12 @@ code `navigation`: as errors (`valid: false`) a push or link naming a literal st
   presented (a full-screen cover hides the sheet or view under it) stays registered but not ready
   (`dialogPresenterDisappeared`). Releasing the view's state withdraws it (on the next main-actor turn). A chain started by a view (a button, a row,
   a link, refresh) carries its root in a task-local `DialogOrigin`, recorded with the dialog it asks for; the host's
-  own requests have none and use the root registered last. The presenter of a dialog is the topmost of its root:
-  starting at the root, the registered presenter of a sheet the plan presents directly under the current one, then
-  under that one, and so on, whatever the readiness of those in between, and through a presented sheet with no presenter once its grace period is over (a full-screen cover can release the content of the sheet under it) (a full-screen cover takes the sheet under it
-  off screen, so that sheet stops being ready while the cover is up). Only the topmost's readiness counts: the dialog
+  own requests have none and use the last registered root that is ready, else the root registered last (as does a
+  request whose root is gone). The presenter of a dialog is the topmost of its root: starting at the root, the
+  registered presenter of a sheet the plan presents directly under the current one, then under that one, and so on,
+  whatever the readiness of those in between (a full-screen cover takes the sheet under it off screen, so that sheet
+  stops being ready while the cover is up), and through a presented sheet with no presenter once its grace period is
+  over (a full-screen cover can release the content of the sheet under it). Only the topmost's readiness counts: the dialog
   waits (no presenter) while it is not ready: a sheet presenter mid-transition (iOS: until its view controller's
   `viewDidAppear`, and again from `viewWillDisappear`), or a sheet that state presents whose content hasn't
   registered yet, for `presentationGrace` (1 s) after it was presented; a sheet that never shows stops holding dialogs
@@ -1157,6 +1159,7 @@ contract is `docs/PDF.md`; fillable AcroForm fields are `docs/PDF-FORMS.md`. It 
     swiping a sheet away, the tab bar, a link and the back button, a sidebar on a compact width, a toolbar menu, a
     full-screen cover) is covered by `ios/FormDemoUITests/NavigationUITests` on the demo app, launched with a screen
     spec in `JSONRENDER_SCREEN_FIXTURE` (the app then shows only that spec, `ScreenFixtureView`).
+    `ScreenModeUITests` cover the demo's Screens mode.
   - SwiftUI's `TabView` uses `UITab`s on iOS 27 and view controllers on iOS 26.1; the hosted tab test drives either
     through the tab bar controller's delegate.
   - A path change made while a stack's pop transition runs is dropped by SwiftUI; the session rebuilds the stack once
@@ -1166,9 +1169,11 @@ contract is `docs/PDF.md`; fillable AcroForm fields are `docs/PDF-FORMS.md`. It 
 
 ## Demo app (`ios/FormDemo`)
 
-An iOS 26 app with two modes: **Form** asks a model (OpenAI or Claude, chosen in Settings) for a form and renders the
-streamed JSONL live; **Document** does the same with the PDF catalog and shows a live PDF preview. The system prompt
+An iOS 26 app with three modes: **Form** asks a model (OpenAI or Claude, chosen in Settings) for a form and renders the
+streamed JSONL live; **Document** does the same with the PDF catalog and shows a live PDF preview; **Screens** does
+the same with the `swiftui-screen` catalog and `ComponentRegistry.screen`, handles the screen's host actions
+(`ScreenHost`), and runs a spec that brings its own navigation full screen. The system prompt
 comes from the bridge and the user prompt from `buildUserPrompt`, so follow-up prompts edit the current spec. API keys
 come from the Keychain (entered in Settings), else the `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` environment
-variables. Offline examples (`fixtures/specs`, `fixtures/pdf`) and a recorded stream work without a key. Details:
-`ios/README.md`.
+variables. Offline examples (`fixtures/specs`, `fixtures/pdf`, `fixtures/screens`) and recorded streams work without a
+key. Details: `ios/README.md`.
