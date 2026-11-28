@@ -40,7 +40,7 @@ struct NavigationPropertyTests {
         var random = Random(state: UInt64(seed) &* 0x2545_F491 &+ 7)
         let rows = JSONValue.array(Self.ids.filter { _ in random.chance(60) }.map { ["id": .string($0)] })
         var seedPath: JSONValue = random.chance(30) ? [NavigationTests.entry("a")] : []
-        let session = FormSession(spec: Self.appSpec(path: seedPath, rows: rows))
+        let session = FormSession(spec: Self.appSpec(path: seedPath, rows: rows), screenSemantics: true)
         /// Every value typed, with the lifetime it was typed into.
         var typed: [(lifetime: InstanceLifetime, value: JSONValue)] = []
         var retained: [(lifetime: InstanceLifetime, write: (JSONValue) -> Void)] = []
@@ -184,7 +184,7 @@ struct NavigationPropertyTests {
             return key
         }
         let root = node(0)
-        let session = FormSession(spec: screenSpec(elements, root: root, state: .object(state)))
+        let session = FormSession(spec: screenSpec(elements, root: root, state: .object(state)), screenSemantics: true)
         let spec = session.spec!
         let plan = session.renderPlan
         let live = session.store.peek(at: "") ?? [:]

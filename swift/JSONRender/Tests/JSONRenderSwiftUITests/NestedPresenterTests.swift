@@ -36,7 +36,7 @@ struct NestedPresenterTests {
     /// screen, so it stops being ready), the topmost presenter shows the dialog once it is ready.
     @Test(arguments: nestedCases)
     func theTopmostPresenterShowsDialogsOverAnyPresentations(_ styles: [String]) async {
-        let session = FormSession(spec: Self.nestedSpec(styles))
+        let session = FormSession(spec: Self.nestedSpec(styles), screenSemantics: true)
         let root = PolicyRegistrationID.next()
         session.registerDialogPresenter(DialogPresenter(id: root, root: root, sheet: nil, isReady: true))
         session.store.update(styles.indices.map { ("/ui/s\($0)", JSONValue.bool(true)) })
@@ -72,7 +72,7 @@ struct NestedPresenterTests {
     /// a dismissed sheet's presenter neither shows new dialogs nor keeps one it showed, and the
     /// newest registration of a sheet's content is the one that presents.
     @Test func aDismissedSheetsPresenterNeitherShowsNorKeepsDialogs() async {
-        let session = FormSession(spec: Self.nestedSpec(["sheet"]))
+        let session = FormSession(spec: Self.nestedSpec(["sheet"]), screenSemantics: true)
         let root = PolicyRegistrationID.next(), stale = PolicyRegistrationID.next(), fresh = PolicyRegistrationID.next()
         session.registerDialogPresenter(DialogPresenter(id: root, root: root, sheet: nil, isReady: true))
         session.store.set(true, at: "/ui/s0")
@@ -96,7 +96,7 @@ struct NestedPresenterTests {
     /// A presenter's view disappearing: a covered one (still presented) stays registered, not
     /// ready; a dismissed sheet's is withdrawn.
     @Test func aDisappearingPresenterIsCoveredOrGone() {
-        let session = FormSession(spec: Self.nestedSpec(["sheet", "fullScreenCover"]))
+        let session = FormSession(spec: Self.nestedSpec(["sheet", "fullScreenCover"]), screenSemantics: true)
         let root = PolicyRegistrationID.next(), sheet = PolicyRegistrationID.next(), cover = PolicyRegistrationID.next()
         session.registerDialogPresenter(DialogPresenter(id: root, root: root, sheet: nil, isReady: true))
         session.store.update([("/ui/s0", true), ("/ui/s1", true)])
@@ -117,7 +117,7 @@ struct NestedPresenterTests {
 
     /// The host's own requests (no origin) go to the last root that is on screen.
     @Test func hostRequestsGoToTheLastRootOnScreen() {
-        let session = FormSession(spec: Self.nestedSpec(["sheet"]))
+        let session = FormSession(spec: Self.nestedSpec(["sheet"]), screenSemantics: true)
         let shown = PolicyRegistrationID.next(), hidden = PolicyRegistrationID.next()
         session.registerDialogPresenter(DialogPresenter(id: shown, root: shown, sheet: nil, isReady: true))
         session.registerDialogPresenter(DialogPresenter(id: hidden, root: hidden, sheet: nil, isReady: true))
@@ -131,7 +131,7 @@ struct NestedPresenterTests {
     /// cover still presents, and the walk never falls back to the view under both (presenting
     /// there would take the sheet and the cover down).
     @Test func aCoverPresentsWhenTheSheetUnderItHasNoPresenter() async throws {
-        let session = FormSession(spec: Self.nestedSpec(["sheet", "fullScreenCover"]))
+        let session = FormSession(spec: Self.nestedSpec(["sheet", "fullScreenCover"]), screenSemantics: true)
         let root = PolicyRegistrationID.next(), cover = PolicyRegistrationID.next()
         session.registerDialogPresenter(DialogPresenter(id: root, root: root, sheet: nil, isReady: true))
         session.store.update([("/ui/s0", true), ("/ui/s1", true)])

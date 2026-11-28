@@ -220,7 +220,7 @@ public final class FormSession {
         planningLimits = renderLimits
         let seed = spec?.state ?? .object([:])
         initialState = seed
-        if let spec { repeatDeclarations.declare(spec) }
+        if let spec { repeatDeclarations.declare(spec, screenSemantics: hasScreenSemantics) }
         store = StateStore(initialState: seed)
         // Before any host observer, so they see the session reconciled with each change.
         store.sessionHook = { [weak self] change in self?.stateDidChange(change) }
@@ -229,8 +229,13 @@ public final class FormSession {
     }
 
     /// A view rendering the session with a screen registry committed it (``hasScreenSemantics``).
+    /// Gaining them re-plans: from then on a `NavigationStack` plans its path's screens and a
+    /// `Sheet` its content only while presented.
     func gainScreenSemantics() {
+        guard !hasScreenSemantics else { return }
         hasScreenSemantics = true
+        if let spec = storedSpecValue { repeatDeclarations.declare(spec, screenSemantics: true) }
+        planDidChange()
     }
 
     // MARK: Spec updates
@@ -243,7 +248,7 @@ public final class FormSession {
         let newSeed = spec?.state ?? .object([:])
         if spec?.root != oldSpec?.root {
             repeatDeclarations = RepeatDeclarations()
-            if let spec { repeatDeclarations.declare(spec) }
+            if let spec { repeatDeclarations.declare(spec, screenSemantics: hasScreenSemantics) }
             renderPlanCache = nil
             generation += 1
             cancelWatchers { _ in true }
@@ -260,7 +265,7 @@ public final class FormSession {
             rebuildPlan()
             return
         }
-        if let spec { repeatDeclarations.declare(spec) }
+        if let spec { repeatDeclarations.declare(spec, screenSemantics: hasScreenSemantics) }
         // Undetermined declarations stream over every array, equal seeds included.
         if newSeed != initialState || !repeatDeclarations.isComplete {
             let merged = StateMerge.merge(
@@ -474,9 +479,10 @@ public final class FormSession {
     /// and `submit` act for the screen it is on, and a chain from a repeat item or a navigation
     /// boundary (a pushed screen, a sheet, a tab, a split-view column) halts once something else
     /// retires that instance (a pop, a dismissal, the stream removing its tab). An element inside a
-    /// repeat or a navigation boundary with no planned instance dispatches nothing
-    /// (``rendersOnlyAsInstance(_:in:)``); any other element dispatches, planned or not, as it
-    /// always did.
+    /// repeat, or with screen semantics inside a navigation boundary, with no planned instance
+    /// dispatches nothing (``rendersOnlyAsInstance(_:in:screenSemantics:)``); any other element
+    /// dispatches, planned or not, as it always did. Without screen semantics the navigation
+    /// components' names are ordinary element types here.
     public func emit(_ event: String, from elementKey: String, datum: JSONValue? = nil) async {
         guard let spec = storedSpecValue, let bindings = spec.elements[elementKey]?.on[event] else { return }
         let plan = renderPlan
@@ -484,7 +490,7 @@ public final class FormSession {
             await run(bindings, as: lifetime(at: plan.path(to: instance)), datum: datum)
             return
         }
-        guard !Self.rendersOnlyAsInstance(elementKey, in: spec) else {
+        guard !Self.rendersOnlyAsInstance(elementKey, in: spec, screenSemantics: hasScreenSemantics) else {
             Logger.jsonRender.info("\(event, privacy: .public) from \(elementKey, privacy: .public): no instance is planned; ignored")
             return
         }
@@ -492,12 +498,15 @@ public final class FormSession {
     }
 
     /// Whether `key` renders only as an instance of a repeat item or inside a navigation boundary:
-    /// it is a `NavigationDestination` or a `Tab`, or one of the elements whose children lead to it
-    /// (in the element graph, through any parent) repeats them or is a `Sheet`, a
-    /// `NavigationDestination`, a `Tab` or a `NavigationSplitView` (whose children are its columns).
-    static func rendersOnlyAsInstance(_ key: String, in spec: Spec) -> Bool {
-        let screens: Set<String> = [NavigationElements.sheet, NavigationElements.destination, NavigationElements.tab, NavigationElements.splitView]
-        if let type = spec.elements[key]?.type, type == NavigationElements.destination || type == NavigationElements.tab { return true }
+    /// one of the elements whose children lead to it (in the element graph, through any parent)
+    /// repeats them, or with `screenSemantics` it is a `NavigationDestination` or a `Tab`, or one of
+    /// those elements is a `Sheet`, a `NavigationDestination`, a `Tab` or a `NavigationSplitView`
+    /// (whose children are its columns).
+    static func rendersOnlyAsInstance(_ key: String, in spec: Spec, screenSemantics: Bool) -> Bool {
+        let screens: Set<String> = screenSemantics
+            ? [NavigationElements.sheet, NavigationElements.destination, NavigationElements.tab, NavigationElements.splitView]
+            : []
+        if screenSemantics, let type = spec.elements[key]?.type, type == NavigationElements.destination || type == NavigationElements.tab { return true }
         var parents: [String: [String]] = [:]
         for (parent, element) in spec.elements {
             for child in element.children { parents[child, default: []].append(parent) }
@@ -531,8 +540,8 @@ public final class FormSession {
 
     /// Runs `bindings` as a chain of the instance whose lifetime is `lifetime` (see
     /// ``emit(_:from:origin:datum:)``); `false` when it halted. Nothing runs once the lifetime ended.
-    /// A chain from a repeat item or a route entry, or from inside a navigation boundary (a `Sheet`,
-    /// a `Tab`, a split-view column), acts for its instance (``actsAsInstance(_:)``,
+    /// A chain from a repeat item or a route entry, or with screen semantics from inside a
+    /// navigation boundary (a `Sheet`, a `Tab`, a split-view column), acts for its instance (``actsAsInstance(_:)``,
     /// ``ActionOrigin``): it halts once something else ends that lifetime (a pop, a dismissal, the
     /// stream removing its tab).
     @discardableResult

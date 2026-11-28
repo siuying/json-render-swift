@@ -28,7 +28,7 @@ struct BoundaryLifetimeTests {
 
     /// A chain from a tab, suspended, then the tab is streamed away: nothing more of it runs.
     @Test func aChainOfATabRemovedByTheStreamHalts() async {
-        let session = FormSession(spec: Self.tabSpec())
+        let session = FormSession(spec: Self.tabSpec(), screenSemantics: true)
         let gate = Gate()
         session.actions.register("wait") { _, _ in await withCheckedContinuation { gate.continuations.append($0) } }
         let chain = Task { await session.emit("press", from: "go") }
@@ -41,7 +41,7 @@ struct BoundaryLifetimeTests {
 
     /// Switching tabs retires nothing: the chain goes on.
     @Test func aChainOfATabGoesOnAcrossATabSwitch() async {
-        let session = FormSession(spec: Self.tabSpec())
+        let session = FormSession(spec: Self.tabSpec(), screenSemantics: true)
         let gate = Gate()
         session.actions.register("wait") { _, _ in await withCheckedContinuation { gate.continuations.append($0) } }
         let chain = Task { await session.emit("press", from: "go") }
@@ -55,7 +55,7 @@ struct BoundaryLifetimeTests {
     /// A watcher shared by two tabs runs for the tab it started from (the first in render order);
     /// once that tab is streamed away its chain halts, though the other tab still shows it.
     @Test func aWatcherSharedByTwoTabsHonoursTheTabItStartedFrom() async {
-        let session = FormSession(spec: Self.tabSpec())
+        let session = FormSession(spec: Self.tabSpec(), screenSemantics: true)
         let gate = Gate()
         session.actions.register("wait") { _, _ in await withCheckedContinuation { gate.continuations.append($0) } }
         session.store.set(1, at: "/x")
@@ -91,7 +91,7 @@ struct BoundaryLifetimeTests {
     /// column is hidden.
     @Test func aChainOfAColumnHaltsOnlyOnceTheColumnLeavesThePlan() async {
         for removeColumn in [false, true] {
-            let session = FormSession(spec: Self.splitSpec())
+            let session = FormSession(spec: Self.splitSpec(), screenSemantics: true)
             let gate = Gate()
             session.actions.register("wait") { _, _ in await withCheckedContinuation { gate.continuations.append($0) } }
             let chain = Task { await session.emit("press", from: "go") }

@@ -50,7 +50,10 @@ extension FormSession {
     /// The plan with other limits than ``renderLimits`` (not cached; for diagnostics and tests).
     func renderPlan(limits: RenderLimits) -> RenderPlan {
         guard !limits.plansLike(planningLimits) else { return renderPlan }
-        return RenderPlan(spec: spec, state: store.peek(at: "") ?? .object([:]), limits: limits, childPolicies: planningPolicies)
+        return RenderPlan(
+            spec: spec, state: store.peek(at: "") ?? .object([:]), limits: limits, childPolicies: planningPolicies,
+            screenSemantics: hasScreenSemantics
+        )
     }
 
     /// Builds the plan from the current spec, limits, policy and state, and updates the
@@ -60,7 +63,8 @@ extension FormSession {
         let spec = storedSpecValue
         // Unobserved copies: views never depend on the plan as a whole.
         let plan = RenderPlan(
-            spec: spec, state: store.peek(at: "") ?? .object([:]), limits: planningLimits, childPolicies: planningPolicies
+            spec: spec, state: store.peek(at: "") ?? .object([:]), limits: planningLimits, childPolicies: planningPolicies,
+            screenSemantics: hasScreenSemantics
         )
         notePresentations(from: renderPlanCache, to: plan)
         renderPlanCache = plan

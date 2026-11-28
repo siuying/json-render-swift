@@ -2,14 +2,14 @@ import Foundation
 import Testing
 import JSONRenderSwiftUI
 
-/// Plain forms behave exactly as before repeats existed: six scripted scenarios
+/// Plain forms behave exactly as before repeats existed: seven scripted scenarios
 /// (``PlainFormProbes``, public API only) produce traces equal to the ones recorded from the
 /// `fdc07f2` build. Change, blur and submit validation, a throwing submit with `onError`, a scoped
 /// reset, hidden fields, a same-root streamed update with local edits, a spec with the same
 /// document assigned again, watchers, confirmations with follow-ups, state observation, fields
 /// kept across a new root, a submit inside a `Form` with a required field beside it, a
-/// watcher's 20-step async workflow, a submit with a `scope` param, and host actions named
-/// like the screen catalog's navigation actions.
+/// watcher's 20-step async workflow, a submit with a `scope` param, host actions named like the
+/// screen catalog's navigation actions, and custom elements named `Tab` and `Sheet`.
 @Suite("Plain form compatibility")
 @MainActor
 struct PlainFormCompatibilityTests {
@@ -68,6 +68,30 @@ struct PlainFormCompatibilityTests {
             #expect(line == expected, "step \(index)")
         }
     }
+
+    /// Custom components named `Tab` and `Sheet` are ordinary elements in a plain form: a `Tab`
+    /// outside the render plan dispatches its events; a `Sheet` nothing presents has its fields
+    /// validated, its watchers fired and its buttons dispatched.
+    @Test func elementsNamedLikeNavigationMatchTheBaseline() async throws {
+        let trace = try await PlainFormProbes.navigationNamedElementsTrace()
+        #expect(trace.count == Self.navigationNamedElements.count)
+        for (index, (line, expected)) in zip(trace, Self.navigationNamedElements).enumerated() {
+            #expect(line == expected, "step \(index)")
+        }
+    }
+
+    /// Recorded from `fdc07f2`.
+    static let navigationNamedElements: [String] = [
+        #"initial: /form/name=[]|t=false|v=false /form/note=[]|t=false|v=false state={form:{name:"Ann",note:""},open:false} fields=["name", "note"] calls=[]"#,
+        #"tab pressed: /form/name=[]|t=false|v=false /form/note=[]|t=false|v=false state={form:{name:"Ann",note:""},open:false,tabbed:true} fields=["name", "note"] calls=["tabPressed {name:\"Ann\"}"]"#,
+        #"save pressed: /form/name=[]|t=false|v=false /form/note=[]|t=false|v=false state={form:{name:"Ann",note:""},open:false,savedFrom:"sheet",tabbed:true} fields=["name", "note"] calls=["tabPressed {name:\"Ann\"}", "saved {note:\"\"}"]"#,
+        #"sheet pressed: /form/name=[]|t=false|v=false /form/note=[]|t=false|v=false state={form:{name:"Ann",note:""},open:false,savedFrom:"sheet",tabbed:true} fields=["name", "note"] calls=["tabPressed {name:\"Ann\"}", "saved {note:\"\"}", "sheetPressed {open:false}"]"#,
+        #"note typed: /form/name=[]|t=false|v=false /form/note=[]|t=true|v=true state={form:{name:"Ann",note:"hi"},log:{note:"hi"},open:false,savedFrom:"sheet",tabbed:true} fields=["name", "note"] calls=["tabPressed {name:\"Ann\"}", "saved {note:\"\"}", "sheetPressed {open:false}"]"#,
+        #"note cleared: /form/name=[]|t=false|v=false /form/note=["Note required"]|t=true|v=true state={form:{name:"Ann",note:""},log:{note:""},open:false,savedFrom:"sheet",tabbed:true} fields=["name", "note"] calls=["tabPressed {name:\"Ann\"}", "saved {note:\"\"}", "sheetPressed {open:false}"]"#,
+        #"submit: /form/name=[]|t=true|v=true /form/note=["Note required"]|t=true|v=true state={form:{name:"Ann",note:""},log:{note:""},open:false,savedFrom:"sheet",tabbed:true} fields=["name", "note"] calls=["tabPressed {name:\"Ann\"}", "saved {note:\"\"}", "sheetPressed {open:false}"]"#,
+        #"submit valid: /form/name=[]|t=true|v=true /form/note=[]|t=true|v=true state={form:{name:"Ann",note:"done"},log:{note:"done"},open:false,savedFrom:"sheet",tabbed:true} fields=["name", "note"] calls=["tabPressed {name:\"Ann\"}", "saved {note:\"\"}", "sheetPressed {open:false}", "submit {data:{name:\"Ann\",note:\"done\"}}"]"#,
+        #"validateAll true"#,
+    ]
 
     /// Recorded from `fdc07f2`.
     static let legacySubmitScope: [String] = [

@@ -63,7 +63,7 @@ private struct SheetContent: View {
         let session = context.session
         let path = context.path
         let spec = session.spec
-        let children = session.planNode(at: path).map { ChildSelection.inPlace.children(of: $0, spec: spec) } ?? []
+        let children = session.planNode(at: path).map { ChildSelection.inPlace.children(of: $0, spec: spec, screenSemantics: true) } ?? []
         let ownsNavigation = children.contains { spec?.elements[$0.key]?.type == NavigationElements.stack }
         let items = session.planNode(at: path)?.children.filter { spec?.elements[$0.key]?.type == NavigationElements.toolbarItem } ?? []
         let content = ElementChildren(keys: context.children.keys, parent: path)

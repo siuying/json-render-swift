@@ -277,7 +277,7 @@ struct NavigationSplitViewComponent: View {
 
     var body: some View {
         let session = context.session
-        let columns = session.planNode(at: context.path).map { ChildSelection.inPlace.children(of: $0, spec: session.spec) } ?? []
+        let columns = session.planNode(at: context.path).map { ChildSelection.inPlace.children(of: $0, spec: session.spec, screenSemantics: true) } ?? []
         let path = context.path
         Group {
             if columns.count >= 3 {

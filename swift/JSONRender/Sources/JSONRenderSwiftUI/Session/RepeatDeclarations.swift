@@ -74,8 +74,9 @@ struct RepeatDeclarations: Sendable {
         declare(spec)
     }
 
-    /// Adds the declarations of `spec`'s `repeat` elements reachable from its root.
-    mutating func declare(_ spec: Spec) {
+    /// Adds the declarations of `spec`'s `repeat` elements reachable from its root, and with
+    /// `screenSemantics` (``FormSession/hasScreenSemantics``) its `NavigationStack`s' paths too.
+    mutating func declare(_ spec: Spec, screenSemantics: Bool = true) {
         guard isComplete, spec.hasRepeats, let root = spec.root, spec.elements[root] != nil else { return }
         struct Visit: Hashable {
             let key: String
@@ -90,7 +91,7 @@ struct RepeatDeclarations: Sendable {
             guard let element = spec.elements[visit.key] else { continue }
             var context = visit.context
             var itemContext: Int?
-            if element.type == NavigationElements.stack {
+            if screenSemantics, element.type == NavigationElements.stack {
                 // The path's entries: only the destinations render per entry.
                 guard let node = stackNode(of: element, in: contexts[visit.context]) else {
                     if !isComplete { return }

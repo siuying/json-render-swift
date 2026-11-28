@@ -379,7 +379,8 @@ validation records of per-instance fields are keyed by it), `List` row events an
 `ActionOrigin` (event, row, container and watcher chains), container chains and `endReached` tokens. Views read
 `isLive`, so a view showing an ended lifetime re-renders and picks up a new one. `lifetime(at:)` hands out an already
 ended lifetime for an unplanned path that acts as an instance (`actsAsInstance`: inside a repeat item, a stack's route
-entries included, or inside a navigation boundary: a `Sheet`'s content, a `Tab`, a split-view column), so a view
+entries included, or with [screen semantics](#screen-semantics) inside a navigation boundary: a `Sheet`'s content, a
+`Tab`, a split-view column), so a view
 rendering a removed row, a popped screen, a dismissed sheet or a removed tab once more can't start one.
 
 ### When a lifetime ends
@@ -437,17 +438,18 @@ When a lifetime ends, its unbound values are dropped and every validation record
 
 A `FormField` outside a repeat and outside a `Sheet` is its element's binding to a pointer: `validate(_:)` and
 `fieldDidBlur(_:)` act on that pointer for any such field, even one issued before a new root; views guard their own
-callbacks with their lifetime. A field inside a repeat (a pushed screen included: it is an item of its stack's path) or
-a `Sheet` is per instance, its validation record keyed by its lifetime, and fail-closed: a retained field of a removed
+callbacks with their lifetime. A field inside a repeat (a pushed screen included: it is an item of its stack's path) or,
+with [screen semantics](#screen-semantics), a `Sheet` is per instance, its validation record keyed by its lifetime, and fail-closed: a retained field of a removed
 row, a dismissed sheet or a popped screen validates and marks nothing, even when a new instance renders at the same
 place.
 
 An event of an ended lifetime dispatches nothing, inside a repeat or not; outside a repeat and every navigation
 boundary, a live event runs a plain chain with core's order (params resolve, then confirm). The host's `emit(_:from:)`
 runs as the element's first planned instance (`run(_:as:)`), so it follows the same rules. An element with no planned
-instance dispatches nothing when it renders only as an instance of a repeat item or inside a navigation boundary (it
-is a `NavigationDestination` or a `Tab`, or an element whose children lead to it in the element graph repeats them or
-is a `Sheet`, `NavigationDestination`, `Tab` or `NavigationSplitView`); any other element dispatches, planned or not.
+instance dispatches nothing when it renders only as an instance of a repeat item (an element whose children lead to
+it in the element graph repeats them) or, with [screen semantics](#screen-semantics), inside a navigation boundary (it
+is a `NavigationDestination` or a `Tab`, or such an element is a `Sheet`, `NavigationDestination`, `Tab` or
+`NavigationSplitView`); any other element dispatches, planned or not.
 
 ### Cost
 
@@ -610,14 +612,25 @@ those six names are ordinary host actions whose handlers get the resolved params
 ignored like any unknown action), and `submit` validates every visible field and passes `scope` to its handler like
 any other param, exactly as at `fdc07f2` (`PlainFormCompatibilityTests`, `PlainFormDifferentialTests`). The
 navigation names' destination params count as computed destinations of a detached chain only with screen semantics.
+The same gate decides what the navigation components' type names mean to the session and its views. With screen
+semantics a `NavigationStack` plans its path's screens (its `NavigationDestination` children only as entries), a
+`Sheet` plans its content only while presented and keys its fields per instance, `Sheet` and `ToolbarItem` children
+are attachments rather than laid out, and a `Sheet`'s content, a `NavigationDestination`, a `Tab` and a split-view
+column are navigation boundaries (`actsAsInstance`, `emit`'s off-plan rule, watcher placements, submit scope).
+Without them those names are ordinary element types, as custom components of a plain form: every child plans and
+lays out like any container's, fields are keyed by pointer, and an element outside the plan dispatches unless it
+is inside a repeat. Gaining screen semantics re-plans (`RenderPlan.screenSemantics`; the repeat declarations add
+the stacks' paths). A view decides attachments by its registry's `hasScreenSemantics` or the session's, so a
+screen registry lays them out as attachments from its first render, before its commit gives the session screen
+semantics.
 `FormSession.runningActions` lists host actions in flight (e.g. `"submit"` while its handler awaits).
 `FormSession.perform(_:params:)` runs an action by name from the host.
 
 ### Chains for an instance
 
 An event, `List` row, watcher or container chain from an instance that acts for itself (`actsAsInstance`: inside a
-repeat item, a stack's route entries included, or inside a navigation boundary: a `Sheet`'s content, a `Tab` and what
-it holds, a `NavigationSplitView` column and what it holds) acts through an `ActionOrigin`, which holds that instance's
+repeat item, a stack's route entries included, or with screen semantics inside a navigation boundary: a `Sheet`'s
+content, a `Tab` and what it holds, a `NavigationSplitView` column and what it holds) acts through an `ActionOrigin`, which holds that instance's
 lifetime. A boundary instance stays planned across a tab switch, a hidden column or a re-render; it leaves the plan
 (ending every lifetime in it) only when the spec, a dismissal or a pop removes it, so those chains halt then and only
 then. Outside them all, an event runs a plain chain whose params resolve before the confirmation, as in core. An `ActionOrigin` resolves `$item`/`$index` at each binding, after its
@@ -718,7 +731,8 @@ Multi-screen UI lives in one session and one spec, with navigation as state. Whe
 pointers: a `NavigationStack`'s `path` (an array of `{ id, route, params? }` entries), a `TabView`'s `selection`, a
 `Sheet`'s `isPresented` (or `item`), a sidebar `List`'s `selection`. Navigation therefore streams, binds, resets and is
 observed like any state, and the navigation built-ins are validated writes to it (`FormSession+Navigation`). Component
-type names and helpers: `Navigation/NavigationElements.swift`.
+type names and helpers: `Navigation/NavigationElements.swift`. Everything in this section holds for a session with
+[screen semantics](#screen-semantics); without them the navigation components' names are ordinary element types.
 
 ```mermaid
 flowchart LR

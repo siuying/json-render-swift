@@ -16,19 +16,19 @@ struct NavigationRenderingTests {
             "add": ["type": "Button", "props": ["label": "Add"]],
             "sheet": ["type": "Sheet", "props": ["isPresented": ["$bindState": "/s"]], "children": ["inside"]],
             "inside": ["type": "Text", "props": ["content": "Inside"]],
-        ], state: ["s": false]))
+        ], state: ["s": false]), screenSemantics: true)
         let node = try #require(session.planNode(at: ["root"]))
         #expect(node.children.map(\.key) == ["text", "item", "sheet"])
-        #expect(ChildSelection.inPlace.children(of: node, spec: session.spec).map(\.key) == ["text"])
+        #expect(ChildSelection.inPlace.children(of: node, spec: session.spec, screenSemantics: true).map(\.key) == ["text"])
         #expect(session.lastVisibleRow(of: node, parent: ["root"])?.key == "text", "endReached never waits for an attachment")
         ScreenHosting.mount(session)
     }
 
     @Test func aStacksRootContentExcludesItsEntries() throws {
-        let session = FormSession(spec: NavigationTests.stackSpec(path: [NavigationTests.entry("a")]))
+        let session = FormSession(spec: NavigationTests.stackSpec(path: [NavigationTests.entry("a")]), screenSemantics: true)
         let node = try #require(session.planNode(at: ["stack"]))
         #expect(node.children.map(\.key) == ["home", "detail"])
-        #expect(ChildSelection.rootContent.children(of: node, spec: session.spec).map(\.key) == ["home"])
+        #expect(ChildSelection.rootContent.children(of: node, spec: session.spec, screenSemantics: true).map(\.key) == ["home"])
     }
 
     /// The native selection writes the row's value and dispatches `press` with that row's item.

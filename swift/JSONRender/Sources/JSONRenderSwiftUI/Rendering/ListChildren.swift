@@ -9,6 +9,7 @@ struct ListChildren: View {
     let rows: ListRows
 
     @Environment(FormSession.self) private var session
+    @Environment(\.jsonRenderRegistry) private var registry
 
     /// A visible child, identified by its full path: a `List` flattens the rows of its sections,
     /// so rows of two sections with the same key and item (the same template over arrays sharing
@@ -22,7 +23,7 @@ struct ListChildren: View {
     var body: some View {
         let spec = session.spec
         let visible = node.children.filter {
-            !$0.isAttachment(in: spec) && session.visibleInstance(
+            !$0.isAttachment(in: spec, screenSemantics: registry.hasScreenSemantics || session.hasScreenSemantics) && session.visibleInstance(
                 key: $0.key, item: $0.item, scope: $0.scope, itemFilter: $0.itemFilter, parent: parent, readsItem: false
             ) != nil
         }

@@ -4,10 +4,12 @@ import JSONRenderSwiftUI
 
 /// Seeded random plain forms whose chains use the screen catalog's navigation names (`push`,
 /// `pop`, `popToRoot`, `selectTab`, `present`, `dismiss`) as host actions and pass `scope`- and
-/// `$target`-like params, run through the public API, against a reference of the `fdc07f2`
-/// semantics: every name but the state built-ins and `submit` is a host action whose handler gets
-/// its resolved params exactly (an unhandled one is ignored and the chain goes on), and `submit`
-/// validates every visible field (halting on a failure) whatever its params. The host-handler
+/// `$target`-like params, with custom elements named like its navigation components (containers
+/// around the fields, and an element outside the render plan with a chain), run through the public
+/// API, against a reference of the `fdc07f2` semantics: every name but the state built-ins and
+/// `submit` is a host action whose handler gets its resolved params exactly (an unhandled one is
+/// ignored and the chain goes on), `submit` validates every visible field (halting on a failure)
+/// whatever its params, and every element's events dispatch, planned or not. The host-handler
 /// calls and every field's validation record must match after each step.
 @Suite("Plain forms: differential against the fdc07f2 semantics")
 @MainActor
@@ -28,6 +30,9 @@ struct PlainFormDifferentialTests {
     }
 
     static let hostNames = ["push", "pop", "popToRoot", "selectTab", "present", "dismiss", "custom"]
+    /// Custom element types named like the screen catalog's navigation components: ordinary
+    /// containers and buttons in a plain form.
+    static let navigationTypes = ["Sheet", "Tab", "TabView", "NavigationStack", "NavigationDestination", "NavigationSplitView", "ToolbarItem"]
     static let paramKeys = ["scope", "$target", "stack", "tab", "tabView", "sheet", "route", "count", "id", "item", "params"]
     static let values = ["", "x", "yz"]
 
@@ -149,7 +154,9 @@ struct PlainFormDifferentialTests {
     }
 
     /// One generated form: fields (some behind a flag), buttons with chains, a `Form` nested in a
-    /// `VStack` beside some fields.
+    /// `VStack` beside some fields; the `Form`'s content inside one or two containers of a type
+    /// named like a navigation component, and an element of such a type with a chain that no
+    /// parent lists (outside the render plan).
     static func form(seed: UInt64) -> (spec: Spec, fields: [Field], buttons: [String: [JSONValue]], handled: Set<String>, random: Generator) {
         var random = Generator(state: seed)
         var fields: [Field] = []
@@ -183,7 +190,21 @@ struct PlainFormDifferentialTests {
         elements["inner"] = ["type": "Form", "props": ["title": "Inner"], "children": .array(keys[split...].map { .string($0) })]
         elements["root"] = ["type": "VStack", "children": .array(keys[..<split].map { .string($0) } + ["inner"])]
         let handled = Set((hostNames + ["submit"]).filter { _ in random.int(4) != 0 })
-        let spec = Spec(json: ["root": "root", "elements": .object(elements), "state": ["form": .object(form), "flags": .object(flags)]])
+        // Navigation-named containers around the `Form`'s content, with the props their screen
+        // components read (a sheet nothing presents, an empty path).
+        var content = elements["inner"]?["children"] ?? []
+        for level in 0..<(1 + random.int(2)) {
+            let key = "nav\(level)"
+            elements[key] = ["type": .string(random.pick(navigationTypes)), "props": [
+                "isPresented": false, "path": ["$bindState": "/nav/path"], "route": "r", "value": .string(key), "title": .string(key),
+            ], "children": content]
+            content = [.string(key)]
+        }
+        elements["inner"] = ["type": "Form", "props": ["title": "Inner"], "children": content]
+        let offPlan = (0..<(1 + random.int(3))).map { _ in binding(&random, fields: fields) }
+        buttons["off"] = offPlan
+        elements["off"] = ["type": .string(random.pick(navigationTypes)), "props": ["title": "Off"], "on": ["press": .array(offPlan)]]
+        let spec = Spec(json: ["root": "root", "elements": .object(elements), "state": ["form": .object(form), "flags": .object(flags), "nav": ["path": []]]])
         return (spec, fields, buttons, handled, random)
     }
 

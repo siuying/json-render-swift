@@ -38,7 +38,7 @@ struct DialogPresenterTests {
     /// A sheet that state presents is on its way: the dialog waits for it (it doesn't go to the
     /// view under it), and for its presentation to finish; then the sheet shows it.
     @Test func aDialogWaitsForASheetOnItsWayAndItsTransition() async {
-        let session = FormSession(spec: Self.spec())
+        let session = FormSession(spec: Self.spec(), screenSemantics: true)
         let root = PolicyRegistrationID.next()
         session.registerDialogPresenter(Self.root(root))
         #expect(session.dialogPresenter(origin: root) == root)
@@ -68,7 +68,7 @@ struct DialogPresenterTests {
 
     /// Nested sheets: the dialog goes to the top one.
     @Test func theTopSheetPresents() {
-        let session = FormSession(spec: Self.spec())
+        let session = FormSession(spec: Self.spec(), screenSemantics: true)
         let root = PolicyRegistrationID.next(), sheet = PolicyRegistrationID.next(), nested = PolicyRegistrationID.next()
         session.store.update([("/ui/sheet", true), ("/ui/nested", true)])
         session.registerDialogPresenter(Self.root(root))
@@ -84,7 +84,7 @@ struct DialogPresenterTests {
     /// A sheet that state presents but that never shows (its content never registers) holds the
     /// dialog back only for its grace period.
     @Test func aSheetThatNeverShowsHoldsDialogsBackBriefly() async throws {
-        let session = FormSession(spec: Self.spec())
+        let session = FormSession(spec: Self.spec(), screenSemantics: true)
         let root = PolicyRegistrationID.next()
         session.registerDialogPresenter(Self.root(root))
         session.store.set(true, at: "/ui/sheet")
@@ -96,7 +96,7 @@ struct DialogPresenterTests {
     /// Two views of one session: a dialog goes to the view it was asked for from, each view's own
     /// sheet included; without an origin, to the last view.
     @Test func aDialogGoesToTheViewItWasAskedFrom() async {
-        let session = FormSession(spec: Self.spec())
+        let session = FormSession(spec: Self.spec(), screenSemantics: true)
         let first = PolicyRegistrationID.next(), second = PolicyRegistrationID.next()
         session.registerDialogPresenter(Self.root(first))
         session.registerDialogPresenter(Self.root(second))
@@ -123,7 +123,7 @@ struct DialogPresenterTests {
     /// The presenter that showed a dialog keeps it while it is registered; once it is gone the
     /// dialog goes to the presenter on top now.
     @Test func aShownDialogStaysWhereItIs() async {
-        let session = FormSession(spec: Self.spec())
+        let session = FormSession(spec: Self.spec(), screenSemantics: true)
         let root = PolicyRegistrationID.next()
         session.registerDialogPresenter(Self.root(root))
         let request = await Self.ask(session, from: root)
@@ -144,7 +144,7 @@ struct DialogPresenterTests {
 
     /// An alert follows the same rule, and only its presenter's dismissal clears it.
     @Test func alertsFollowTheSameRule() async {
-        let session = FormSession(spec: Self.spec())
+        let session = FormSession(spec: Self.spec(), screenSemantics: true)
         let root = PolicyRegistrationID.next(), other = PolicyRegistrationID.next()
         session.registerDialogPresenter(Self.root(root))
         session.registerDialogPresenter(Self.root(other))

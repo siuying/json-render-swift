@@ -253,6 +253,64 @@ enum PlainFormProbes {
         return trace
     }
 
+    /// Custom components named like the screen catalog's `Tab` and `Sheet` in a plain form are
+    /// ordinary elements: a `Tab` outside the render plan dispatches its events, and a `Sheet`
+    /// (with an `isPresented` that is `false`) has its fields validated by pointer, its watchers
+    /// fire and its buttons dispatch.
+    static func navigationNamedElementsTrace() async throws -> [String] {
+        var trace: [String] = []
+        var note = field("/form/note", checks: [["type": "required", "message": "Note required"]], validateOn: "change").objectValue ?? [:]
+        note["watch"] = ["/form/note": [["action": "setState", "params": ["statePath": "/log/note", "value": ["$state": "/form/note"]]]]]
+        let elements: [String: JSONValue] = [
+            "form": ["type": "Form", "props": ["title": "Custom"], "children": ["name", "sheet", "submit"]],
+            "name": field("/form/name", checks: [["type": "required", "message": "Name required"]]),
+            "sheet": ["type": "Sheet", "props": ["title": "Details", "isPresented": ["$bindState": "/open"]], "children": ["note", "save"],
+                      "on": ["press": [["action": "sheetPressed", "params": ["open": ["$state": "/open"]]]]]],
+            "note": .object(note),
+            "save": ["type": "Button", "props": ["label": "Save"], "on": ["press": [
+                ["action": "saved", "params": ["note": ["$state": "/form/note"]]],
+                ["action": "setState", "params": ["statePath": "/savedFrom", "value": "sheet"]],
+            ]]],
+            "submit": ["type": "Button", "props": ["label": "Submit"], "on": ["press": ["action": "submit", "params": ["data": ["$state": "/form"]]]]],
+            "tab": ["type": "Tab", "props": ["title": "Elsewhere", "value": "t"], "on": ["press": [
+                ["action": "tabPressed", "params": ["name": ["$state": "/form/name"]]],
+                ["action": "setState", "params": ["statePath": "/tabbed", "value": true]],
+            ]]],
+        ]
+        let session = FormSession(spec: Spec(json: ["root": "form", "elements": .object(elements), "state": ["open": false, "form": ["name": "Ann", "note": ""]]]))
+        var calls: [String] = []
+        for name in ["tabPressed", "sheetPressed", "saved", "submit"] {
+            session.actions.register(name) { params, _ in calls.append("\(name) \(canon(.object(params)))") }
+        }
+        func log(_ label: String) {
+            let records = ["/form/name", "/form/note"].map {
+                "\($0)=\(session.validation.field($0).errors)|t=\(session.validation.field($0).touched)|v=\(session.validation.field($0).validated)"
+            }
+            trace.append("\(label): \(records.joined(separator: " ")) state=\(canon(session.store.peek(at: ""))) fields=\(session.visibleFields.map(\.key)) calls=\(calls)")
+        }
+        log("initial")
+        await session.emit("press", from: "tab")
+        log("tab pressed")
+        await session.emit("press", from: "save")
+        log("save pressed")
+        await session.emit("press", from: "sheet")
+        log("sheet pressed")
+        session.store.set("hi", at: "/form/note")
+        await settle { session.store.peek(at: "/log/note") == "hi" }
+        log("note typed")
+        session.store.set("", at: "/form/note")
+        await settle { session.store.peek(at: "/log/note") == "" }
+        log("note cleared")
+        await session.emit("press", from: "submit")
+        log("submit")
+        session.store.set("done", at: "/form/note")
+        await settle { session.store.peek(at: "/log/note") == "done" }
+        await session.emit("press", from: "submit")
+        log("submit valid")
+        trace.append("validateAll \(session.validateAll())")
+        return trace
+    }
+
     /// Watchers, confirmation with follow-ups, state observation, a field retained across a new root.
     static func actionTrace() async throws -> [String] {
         var trace: [String] = []

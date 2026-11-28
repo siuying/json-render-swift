@@ -220,7 +220,7 @@ extension FormSession {
         let isSection = { (child: PlannedChild) in self.spec?.elements[child.key]?.type == "Section" }
         let spec = spec
         let visible = node.children.filter {
-            !$0.isAttachment(in: spec) && visibleInstance(key: $0.key, item: $0.item, scope: $0.scope, itemFilter: $0.itemFilter, parent: parent, readsItem: false) != nil
+            !$0.isAttachment(in: spec, screenSemantics: hasScreenSemantics) && visibleInstance(key: $0.key, item: $0.item, scope: $0.scope, itemFilter: $0.itemFilter, parent: parent, readsItem: false) != nil
         }
         let itemRows = visible.filter { $0.item != nil && !isSection($0) }
         if let last = itemRows.last { return (parent.appending(last.key, item: last.item), itemRows.count) }

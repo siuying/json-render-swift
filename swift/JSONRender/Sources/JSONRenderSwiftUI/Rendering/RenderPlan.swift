@@ -135,6 +135,11 @@ struct RenderPlan: Equatable {
     let limits: RenderLimits
     /// The policies of the views the plan is for (distinct; at least one).
     let childPolicies: [ChildPolicy]
+    /// Whether the navigation components plan as such (the session's
+    /// ``FormSession/hasScreenSemantics``): a `NavigationStack`'s path entries, a `Sheet`'s
+    /// content only while presented. Without it every element plans its children like any
+    /// container, as plain forms always did.
+    let screenSemantics: Bool
     /// Rendered instances in pre-order (the root first; a parent precedes its children).
     private(set) var instances: [Instance] = []
     /// Child instances of each instance, in render order (parallel to ``instances``).
@@ -188,17 +193,19 @@ struct RenderPlan: Equatable {
     /// Instances that render.
     var elementCount: Int { instances.count }
 
-    init(spec: Spec?, state: JSONValue = .object([:]), limits: RenderLimits, childPolicy: ChildPolicy = .builtIn) {
-        self.init(spec: spec, state: state, limits: limits, childPolicies: [childPolicy])
+    init(spec: Spec?, state: JSONValue = .object([:]), limits: RenderLimits, childPolicy: ChildPolicy = .builtIn, screenSemantics: Bool = true) {
+        self.init(spec: spec, state: state, limits: limits, childPolicies: [childPolicy], screenSemantics: screenSemantics)
     }
 
     /// The plan for views rendering with `childPolicies` (an instance is planned when one of them
-    /// reaches it); ``ChildPolicy/builtIn`` when empty.
-    init(spec: Spec?, state: JSONValue = .object([:]), limits: RenderLimits, childPolicies: [ChildPolicy]) {
+    /// reaches it); ``ChildPolicy/builtIn`` when empty. A session passes its own
+    /// `screenSemantics` (``FormSession/hasScreenSemantics``).
+    init(spec: Spec?, state: JSONValue = .object([:]), limits: RenderLimits, childPolicies: [ChildPolicy], screenSemantics: Bool = true) {
         self.limits = limits
         self.childPolicies = childPolicies.isEmpty ? [.builtIn] : childPolicies
+        self.screenSemantics = screenSemantics
         guard let spec, let root = spec.root, spec.elements[root] != nil else { return }
-        var walk = Walk(spec: spec, state: state)
+        var walk = Walk(spec: spec, state: state, screenSemantics: screenSemantics)
         walk.run(root: root, into: &self)
         resolveAnchors(state: state)
         indexWatchers()
@@ -214,6 +221,7 @@ struct RenderPlan: Equatable {
     private struct Walk {
         let spec: Spec
         let state: JSONValue
+        let screenSemantics: Bool
 
         /// The items of a `repeat` element (or a stack's path) being expanded.
         struct Expansion {
@@ -356,7 +364,8 @@ struct RenderPlan: Equatable {
             guard !childReach.isEmpty else { return Frame(instance: instance, children: []) }
             plan.containers.insert(instance)
             let scope = added.scope.map { RepeatScope(item: nil, index: $0.index, basePath: $0.basePath) }
-            switch element.type {
+            // Only with screen semantics do a stack and a sheet plan as navigation.
+            switch screenSemantics ? element.type : "" {
             case NavigationElements.stack:
                 return stackFrame(for: instance, element: element, scope: scope, reach: childReach, plan: &plan)
             case NavigationElements.sheet:
@@ -634,8 +643,10 @@ struct RenderPlan: Equatable {
         sourceIndex[instance].map { repeatSources[$0] }
     }
 
-    /// Whether `instance` is below a `Sheet` (whose children are planned only while it is presented).
+    /// Whether `instance` is below a `Sheet` (whose children are planned only while it is presented);
+    /// always `false` without screen semantics.
     func isInsidePresentation(_ instance: Int, spec: Spec) -> Bool {
+        guard screenSemantics else { return false }
         var current = instances[instance].parent
         while let index = current {
             if spec.elements[instances[index].key]?.type == NavigationElements.sheet { return true }

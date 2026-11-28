@@ -23,9 +23,10 @@ extension FormSession {
         return lifetime
     }
 
-    /// Whether `path` is below a `Sheet` (whose children are planned only while it is presented).
+    /// Whether `path` is below a `Sheet` (whose children are planned only while it is presented);
+    /// always `false` without screen semantics.
     func isInsidePresentation(_ path: InstancePath) -> Bool {
-        guard let spec = storedSpecValue else { return false }
+        guard hasScreenSemantics, let spec = storedSpecValue else { return false }
         return path.steps.dropLast().contains { spec.elements[$0.key]?.type == NavigationElements.sheet }
     }
 
@@ -35,10 +36,12 @@ extension FormSession {
     /// navigation boundary: the content of a `Sheet`, a `Tab` and what it holds, a column of a
     /// `NavigationSplitView` and what it holds. Such a boundary's instance stays planned across a
     /// tab switch, a hidden column or a re-render, and leaves the plan (ending every lifetime in it)
-    /// only when the spec or a dismissal removes it, so its chains halt then and only then.
+    /// only when the spec or a dismissal removes it, so its chains halt then and only then. Without
+    /// screen semantics only repeat items act for themselves: the navigation components' names are
+    /// ordinary element types.
     func actsAsInstance(_ path: InstancePath) -> Bool {
         guard path.items.isEmpty else { return true }
-        guard let spec = storedSpecValue else { return false }
+        guard hasScreenSemantics, let spec = storedSpecValue else { return false }
         let types = path.steps.map { spec.elements[$0.key]?.type }
         for (index, type) in types.enumerated() {
             if type == NavigationElements.tab || type == NavigationElements.destination { return true }

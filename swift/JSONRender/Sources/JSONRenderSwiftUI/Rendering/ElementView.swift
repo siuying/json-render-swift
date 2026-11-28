@@ -79,7 +79,7 @@ struct ElementView: View, Equatable {
     /// `view` with the element's sheets and toolbar items attached (``AttachedChildren``).
     @ViewBuilder
     private func attached(_ view: some View, _ context: ComponentContext) -> some View {
-        if let attachments = AttachedChildren.modifier(for: context) {
+        if let attachments = AttachedChildren.modifier(for: context, screenSemantics: registry.hasScreenSemantics || session.hasScreenSemantics) {
             view.modifier(attachments)
         } else {
             view
@@ -109,6 +109,7 @@ public struct ElementChildren: View {
     var lastChildAppeared: (@MainActor (_ row: InstanceLifetime) -> Void)?
 
     @Environment(FormSession.self) private var session
+    @Environment(\.jsonRenderRegistry) private var registry
 
     /// Whether the element lists no children (hidden, missing or not-yet-streamed children
     /// and empty repeated arrays are not accounted for).
@@ -117,7 +118,7 @@ public struct ElementChildren: View {
     public var body: some View {
         if !keys.isEmpty {
             if let node = session.planNode(at: parent) {
-                let children = selection.children(of: node, spec: session.spec)
+                let children = selection.children(of: node, spec: session.spec, screenSemantics: registry.hasScreenSemantics || session.hasScreenSemantics)
                 if let listRows {
                     ListChildren(node: node, parent: parent, rows: listRows)
                 } else if let lastChildAppeared {
@@ -194,7 +195,7 @@ extension FormSession {
         let hasItems = node.children.contains { $0.item != nil }
         let spec = spec
         return node.children.last { child in
-            (!hasItems || child.item != nil) && !child.isAttachment(in: spec) && visibleInstance(
+            (!hasItems || child.item != nil) && !child.isAttachment(in: spec, screenSemantics: hasScreenSemantics) && visibleInstance(
                 key: child.key, item: child.item, scope: child.scope, itemFilter: child.itemFilter, parent: parent,
                 readsItem: false
             ) != nil
