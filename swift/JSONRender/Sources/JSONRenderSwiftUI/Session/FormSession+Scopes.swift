@@ -55,8 +55,10 @@ extension FormSession {
 
     /// The nearest navigation boundary enclosing `instance` (itself included): a `Sheet` (planned
     /// content means presented), a pushed `NavigationDestination`, a `Tab`, or a column of a
-    /// `NavigationSplitView`; `nil` outside all of them.
+    /// `NavigationSplitView`; `nil` outside all of them, and always `nil` for a plan without screen
+    /// semantics (``FormSession/hasScreenSemantics``), where those names are ordinary types.
     func navigationBoundary(of instance: Int, in plan: RenderPlan, spec: Spec) -> Int? {
+        guard plan.screenSemantics else { return nil }
         var current: Int? = instance
         while let index = current {
             let parent = plan.instances[index].parent

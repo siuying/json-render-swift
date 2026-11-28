@@ -63,6 +63,43 @@ struct ScreenSemanticsTests {
         #expect(received == names.map { #"\#($0) {$target:"spec",n:1,route:"detail",stack:"main"}"# })
     }
 
+    // MARK: Plain-form elements named like navigation components
+
+    final class Gate { var continuations: [CheckedContinuation<Void, Never>] = [] }
+
+    /// In a plain form a custom `Tab` is no screen boundary: a watcher whose item renders through
+    /// two placements, one of them inside the `Tab`, acts for that item through both. A stream
+    /// removing the first placement while its chain is suspended leaves the one in the `Tab`, so
+    /// the chain's follow-up still runs, for that item.
+    @Test func aCustomTabIsNoBoundaryForAWatchersPlacements() async {
+        func spec(withFirst: Bool) -> Spec {
+            Spec(json: [
+                "root": "root",
+                "elements": [
+                    "root": ["type": "VStack", "children": withFirst ? ["first", "tab"] : ["tab"]],
+                    "first": ["type": "VStack", "repeat": ["statePath": "/rows", "key": "id"], "children": ["watcher"]],
+                    "tab": ["type": "Tab", "children": ["second"]],
+                    "second": ["type": "VStack", "repeat": ["statePath": "/rows", "key": "id"], "children": ["watcher"]],
+                    "watcher": ["type": "Text", "watch": ["/trigger": [
+                        ["action": "wait"],
+                        ["action": "setState", "params": ["statePath": ["$item": "seen"], "value": true]],
+                    ]]],
+                ],
+                "state": ["rows": [["id": "r"]]],
+            ])
+        }
+        let gate = Gate()
+        let session = FormSession(spec: spec(withFirst: true))
+        #expect(!session.hasScreenSemantics)
+        session.actions.register("wait") { _, _ in await withCheckedContinuation { gate.continuations.append($0) } }
+        session.store.set(true, at: "/trigger")
+        #expect(await eventually { gate.continuations.count == 1 })
+        session.spec = spec(withFirst: false)
+        for continuation in gate.continuations { continuation.resume() }
+        gate.continuations = []
+        #expect(await eventually { session.store.peek(at: "/rows/0/seen") == true }, "the placement in the Tab still renders the item")
+    }
+
 
     // MARK: Gaining screen semantics
 
