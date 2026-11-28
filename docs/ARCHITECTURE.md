@@ -603,8 +603,8 @@ crash.
 
 One gate decides what the navigation names and `submit`'s `scope` mean: `FormSession.hasScreenSemantics`. A session
 has screen semantics from the first time a `JSONRenderView` renders it with a registry whose `hasScreenSemantics` is
-`true` (`ComponentRegistry.screen`; `false` for `.standard` and a new registry), committed with the view's child
-policy (`ChildPolicyRegistration`), or from the start when created with `FormSession(screenSemantics: true)` (a session
+`true` (`ComponentRegistry.screen`; `false` for `.standard` and a new registry): in the view's body, and again with
+the view's child policy (`ChildPolicyRegistration`), or from the start when created with `FormSession(screenSemantics: true)` (a session
 the host drives before or without a view). It never loses them. With them, `push`, `pop`, `popToRoot`, `selectTab`,
 `present` and `dismiss` are built-ins a host handler can intercept ([Host interception](#host-interception): `$target`
 added, a spec's own `$target` dropped), and `submit` validates its scope. Without them, as for every plain form,
@@ -620,9 +620,10 @@ column are navigation boundaries (`actsAsInstance`, `emit`'s off-plan rule, watc
 Without them those names are ordinary element types, as custom components of a plain form: every child plans and
 lays out like any container's, fields are keyed by pointer, and an element outside the plan dispatches unless it
 is inside a repeat. Gaining screen semantics re-plans (`RenderPlan.screenSemantics`; the repeat declarations add
-the stacks' paths). A view decides attachments by its registry's `hasScreenSemantics` or the session's, so a
-screen registry lays them out as attachments from its first render, before its commit gives the session screen
-semantics.
+the stacks' paths). A `JSONRenderView` with a screen registry gives its session screen semantics in its body, before
+any element below it reads the plan, so its first render (a one-shot `ImageRenderer` render included) already plans
+navigation; this happens once per session, and the commit after the update does the same for a registry that
+changes later. Views decide attachments by their registry's `hasScreenSemantics` or the session's.
 `FormSession.runningActions` lists host actions in flight (e.g. `"submit"` while its handler awaits).
 `FormSession.perform(_:params:)` runs an action by name from the host.
 

@@ -23,6 +23,7 @@ public struct JSONRenderView: View {
 
     public var body: some View {
         let _ = attachEnvironment()
+        let _ = adoptScreenSemantics()
         ZStack(alignment: .topLeading) {
             // Always present, so the registry's policy is committed even while the spec renders
             // nothing (no spec yet, a hidden or unknown root): view actions only run for views
@@ -43,6 +44,14 @@ public struct JSONRenderView: View {
         }
         .environment(session)
         .modifier(SessionDialogs(session: session))
+    }
+
+    /// With a screen registry, gives the session screen semantics before anything below reads its
+    /// plan, so the first render already plans stacks and sheets as navigation (a one-shot render
+    /// that never appears, such as `ImageRenderer`, included). Once per session: it never loses
+    /// them. The commit after the update does the same for a registry that changes later.
+    private func adoptScreenSemantics() {
+        if registry.hasScreenSemantics, !session.hasScreenSemantics { session.gainScreenSemantics() }
     }
 
     /// Hands environment-provided handlers to the session's (unobserved) dispatcher.
