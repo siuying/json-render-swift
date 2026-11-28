@@ -25,7 +25,13 @@ const TERMS: { name: string; pattern: RegExp }[] = [
   { name: "React", pattern: /\bReact\b/ },
   { name: "React Native", pattern: /react[ -]native|\bRN\b/i },
   { name: "shadcn", pattern: /shadcn/i },
-  { name: "yoga", pattern: /\byoga\b/i },
+  // The layout engine, not the activity: named with what it is ("Yoga layout") or in a
+  // comparison ("like Yoga"), so sample data such as a yoga studio passes.
+  {
+    name: "yoga",
+    pattern:
+      /\byoga(?:'s)?\s+(?:layout|engine|flexbox|algorithm|nodes?|library)\b|\b(?:like|unlike|than|as in|same as|matches|matching|mirrors?|mirroring|uses?|using|via|port of|ported from)\s+(?:the\s+)?yoga\b/i,
+  },
   { name: "textkit", pattern: /\btextkit\b/i },
   // Case-sensitive: the JavaScript library, not Apple's PDFKit.
   { name: "pdfkit", pattern: /\bpdfkit\b/ },
@@ -185,5 +191,19 @@ describe("public docs describe features, not comparisons", () => {
       "comparison with another renderer",
       "web renderer",
     ]);
+  });
+
+  it("lets sample content through and still catches a renderer reference", () => {
+    const sample = [
+      { file: "apps/docs/src/content/docs/x.mdx", line: 1, text: '"title": "Sunrise Yoga Studio", "subtitle": "Book a yoga class"' },
+      { file: "apps/docs/src/content/docs/x.mdx", line: 2, text: "{ \"name\": \"Yoga\", \"sessions\": 3 }" },
+    ];
+    expect(findComparisons(sample).findings).toEqual([]);
+    const references = [
+      { file: "apps/docs/src/content/docs/x.mdx", line: 1, text: "Wrapping matches react-pdf." },
+      { file: "apps/docs/src/content/docs/x.mdx", line: 2, text: "Rows are measured by the Yoga layout engine." },
+      { file: "apps/docs/src/content/docs/x.mdx", line: 3, text: "Flex works as in Yoga." },
+    ];
+    expect(findComparisons(references).findings.map((f) => f.term)).toEqual(["react-pdf", "yoga", "yoga"]);
   });
 });
