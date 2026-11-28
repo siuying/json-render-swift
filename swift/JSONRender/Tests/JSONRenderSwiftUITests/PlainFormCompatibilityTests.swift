@@ -80,6 +80,29 @@ struct PlainFormCompatibilityTests {
         }
     }
 
+    /// A custom element named `NavigationStack` is an ordinary container in a plain form, not a
+    /// path that expands like a `repeat`: with no `repeat` anywhere, a same-root streamed update
+    /// merges state as at `fdc07f2` and keeps a local edit inside an array, however many child
+    /// references the custom stack lists (more than the repeat-declaration walk visits).
+    @Test func aCustomNavigationStackKeepsLocalEditsAcrossAStream() {
+        func spec(version: Int) -> Spec {
+            Spec(json: [
+                "root": "root",
+                "elements": [
+                    "root": ["type": "VStack", "children": ["stack"]],
+                    "stack": ["type": "NavigationStack", "children": .array(Array(repeating: "title", count: 200_001))],
+                    "title": ["type": "TextField", "props": ["label": "Title", "value": ["$bindState": "/drafts/0/title"]]],
+                ],
+                "state": ["version": .number(Double(version)), "drafts": [["title": "seed"]]],
+            ])
+        }
+        let session = FormSession(spec: spec(version: 1))
+        session.store.set("edited", at: "/drafts/0/title")
+        session.spec = spec(version: 2)
+        #expect(session.store.peek(at: "/version") == 2)
+        #expect(session.store.peek(at: "/drafts/0/title") == "edited")
+    }
+
     /// Recorded from `fdc07f2`.
     static let navigationNamedElements: [String] = [
         #"initial: /form/name=[]|t=false|v=false /form/note=[]|t=false|v=false state={form:{name:"Ann",note:""},open:false} fields=["name", "note"] calls=[]"#,

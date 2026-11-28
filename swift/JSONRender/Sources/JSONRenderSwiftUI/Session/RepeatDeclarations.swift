@@ -76,8 +76,11 @@ struct RepeatDeclarations: Sendable {
 
     /// Adds the declarations of `spec`'s `repeat` elements reachable from its root, and with
     /// `screenSemantics` (``FormSession/hasScreenSemantics``) its `NavigationStack`s' paths too.
+    /// Without them a spec with no `repeat` declares nothing and is not walked (an element named
+    /// `NavigationStack` is then an ordinary container), so it never exhausts the walk.
     mutating func declare(_ spec: Spec, screenSemantics: Bool = true) {
-        guard isComplete, spec.hasRepeats, let root = spec.root, spec.elements[root] != nil else { return }
+        guard isComplete, spec.hasExplicitRepeats || (screenSemantics && spec.hasNavigationStacks),
+              let root = spec.root, spec.elements[root] != nil else { return }
         struct Visit: Hashable {
             let key: String
             let context: Int

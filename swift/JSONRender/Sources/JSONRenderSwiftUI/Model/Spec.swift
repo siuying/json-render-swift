@@ -15,9 +15,11 @@ public struct Spec: Sendable, Hashable {
     public let elements: [String: Element]
     /// Initial state (`spec.state`), if present.
     public let state: JSONValue?
-    /// Whether some element declares `repeat` or is a `NavigationStack` (whose path expands like
-    /// one).
-    let hasRepeats: Bool
+    /// Whether some element declares `repeat`.
+    let hasExplicitRepeats: Bool
+    /// Whether some element is a `NavigationStack` (whose path expands like a `repeat` with screen
+    /// semantics only, ``FormSession/hasScreenSemantics``; otherwise it is an ordinary type name).
+    let hasNavigationStacks: Bool
     /// A 128-bit digest of ``json`` (two independently salted hashes), computed once when the
     /// spec is made, in time linear in the document like decoding it.
     let digest: Digest
@@ -93,15 +95,18 @@ public struct Spec: Sendable, Hashable {
         self.json = json
         root = json["root"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
         var elements: [String: Element] = [:]
-        var hasRepeats = false
+        var hasExplicitRepeats = false
+        var hasNavigationStacks = false
         for (key, value) in json["elements"]?.objectValue ?? [:] {
             if let element = Element(json: value) {
                 elements[key] = element
-                hasRepeats = hasRepeats || element.repeat != nil || element.type == NavigationElements.stack
+                hasExplicitRepeats = hasExplicitRepeats || element.repeat != nil
+                hasNavigationStacks = hasNavigationStacks || element.type == NavigationElements.stack
             }
         }
         self.elements = elements
-        self.hasRepeats = hasRepeats
+        self.hasExplicitRepeats = hasExplicitRepeats
+        self.hasNavigationStacks = hasNavigationStacks
         if let state = json["state"], state.objectValue != nil {
             self.state = state
         } else {
