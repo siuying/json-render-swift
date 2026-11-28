@@ -242,7 +242,7 @@ Runs core's `autoFixSpec` on `spec.json` and returns the result:
 - `visible`, `on`, `repeat` and `watch` written inside `props` move to the element.
 - Child keys that name no element are removed from `children`.
 
-Element fields the catalog ignores (`.swiftui`: `repeat` and `slots`; `.pdf`: `slots`, `on` and `watch`), non-object `props` and non-array `children` are kept out of core's view and restored unchanged. With `.pdf`, core sees `repeat`, so an element with `repeat` whose children all name missing elements keeps them (core doesn't leave a repeat without a template). `root`, `state` and any other top-level fields are kept. A document without an `elements` object comes back unchanged.
+Element fields the catalog ignores (`.swiftui`: `repeat` and `slots`; `.screen`: `slots`; `.pdf`: `slots`, `on` and `watch`), non-object `props` and non-array `children` are kept out of core's view and restored unchanged. With `.screen` and `.pdf`, core sees `repeat`, so an element with `repeat` whose children all name missing elements keeps them (core doesn't leave a repeat without a template). `root`, `state` and any other top-level fields are kept. A document without an `elements` object comes back unchanged.
 
 ```swift
 var spec = try await compiler.finish()
@@ -263,10 +263,14 @@ public struct SpecValidation: Sendable, Hashable, Decodable {
         public var path: String?
         public var code: String?
         public var isError: Bool { get }
+
+        public init(severity: String, message: String, path: String? = nil, code: String? = nil)
     }
 
     public var valid: Bool
     public var issues: [Issue]
+
+    public init(valid: Bool, issues: [Issue])
 }
 ```
 
@@ -279,6 +283,7 @@ public struct SpecValidation: Sendable, Hashable, Decodable {
 | `Issue.path` | `String?` | A JSON Pointer into the spec, such as `/elements/email/props/keyboard`. Core structural issues point at the element (`/elements/<key>`) or have no path. |
 | `Issue.code` | `String?` | A machine-readable code from the table below. |
 | `Issue.isError` | `Bool` | `severity == "error"`. |
+| `init(valid:issues:)`, `Issue.init(severity:message:path:code:)` | | Memberwise initializers, for building a result yourself, for example in tests. |
 
 ### Issue codes
 

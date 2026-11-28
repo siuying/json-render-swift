@@ -87,7 +87,7 @@ The forms catalog describes `clearStatePath` and the `"$id"` token of `pushState
 
 `dispatch(_:datum:)` runs bindings one after another. For each binding:
 
-1. Its `params` are resolved against the live state, so a binding sees the writes of the bindings before it. (A chain run by an element inside a `repeat` item, a `Sheet`, a pushed screen, a `Tab` or a split-view column resolves them after the confirmation instead, against where its item is then.)
+1. Its `params` are resolved against the live state, so a binding sees the writes of the bindings before it. (A chain run by an element inside a `repeat` item, or, with screen semantics, inside a `Sheet`, a pushed screen, a `Tab` or a split-view column, resolves them after the confirmation instead, against where its item is then.)
 2. When it has `confirm`, the session publishes a [`ConfirmationRequest`](/json-render-swift/api/swift/json-render-view/#confirmationrequest) and waits. The title and message have `${/path}` placeholders replaced by state values. Params were already resolved in step 1, so they reflect the state from before the dialog.
 3. The action runs, following the precedence above.
 4. On success, `onSuccess` runs if present. When a host handler throws, `onError` runs if present.
@@ -98,7 +98,7 @@ The chain stops, and later bindings don't run, when:
 - the user cancels a confirmation,
 - a handler throws and the binding has no `onError` (the error is logged), or
 - an `onSuccess` or `onError` follow-up action stops for one of these reasons, or
-- the chain was run by an element inside a `repeat` item, a `Sheet`, a pushed screen, a `Tab` or a split-view column, and something other than the chain removed that item, dismissed the sheet, popped the screen, or removed the element, tab or column from the spec. Switching tabs never stops a chain.
+- the chain was run by an element inside a `repeat` item, or, with screen semantics, inside a `Sheet`, a pushed screen, a `Tab` or a split-view column, and something other than the chain removed that item, dismissed the sheet, popped the screen, or removed the element, tab or column from the spec. Switching tabs never stops a chain.
 
 `dispatch(_:datum:)` itself never throws. Chains you start with `dispatch` or [`session.perform(_:params:)`](/json-render-swift/api/swift/form-session/#perform_params) have no element behind them: with screen semantics, navigation actions resolve their target from the params alone, and `submit` validates the whole spec except fields in sheets, on pushed screens and in tabs that aren't shown.
 

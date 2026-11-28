@@ -220,7 +220,7 @@ Bounds on how much of a spec a session renders and runs: how many element instan
 | `maxDepth` | 16 | How many levels render, the root's included. |
 | `maxElements` | 10,000 | Element instances that render, counting an element once per place it appears (each `repeat` row, each pushed screen). The same number separately bounds child references that render nothing: a key repeated in one `children` list, a missing key, a reference cycle. |
 | `maxNestedFrames` | 8 | How many `frame` style modifiers apply along one path from the root (screen registry). A frame inside this many applied frames is ignored, and logged in DEBUG builds. Only frames that apply count: an unset expression, `null` or a value without a valid size is no frame. |
-| `maxCascadeRuns` | 1,000 | How many `watch` runs one cascade may start in total. A cascade is everything one change from outside the watchers (user input, a host write, a stream update, an event's chain) sets off: the watchers it triggers, the watchers their changes trigger, and so on, across awaits. Past it no watcher starts in that cascade and a warning is logged once; the next change from outside starts a new cascade. See [Watchers](/json-render-swift/watchers/#cascades). |
+| `maxCascadeRuns` | 1,000 | How many `watch` runs one cascade may start in total. A cascade is everything one change from outside the watchers (user input, a host write, a stream update, an event's chain) sets off: the watchers it triggers, the watchers their changes trigger, and so on, across awaits. Past it no watcher starts in that cascade and a warning is logged once; the next change from outside starts a new cascade. A cascade follows its chain's task as a task-local value: a change a handler makes from `Task.detached`, a dispatch queue, a completion handler or a timer starts a new cascade with a fresh budget. See [Watchers](/json-render-swift/watchers/#cascades). |
 | `standard` | | `RenderLimits()`: the defaults above. |
 
 Elements are counted in render order (depth first, children in order) from the root, hidden ones included. Past a limit the renderer stops descending and draws a placeholder in place of the cut-off children (a caption in DEBUG builds, nothing in release builds), and [`session.isRenderTruncated`](/json-render-swift/api/swift/form-session/#properties) is `true`. Cut-off elements take no part in validation, `submit` or `watch`. Children of a component that doesn't render them don't count.
@@ -258,10 +258,18 @@ public struct ConfirmationRequest: Identifiable, Sendable {
     public var confirmLabel: String
     public var cancelLabel: String
     public var isDestructive: Bool
+
+    public init(
+        title: String,
+        message: String,
+        confirmLabel: String = "Confirm",
+        cancelLabel: String = "Cancel",
+        isDestructive: Bool = false
+    )
 }
 ```
 
-A pending confirmation created by the action dispatcher when a binding has `confirm`. It has no public initializer. Read it from `session.confirmation` and complete it with `session.resolveConfirmation(_:)`.
+A pending confirmation created by the action dispatcher when a binding has `confirm`. Read it from `session.confirmation` and complete it with `session.resolveConfirmation(_:)`. The public initializer makes a standalone request, for previews or tests of your own dialog views: it belongs to no action, so answering it runs nothing, and it can't be assigned to `session.confirmation`.
 
 | Member | Type | Description |
 |---|---|---|
@@ -271,6 +279,7 @@ A pending confirmation created by the action dispatcher when a binding has `conf
 | `confirmLabel` | `String` | `confirm.confirmLabel`, or `"Confirm"`. |
 | `cancelLabel` | `String` | `confirm.cancelLabel`, or `"Cancel"`. |
 | `isDestructive` | `Bool` | `true` when `confirm.variant` is `"danger"`. |
+| `init(title:message:confirmLabel:cancelLabel:isDestructive:)` | | Creates a standalone request that no action waits for. |
 
 ## ElementChildren
 

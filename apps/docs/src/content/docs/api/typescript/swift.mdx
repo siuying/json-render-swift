@@ -26,7 +26,7 @@ The package is `"private": true` and is not published to npm. Use it from inside
 | Import path | Exports |
 |---|---|
 | `@json-render/swift` | Everything below, including `catalog`, `screenCatalog`, the PDF exports and the validation functions (`validateSpecForCatalog`, `validateSwiftUISpec`, `autoFixSpecForCatalog`, `autoFixSwiftUISpec`, and the types `SwiftUISpecIssue`, `SwiftUISpecValidation`, `ValidateSpecOptions`). The screen exports (`screenSchema`, `swiftUIScreenRules`, `screenPromptExampleJsonl`, `screenComponentDefinitions`, `screenBindableProps`, the navigation definitions, `screenActionDefinitions` and the style token exports) and the chart exports (`chartComponentDefinitions`, `pdfChartComponentDefinitions`, `chartRules`) come only from this entry. |
-| `@json-render/swift/schema` | `schema`, `swiftUIFormRules`, `promptExampleJsonl`, and the types `SwiftUISchema`, `SwiftUISpec`. |
+| `@json-render/swift/schema` | `schema`, `swiftUIFormRules`, `promptExampleJsonl`, `swiftUISchemaDefinition` (the grammar definition that `schema` and, with `{ repeat: true }`, `screenSchema` are built from; this entry only), and the types `SwiftUISchema`, `SwiftUISpec`. |
 | `@json-render/swift/catalog` | `componentDefinitions`, `actionDefinitions`, `validationCheckSchema`, `builtInCheckTypes`, `checkTypeDescriptions`, `bindableProps`, and the types `BuiltInCheckType`, `ComponentName`, `ActionName`. |
 | `@json-render/swift/pdf` | `pdfSchema`, `pdfCatalog`, `pdfComponentDefinitions`, `pdfDocumentRules`, `pdfNativeRules`, `pdfPromptExampleJsonl`, and the types `PdfSchema`, `PdfCatalog`. The form-field exports (`pdfFormComponentDefinitions`, `pdfFormFieldTypes`, `pdfFormRules`) come from the main entry. |
 | `@json-render/swift/bridge` | [`installBridge`](/json-render-swift/api/typescript/bridge/#installbridge), for a JavaScriptCore bundle with extra catalogs, and the types `Catalog`, `CatalogName`, `BuiltInCatalogName`, `CatalogOptions`, `InstallBridgeOptions`, `SystemPromptOptions`, `UserPromptInput`, `JSONRenderBridgeAPI`. Importing it installs nothing. Not re-exported from the main entry. |
@@ -109,7 +109,7 @@ The catalog instance from core's `defineCatalog`:
 ### schema
 
 ```ts
-export const schema = defineSchema(builder, {
+export const schema = defineSchema(swiftUISchemaDefinition, {
   promptTemplate: swiftUIFormPrompt,
   defaultRules: swiftUIFormRules,
 });

@@ -159,6 +159,8 @@ extension Visibility {
 }
 ```
 
+[`Validation.runCheck` and `Validation.run`](/json-render-swift/api/swift/runtime/#validation) take the same optional `scope`, so the check `args` and the `enabled` condition of a field inside a `repeat` can read `$item` and `$index`.
+
 | Function | What the scope adds |
 |---|---|
 | `resolve(_:state:scope:)` | `$item`, `$index` and `$bindItem` resolve, also inside `$cond`, `$template` and nested objects and arrays. |

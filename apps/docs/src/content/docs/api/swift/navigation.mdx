@@ -47,7 +47,7 @@ extension FormSession {
 }
 ```
 
-Performs a navigation action the way the built-in does, as one state write (dismissing a sheet that binds both `isPresented` and `item` clears both in one change). `params` are the action's params, already resolved: no expressions are evaluated. Throws [`NavigationError`](#navigationerror) when the action can't be performed, and then writes nothing.
+Performs a navigation action the way the built-in does, as one state write (dismissing a sheet that binds both `isPresented` and `item` clears both in one change). `params` are the action's params, already resolved: no expressions are evaluated. Throws [`NavigationError`](#navigationerror) when the action can't be performed, and then writes nothing. Call it on a session with screen semantics: `navigate` doesn't check for them, but a session without them doesn't plan a stack's path, so `push`, `pop` and `popToRoot` throw `<action>: the stack's path binds no state array` there.
 
 | Action | Params | Target | Write |
 |---|---|---|---|
@@ -111,7 +111,7 @@ Why a navigation action did nothing. The built-in actions throw it, so a binding
 | `<action>: it had no target when it was intercepted` | The `$target` token says the built-in resolved no target for the intercepted action. |
 | `<action>: the screen that started it is gone` | The element whose event, watcher or lifecycle ran the action is no longer rendered and the params don't name a target. A built-in only: a later step of a chain never acts on a screen it can't place. |
 | `<action>: no NavigationStack`, followed by the key when `stack` names one | `push`, `pop` or `popToRoot` with no stack rendered, or with `stack` naming an element that isn't a rendered `NavigationStack`. |
-| `<action>: the stack's path binds no state array` | The target stack's `path` isn't bound with `$bindState` (or `$bindItem`). |
+| `<action>: the stack's path binds no state array` | The target stack's `path` isn't bound with `$bindState` (or `$bindItem`), or the session has no screen semantics. |
 | `push: no route` | `route` is missing or empty. |
 | `push: unknown route "<route>"` | No `NavigationDestination` child of the stack declares the route. |
 | `push: the path already has <n> entries` | The path has 64 or more entries. This stops a chain or watcher that pushes in a loop. |
