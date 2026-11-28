@@ -24,8 +24,7 @@ struct LaidBox {
     var outerHeight: CGFloat { frame.height + style.margin.vertical }
 }
 
-/// A measured flexbox subset modelled on yoga as used by react-pdf: column and row
-/// stacks with `gap`, padding, margins, borders, `flex` grow weights (zero basis),
+/// A measured flexbox subset: column and row stacks with `gap`, padding, margins, borders, `flex` grow weights (zero basis),
 /// shrinking of auto-sized row children, `alignItems`, `justifyContent` and row `wrap`.
 ///
 /// A column with a definite height (the page content area, a fixed `height`, or a

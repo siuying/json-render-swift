@@ -33,6 +33,8 @@ targets:
         buildPhase: resources
         excludes:
           - "reference/**"
+      - path: ../fixtures/screens
+        buildPhase: resources
     dependencies:
       - package: JSONRender
         product: JSONRenderSwiftUI

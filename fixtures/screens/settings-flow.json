@@ -1,0 +1,323 @@
+{
+  "root": "settings",
+  "state": {
+    "nav": {
+      "path": []
+    },
+    "settings": {
+      "notifications": true,
+      "sounds": "chime",
+      "digest": "daily",
+      "name": "Sam",
+      "email": "sam@example.com"
+    },
+    "ui": {
+      "confirmSignOut": false
+    }
+  },
+  "elements": {
+    "settings": {
+      "type": "NavigationStack",
+      "props": {
+        "path": {
+          "$bindState": "/nav/path"
+        },
+        "title": "Settings"
+      },
+      "children": [
+        "settings-list",
+        "settings-menu-item",
+        "notifications-screen",
+        "account-screen"
+      ]
+    },
+    "settings-list": {
+      "type": "List",
+      "props": {
+        "style": "grouped"
+      },
+      "children": [
+        "general",
+        "account"
+      ]
+    },
+    "general": {
+      "type": "Section",
+      "props": {
+        "header": "General"
+      },
+      "children": [
+        "notifications-link",
+        "account-link"
+      ]
+    },
+    "notifications-link": {
+      "type": "NavigationLink",
+      "props": {
+        "route": "notifications",
+        "label": "Notifications",
+        "systemImage": "bell"
+      },
+      "children": []
+    },
+    "account-link": {
+      "type": "NavigationLink",
+      "props": {
+        "route": "account",
+        "label": "Account",
+        "systemImage": "person"
+      },
+      "children": []
+    },
+    "account": {
+      "type": "Section",
+      "props": {
+        "footer": "Signed in as Sam."
+      },
+      "children": [
+        "sign-out"
+      ]
+    },
+    "sign-out": {
+      "type": "Button",
+      "props": {
+        "label": "Sign out",
+        "role": "destructive"
+      },
+      "children": [],
+      "on": {
+        "press": {
+          "action": "signOut",
+          "confirm": {
+            "title": "Sign out?",
+            "message": "You can sign back in any time."
+          }
+        }
+      }
+    },
+    "settings-menu-item": {
+      "type": "ToolbarItem",
+      "props": {
+        "placement": "trailing"
+      },
+      "children": [
+        "settings-menu"
+      ]
+    },
+    "settings-menu": {
+      "type": "Menu",
+      "props": {
+        "label": "More",
+        "systemImage": "ellipsis.circle"
+      },
+      "children": [
+        "menu-notifications",
+        "menu-account"
+      ]
+    },
+    "menu-notifications": {
+      "type": "Button",
+      "props": {
+        "label": "Notifications"
+      },
+      "children": [],
+      "on": {
+        "press": {
+          "action": "push",
+          "params": {
+            "route": "notifications"
+          }
+        }
+      }
+    },
+    "menu-account": {
+      "type": "Button",
+      "props": {
+        "label": "Account"
+      },
+      "children": [],
+      "on": {
+        "press": {
+          "action": "push",
+          "params": {
+            "route": "account"
+          }
+        }
+      }
+    },
+    "notifications-screen": {
+      "type": "NavigationDestination",
+      "props": {
+        "route": "notifications",
+        "title": "Notifications"
+      },
+      "children": [
+        "notifications-form"
+      ]
+    },
+    "notifications-form": {
+      "type": "Form",
+      "props": {},
+      "children": [
+        "notifications-section"
+      ]
+    },
+    "notifications-section": {
+      "type": "Section",
+      "props": {},
+      "children": [
+        "notifications-toggle",
+        "sound-picker",
+        "digest-picker"
+      ]
+    },
+    "notifications-toggle": {
+      "type": "Toggle",
+      "props": {
+        "label": "Allow notifications",
+        "isOn": {
+          "$bindState": "/settings/notifications"
+        }
+      },
+      "children": []
+    },
+    "sound-picker": {
+      "type": "Picker",
+      "props": {
+        "label": "Sound",
+        "selection": {
+          "$bindState": "/settings/sounds"
+        },
+        "options": [
+          {
+            "label": "Chime",
+            "value": "chime"
+          },
+          {
+            "label": "Pulse",
+            "value": "pulse"
+          }
+        ]
+      },
+      "children": [],
+      "visible": {
+        "$state": "/settings/notifications"
+      }
+    },
+    "digest-picker": {
+      "type": "Picker",
+      "props": {
+        "label": "Digest",
+        "selection": {
+          "$bindState": "/settings/digest"
+        },
+        "style": "segmented",
+        "options": [
+          {
+            "label": "Daily",
+            "value": "daily"
+          },
+          {
+            "label": "Weekly",
+            "value": "weekly"
+          }
+        ]
+      },
+      "children": []
+    },
+    "account-screen": {
+      "type": "NavigationDestination",
+      "props": {
+        "route": "account",
+        "title": "Account"
+      },
+      "children": [
+        "account-form"
+      ]
+    },
+    "account-form": {
+      "type": "Form",
+      "props": {},
+      "children": [
+        "account-section",
+        "account-save"
+      ]
+    },
+    "account-section": {
+      "type": "Section",
+      "props": {},
+      "children": [
+        "account-name",
+        "account-email"
+      ]
+    },
+    "account-name": {
+      "type": "TextField",
+      "props": {
+        "label": "Name",
+        "value": {
+          "$bindState": "/settings/name"
+        },
+        "checks": [
+          {
+            "type": "required",
+            "message": "Enter your name"
+          }
+        ],
+        "validateOn": "blur"
+      },
+      "children": []
+    },
+    "account-email": {
+      "type": "TextField",
+      "props": {
+        "label": "Email",
+        "value": {
+          "$bindState": "/settings/email"
+        },
+        "keyboard": "email",
+        "checks": [
+          {
+            "type": "email",
+            "message": "Enter a valid email"
+          }
+        ],
+        "validateOn": "blur"
+      },
+      "children": []
+    },
+    "account-save": {
+      "type": "Section",
+      "props": {},
+      "children": [
+        "save-account"
+      ]
+    },
+    "save-account": {
+      "type": "Button",
+      "props": {
+        "label": "Save",
+        "style": "borderedProminent"
+      },
+      "children": [],
+      "on": {
+        "press": {
+          "action": "submit",
+          "params": {
+            "data": {
+              "name": {
+                "$state": "/settings/name"
+              },
+              "email": {
+                "$state": "/settings/email"
+              }
+            }
+          },
+          "onSuccess": {
+            "action": "pop"
+          }
+        }
+      }
+    }
+  }
+}

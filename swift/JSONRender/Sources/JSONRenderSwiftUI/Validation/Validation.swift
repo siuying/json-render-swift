@@ -63,11 +63,12 @@ public enum Validation {
         value: JSONValue?,
         state: some StateReading,
         customFunctions: [String: ValidationFunction] = [:],
-        valuePointer: String? = nil
+        valuePointer: String? = nil,
+        scope: RepeatScope? = nil
     ) -> ValidationCheckResult {
         var resolvedArgs: [String: JSONValue] = [:]
         for (key, arg) in check.args {
-            resolvedArgs[key] = Expressions.resolve(arg, state: state)
+            resolvedArgs[key] = Expressions.resolve(arg, state: state, scope: scope)
         }
         if check.type == "matches" || check.type == "equalTo",
            case .string(let otherPointer)? = check.args["other"]?["$state"],
@@ -84,18 +85,21 @@ public enum Validation {
 
     /// Runs all checks of a config. A falsy-but-present `enabled` (e.g. `false`) does not
     /// disable validation — this mirrors core's `if (config.enabled)` guard.
+    /// - Parameter scope: the repeat item of a field inside a `repeat`, so check args and
+    ///   `enabled` can read `$item` and `$index`.
     public static func run(
         _ config: ValidationConfig,
         value: JSONValue?,
         state: some StateReading,
         customFunctions: [String: ValidationFunction] = [:],
-        valuePointer: String? = nil
+        valuePointer: String? = nil,
+        scope: RepeatScope? = nil
     ) -> ValidationResult {
-        if let enabled = config.enabled, JS.isTruthy(enabled), !Visibility.evaluate(enabled, state: state) {
+        if let enabled = config.enabled, JS.isTruthy(enabled), !Visibility.evaluate(enabled, state: state, scope: scope) {
             return .passed
         }
         let checks = config.checks.map {
-            runCheck($0, value: value, state: state, customFunctions: customFunctions, valuePointer: valuePointer)
+            runCheck($0, value: value, state: state, customFunctions: customFunctions, valuePointer: valuePointer, scope: scope)
         }
         let errors = checks.filter { !$0.valid }.map(\.message)
         return ValidationResult(valid: errors.isEmpty, errors: errors, checks: checks)

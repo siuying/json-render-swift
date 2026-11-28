@@ -2,6 +2,7 @@
 /**
  * A screenshot from the repository, optimised at build time:
  * - demo-app screens from docs/screenshots (framed like a device screen),
+ * - screen fixtures from docs/screenshots/screens (name "screens/<file>"), framed the same way,
  * - PDF page renders from docs/screenshots/pdf (name "pdf/<file>"), with a paper frame.
  */
 import { Image } from "astro:assets";
@@ -17,6 +18,7 @@ interface Props {
 
 const glob = {
   ...import.meta.glob<{ default: ImageMetadata }>("../../../../docs/screenshots/*.png", { eager: true }),
+  ...import.meta.glob<{ default: ImageMetadata }>("../../../../docs/screenshots/screens/*.png", { eager: true }),
   ...import.meta.glob<{ default: ImageMetadata }>("../../../../docs/screenshots/pdf/*.png", { eager: true }),
 };
 const { name, alt, caption, width = 300 } = Astro.props;

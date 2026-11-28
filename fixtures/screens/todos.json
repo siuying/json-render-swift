@@ -1,0 +1,212 @@
+{
+  "root": "list",
+  "state": {
+    "todos": [
+      {
+        "id": "t1",
+        "title": "Book flights",
+        "done": false
+      },
+      {
+        "id": "t2",
+        "title": "Renew passport",
+        "done": false
+      },
+      {
+        "id": "t3",
+        "title": "Pack chargers",
+        "done": true
+      }
+    ],
+    "form": {
+      "newTitle": ""
+    }
+  },
+  "elements": {
+    "list": {
+      "type": "List",
+      "props": {
+        "style": "inset"
+      },
+      "children": [
+        "add-section",
+        "open-section",
+        "done-section",
+        "empty-section"
+      ],
+      "on": {
+        "delete": {
+          "action": "removeState",
+          "params": {
+            "statePath": "/todos",
+            "index": {
+              "$index": true
+            }
+          }
+        }
+      }
+    },
+    "add-section": {
+      "type": "Section",
+      "props": {
+        "header": "New task"
+      },
+      "children": [
+        "new-row"
+      ]
+    },
+    "new-row": {
+      "type": "HStack",
+      "props": {
+        "spacing": "sm"
+      },
+      "children": [
+        "new-title",
+        "add"
+      ]
+    },
+    "new-title": {
+      "type": "TextField",
+      "props": {
+        "label": "Task",
+        "placeholder": "What needs doing?",
+        "value": {
+          "$bindState": "/form/newTitle"
+        }
+      },
+      "children": []
+    },
+    "add": {
+      "type": "Button",
+      "props": {
+        "label": "Add",
+        "systemImage": "plus",
+        "style": "borderedProminent",
+        "disabled": {
+          "$cond": {
+            "$state": "/form/newTitle"
+          },
+          "$then": false,
+          "$else": true
+        }
+      },
+      "children": [],
+      "on": {
+        "press": {
+          "action": "pushState",
+          "params": {
+            "statePath": "/todos",
+            "value": {
+              "id": "$id",
+              "title": {
+                "$state": "/form/newTitle"
+              },
+              "done": false
+            },
+            "clearStatePath": "/form/newTitle"
+          }
+        }
+      }
+    },
+    "open-section": {
+      "type": "Section",
+      "props": {
+        "header": "Open"
+      },
+      "children": [
+        "open-row"
+      ],
+      "repeat": {
+        "statePath": "/todos",
+        "key": "id"
+      },
+      "visible": {
+        "$item": "done",
+        "not": true
+      }
+    },
+    "open-row": {
+      "type": "HStack",
+      "props": {
+        "spacing": "sm"
+      },
+      "children": [
+        "open-title",
+        "open-done"
+      ]
+    },
+    "open-title": {
+      "type": "TextField",
+      "props": {
+        "label": "Task",
+        "value": {
+          "$bindItem": "title"
+        },
+        "checks": [
+          {
+            "type": "required",
+            "message": "Give the task a name"
+          }
+        ],
+        "validateOn": "blur"
+      },
+      "children": []
+    },
+    "open-done": {
+      "type": "Toggle",
+      "props": {
+        "label": "Done",
+        "isOn": {
+          "$bindItem": "done"
+        }
+      },
+      "children": []
+    },
+    "done-section": {
+      "type": "Section",
+      "props": {
+        "header": "Done"
+      },
+      "children": [
+        "done-row"
+      ],
+      "repeat": {
+        "statePath": "/todos",
+        "key": "id"
+      },
+      "visible": {
+        "$item": "done"
+      }
+    },
+    "done-row": {
+      "type": "Label",
+      "props": {
+        "title": {
+          "$item": "title"
+        },
+        "systemImage": "checkmark.circle.fill",
+        "foreground": "success"
+      },
+      "children": []
+    },
+    "empty-section": {
+      "type": "Section",
+      "props": {},
+      "children": [
+        "empty-text"
+      ],
+      "visible": {
+        "$state": "/todos/0",
+        "not": true
+      }
+    },
+    "empty-text": {
+      "type": "Text",
+      "props": {
+        "content": "Nothing to do. Add a task above.",
+        "foreground": "secondary"
+      },
+      "children": []
+    }
+  }
+}

@@ -1,0 +1,226 @@
+---
+title: Build Your First Screen
+description: Render a hand-written swiftui-screen spec with JSONRenderView and ComponentRegistry.screen, handle an action in Swift, turn it into a small app with a pushed screen, then stream the screen from an LLM.
+---
+
+import { Aside, Steps } from "@astrojs/starlight/components";
+import Screenshot from "../../../components/Screenshot.astro";
+import Screenshots from "../../../components/Screenshots.astro";
+
+This tutorial builds an order-tracking screen in five steps: a hand-written spec, rendered with the screen components, an action handled by your app, a pushed detail screen, and finally the same kind of screen streamed from a model. It assumes you have added the Swift package ([Installation](/json-render-swift/installation/)); everything here is in the `JSONRenderSwiftUI` library.
+
+<Steps>
+
+1. ### Write a screen spec
+
+   A screen spec has the same shape as a form spec: a flat map of elements, a `root`, and initial `state`. The difference is the catalog: screens use the `swiftui-screen` catalog, which has layout and display components (`ScrollView`, `Card`, `Badge`, `ProgressView`, `Label`, …) and style props that take named tokens (`"padding": "lg"`).
+
+   ```json title="Order.json"
+   {
+     "root": "screen",
+     "elements": {
+       "screen": { "type": "ScrollView", "props": {}, "children": ["content"] },
+       "content": {
+         "type": "VStack",
+         "props": { "spacing": "lg", "alignment": "leading", "padding": "lg" },
+         "children": ["title", "status-card", "items-header", "items", "help"]
+       },
+       "title": {
+         "type": "Text",
+         "props": { "content": { "$template": "Order ${/order/number}" }, "style": "largeTitle", "weight": "bold" },
+         "children": []
+       },
+       "status-card": { "type": "Card", "props": {}, "children": ["status", "progress", "eta"] },
+       "status": { "type": "Badge", "props": { "label": { "$state": "/order/status" }, "tone": "success" }, "children": [] },
+       "progress": { "type": "ProgressView", "props": { "value": { "$state": "/order/progress" }, "label": "On its way" }, "children": [] },
+       "eta": { "type": "Label", "props": { "title": { "$state": "/order/eta" }, "systemImage": "clock" }, "children": [] },
+       "items-header": { "type": "Text", "props": { "content": "Items", "style": "headline" }, "children": [] },
+       "items": {
+         "type": "VStack",
+         "props": { "spacing": "sm" },
+         "repeat": { "statePath": "/order/items", "key": "id" },
+         "children": ["item"]
+       },
+       "item": {
+         "type": "LabeledContent",
+         "props": { "label": { "$item": "name" }, "value": { "$item": "price" } },
+         "children": []
+       },
+       "help": {
+         "type": "Button",
+         "props": { "label": "Contact support", "systemImage": "message", "style": "bordered", "fullWidth": true },
+         "on": { "press": { "action": "contactSupport", "params": { "order": { "$state": "/order/number" } } } },
+         "children": []
+       }
+     },
+     "state": {
+       "order": {
+         "number": "1042",
+         "status": "Shipped",
+         "progress": 0.6,
+         "eta": "Arrives Thursday",
+         "items": [
+           { "id": "a1", "name": "Trail shoes", "price": "$120.00" },
+           { "id": "a2", "name": "Wool socks", "price": "$18.00" }
+         ]
+       }
+     }
+   }
+   ```
+
+   Three things to notice:
+
+   - Values come from state: `{ "$state": "/order/status" }` reads a value, and `$template` builds text from several.
+   - `repeat` renders `item` once per entry of `/order/items`, and `{ "$item": "name" }` reads the current entry. `key` names the field that identifies an entry, so each row keeps its identity when the array changes ([Lists and Repeat](/json-render-swift/screens/lists/)).
+   - The button runs `contactSupport`, an action the catalog doesn't define. Your app handles it in step 3.
+
+2. ### Render it
+
+   Load the spec into a `FormSession` and render it with `JSONRenderView`. `.jsonRenderRegistry(.screen)` installs the screen components and applies the style props; without it, the view uses the forms components and draws nothing for `Card`, `Badge` and the other screen-only types (in DEBUG builds, a caption naming the unknown type).
+
+   ```swift title="OrderScreen.swift"
+   import JSONRenderSwiftUI
+   import SwiftUI
+
+   struct OrderScreen: View {
+       @State private var session: FormSession
+
+       init(spec: Spec) {
+           _session = State(initialValue: FormSession(spec: spec))
+       }
+
+       var body: some View {
+           NavigationStack {
+               JSONRenderView(session: session)
+                   .jsonRenderRegistry(.screen)
+           }
+       }
+   }
+
+   // Load it from the app bundle:
+   let url = Bundle.main.url(forResource: "Order", withExtension: "json")!
+   let spec = try Spec(jsonData: Data(contentsOf: url))
+   ```
+
+   The session owns the state: `session.store` is the state document, and anything the spec binds or writes goes there. The `NavigationStack` here belongs to your app; in step 4 the spec brings its own.
+
+3. ### Handle an action
+
+   `on.press` runs `contactSupport` with the order number. Register a handler for that name on the view:
+
+   ```swift title="OrderScreen.swift"
+   JSONRenderView(session: session)
+       .jsonRenderRegistry(.screen)
+       .onJSONRenderAction("contactSupport") { params, session in
+           let order = params["order"]?.stringValue ?? ""
+           try await support.openChat(about: order)
+           session.store.set("Support contacted", at: "/order/eta")
+       }
+   ```
+
+   The handler gets the resolved params and the session. It runs on the main actor and may be `async`; while it runs, a `Button` whose `press` runs `contactSupport` shows a spinner and is disabled. Throwing an error runs the binding's `onError`, if it has one. Writing state, as the last line does, updates every element that reads it. [Actions](/json-render-swift/actions/) lists the built-in actions (`setState`, `submit`, `openURL`, …) and the rules for handlers; [Hosting Screens](/json-render-swift/screens/hosting/) covers what a host should decide for generated screens.
+
+4. ### Push a detail screen
+
+   Navigation is state too. Make the root a `NavigationStack` whose `path` is bound to a state array, give it a `NavigationDestination` per route, and push with a `NavigationLink`:
+
+   ```json title="Orders.json"
+   {
+     "root": "stack",
+     "elements": {
+       "stack": {
+         "type": "NavigationStack",
+         "props": { "path": { "$bindState": "/nav/path" }, "title": "Orders" },
+         "children": ["orders", "order-screen"]
+       },
+       "orders": {
+         "type": "List",
+         "props": {},
+         "repeat": { "statePath": "/orders", "key": "id" },
+         "children": ["order-link"]
+       },
+       "order-link": {
+         "type": "NavigationLink",
+         "props": {
+           "route": "order",
+           "label": { "$template": "Order ${number}" },
+           "params": { "number": { "$item": "number" }, "status": { "$item": "status" } }
+         },
+         "children": []
+       },
+       "order-screen": {
+         "type": "NavigationDestination",
+         "props": { "route": "order", "title": { "$item": "params/number" } },
+         "children": ["order-status"]
+       },
+       "order-status": {
+         "type": "Badge",
+         "props": { "label": { "$item": "params/status" }, "padding": "lg" },
+         "children": []
+       }
+     },
+     "state": {
+       "nav": { "path": [] },
+       "orders": [
+         { "id": "o1", "number": "1042", "status": "Shipped" },
+         { "id": "o2", "number": "1043", "status": "Processing" }
+       ]
+     }
+   }
+   ```
+
+   Tapping a row appends `{ "id", "route": "order", "params": {…} }` to `/nav/path`, and the stack shows the `order` destination, where `{ "$item": "params/number" }` reads the params it was pushed with. The back button writes the shorter path back. Your app can deep-link by writing the path itself:
+
+   ```swift
+   session.store.set([["id": "deep-1", "route": "order", "params": ["number": "1042", "status": "Shipped"]]], at: "/nav/path")
+   ```
+
+   This spec brings its own `NavigationStack`, so render it without one around it:
+
+   ```swift
+   JSONRenderView(session: session)
+       .jsonRenderRegistry(.screen)
+   ```
+
+   The drilldown fixture is the same pattern grown into a small app: a list that pushes a task screen, an Add button in the toolbar that appends a task, and an Edit button on the task screen that presents a sheet.
+
+   <Screenshots>
+     <Screenshot name="screens/drilldown.png" alt="A Tasks list with two rows that push a task screen, and an add button in the toolbar" caption="fixtures/screens/drilldown.json" width={200} />
+   </Screenshots>
+
+   [Navigation and Presentation](/json-render-swift/screens/navigation/) adds tabs, a sidebar, sheets and toolbars.
+
+5. ### Stream a screen from a model
+
+   `JSONRenderBridge` gives you the screen catalog's system prompt and a stream compiler. The model replies with JSONL patches, and each patch you push produces a spec that renders right away, so the screen fills in while the model writes it:
+
+   ```swift title="ScreenGenerator.swift"
+   let bridge = try JSONRenderBridge()
+   let instructions = try await bridge.systemPrompt(catalog: .screen)
+   let input = try await bridge.buildUserPrompt("An order tracking screen for order 1042, with its items")
+
+   let compiler = try await bridge.makeStreamCompiler()
+   for try await chunk in model.stream(system: instructions, user: input) {
+       let update = try await compiler.push(chunk)
+       if !update.newPatches.isEmpty { session.spec = update.spec }
+   }
+   session.spec = try await compiler.finish()
+
+   let report = try await bridge.validateSpec(session.spec!, hostActions: ["contactSupport"], catalog: .screen)
+   ```
+
+   `model.stream` stands for your LLM client: anything that yields the text of the reply as it arrives. [Generating with OpenAI](/json-render-swift/guides/openai/) has a complete client. Keep the same `session` for the whole stream, and for follow-up edits, so what the user typed survives each update. To let the model use `contactSupport`, tell it about the action with a custom rule: `systemPrompt(customRules: ["To contact support, use the host action contactSupport with params { \"order\": string }."], catalog: .screen)`.
+
+</Steps>
+
+<Aside type="tip" title="One catalog end to end">
+Use `catalog: .screen` for the prompt and the validation, and `ComponentRegistry.screen` for rendering. A screen spec validated against the forms catalog fails on every screen component.
+</Aside>
+
+## Next steps
+
+- [Layout and Styling](/json-render-swift/screens/styling/): stacks, grids, tokens, modifier props and themes.
+- [Lists and Repeat](/json-render-swift/screens/lists/): identity, editing rows, swipe to delete, refresh and loading more.
+- [Navigation and Presentation](/json-render-swift/screens/navigation/): tabs, stacks, a sidebar and sheets.
+- [Hosting Screens](/json-render-swift/screens/hosting/): action handlers, interception, links, limits and trust.
+- [Generating Screens](/json-render-swift/guides/generating-screens/): prompts, follow-up edits and validation.

@@ -26,7 +26,7 @@ import type {
   Spec,
   SpecStreamCompiler,
 } from "@json-render/core";
-import { catalog, pdfCatalog } from "./index";
+import { catalog, pdfCatalog, screenCatalog } from "./index";
 import { autoFixSpecForCatalog, validateSpecForCatalog } from "./validate";
 import type { SwiftUISpecValidation, ValidateSpecOptions } from "./validate";
 
@@ -54,8 +54,11 @@ function toJSON<T>(value: T): T {
  */
 export type Catalog = CoreCatalog<any, any>;
 
-/** Catalogs every bridge has: "swiftui" (forms, the default) and "pdf" (documents). */
-export type BuiltInCatalogName = "swiftui" | "pdf";
+/**
+ * Catalogs every bridge has: "swiftui" (forms, the default), "pdf" (documents) and
+ * "swiftui-screen" (app screens with lists and navigation).
+ */
+export type BuiltInCatalogName = "swiftui" | "pdf" | "swiftui-screen";
 
 /** A built-in catalog name or one passed to `installBridge({ catalogs })`. */
 export type CatalogName = BuiltInCatalogName | (string & {});
@@ -89,6 +92,7 @@ function registerCatalogs(
   const catalogs = new Map<string, Catalog>([
     ["swiftui", catalog],
     ["pdf", pdfCatalog],
+    ["swiftui-screen", screenCatalog],
   ]);
   const builtIns = [...catalogs.keys()];
   for (const [name, value] of Object.entries(extra ?? {})) {
@@ -283,8 +287,9 @@ function createBridge(catalogs: Map<string, Catalog>) {
 export type JSONRenderBridgeAPI = ReturnType<typeof createBridge>;
 
 /**
- * Builds the bridge API over the built-in catalogs ("swiftui", "pdf") plus `options.catalogs`,
- * installs it as `globalThis.JSONRenderBridge` (replacing any previous one) and returns it.
+ * Builds the bridge API over the built-in catalogs ("swiftui", "pdf", "swiftui-screen") plus
+ * `options.catalogs`, installs it as `globalThis.JSONRenderBridge` (replacing any previous one)
+ * and returns it.
  * Throws if a custom catalog name is built in or a value is not a catalog.
  *
  * ```ts

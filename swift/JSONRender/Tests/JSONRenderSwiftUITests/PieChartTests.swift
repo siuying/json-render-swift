@@ -115,7 +115,7 @@ struct PieChartRenderingTests {
         let element = Element(json: ["type": "PieChart", "props": [:], "children": []])!
         let context = ComponentContext(
             key: "c", element: element, props: Props(props),
-            session: FormSession(), bindings: [:], ancestors: [], localValues: .constant([:])
+            session: FormSession(), bindings: [:]
         )
         let content = PieChartComponent(context: context).frame(width: width).background(.white).environment(\.colorScheme, .light)
         #if os(macOS)

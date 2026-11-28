@@ -5,6 +5,7 @@ import {
 } from "@json-render/core";
 import type { Catalog, Spec, UIElement } from "@json-render/core";
 import type { z } from "zod";
+import { hasNavigation, navigationIssues } from "./navigation-validate";
 import { hasPdfFormFields } from "./pdf-forms";
 import { pdfFormFieldIssues } from "./pdf-forms-validate";
 
@@ -16,7 +17,7 @@ export interface SwiftUISpecIssue {
   /**
    * core SpecIssue code, or "schema" | "props" | "expression" | "unsupported_expression" |
    * "unknown_prop" | "unknown_event" | "unknown_action" | "unknown_check" | "action_params" |
-   * "invalid_repeat" | form fields: "duplicate_field_name" | "invalid_field_name" |
+   * "invalid_repeat" | "navigation" | form fields: "duplicate_field_name" | "invalid_field_name" |
    * "repeated_field_name" | "duplicate_option" | "invalid_option_value"
    */
   code?: string;
@@ -383,6 +384,29 @@ function isValidRepeat(repeat: unknown): boolean {
 }
 
 /**
+ * The first token of a repeat `statePath` (or `$item` path) that `getByPath` would read as an
+ * array index but that is not written as a canonical one (`01`, `1st`, ` 1`, `-1`): it names an
+ * index in an array but a member in an object, so the Swift renderer does not support it.
+ */
+function nonCanonicalIndexToken(path: string): string | undefined {
+  if (path === "" || path === "/") return undefined;
+  const body = path.startsWith("/") ? path.slice(1) : path;
+  for (const raw of body.split("/")) {
+    const token = raw.replace(/~1/g, "/").replace(/~0/g, "~");
+    if (!Number.isNaN(Number.parseInt(token, 10)) && !/^(0|[1-9][0-9]*)$/.test(token)) return token;
+  }
+  return undefined;
+}
+
+function repeatPath(repeat: unknown): string | undefined {
+  if (!isRecord(repeat)) return undefined;
+  const { statePath } = repeat;
+  if (typeof statePath === "string") return statePath;
+  if (isRecord(statePath) && typeof statePath.$item === "string") return statePath.$item;
+  return undefined;
+}
+
+/**
  * core's validateSpec / autoFixSpec assume a well-typed spec and enforce repeat/slots
  * semantics. Give them a view with ignored fields removed and malformed fields neutralised;
  * the catalog's Zod grammar (and the repeat check) reports the malformed fields themselves.
@@ -424,6 +448,11 @@ function structuralView(spec: Record<string, unknown>, profile: Profile): Spec {
  * 3. per-component props and per-binding (`on` and `watch`, each when declared) action params
  *    against the catalog's Zod schemas, accepting well-formed dynamic expressions in member values
  * 4. for `pdfCatalog` only (`hasPdfFormFields`), the PDF form-field name and option checks
+ * 5. for catalogs with `NavigationStack` (`swiftui-screen`), navigation issues (code
+ *    `navigation`): warnings for destinations and tabs outside their containers, unbound stack
+ *    paths and sheets, and routes, tabs and sheets that actions name but the spec doesn't
+ *    declare; errors for a push or link naming a literal stack without the literal route, and a
+ *    selectTab naming a literal TabView without the literal tab
  */
 export function validateSpecForCatalog(
   catalog: Catalog,
@@ -470,6 +499,17 @@ export function validateSpecForCatalog(
         issues.push({
           severity: "error",
           message: `${path}: repeat must be { "statePath": "/array/path" | { "$item": "field" }, "key"?: "field" }.`,
+          path,
+          code: "invalid_repeat",
+        });
+        continue;
+      }
+      const token = isRecord(element) ? nonCanonicalIndexToken(repeatPath(element.repeat) ?? "") : undefined;
+      if (token !== undefined) {
+        const path = pointer(["elements", key, "repeat", "statePath"]);
+        issues.push({
+          severity: "error",
+          message: `${path}: "${token}" reads as an array index; write indices as 0, 1, 2… (the renderer shows nothing for this repeat).`,
           path,
           code: "invalid_repeat",
         });
@@ -648,6 +688,10 @@ export function validateSpecForCatalog(
 
   if (hasPdfFormFields(catalog)) {
     issues.push(...pdfFormFieldIssues(spec));
+  }
+
+  if (hasNavigation(catalog.componentNames)) {
+    issues.push(...navigationIssues({ elements: spec.elements }));
   }
 
   return {

@@ -92,4 +92,36 @@ public enum Visibility {
         guard let a = JS.typeofNumber(lhs), let b = JS.typeofNumber(rhs) else { return false }
         return op(a, b)
     }
+
+    /// core `conditionUsesItemScope`: whether a condition reads `$item` or `$index` anywhere.
+    public static func usesItemScope(_ condition: JSONValue?) -> Bool {
+        switch condition {
+        case .array(let conditions)?:
+            return conditions.contains(where: usesItemScope)
+        case .object(let members)?:
+            if members["$item"] != nil || members["$index"] != nil { return true }
+            if let all = members["$and"] { return all.arrayValue?.contains(where: usesItemScope) ?? false }
+            if let any = members["$or"] { return any.arrayValue?.contains(where: usesItemScope) ?? false }
+            return false
+        default:
+            return false
+        }
+    }
+
+    /// core `splitRepeatVisibility`: splits the `visible` condition of a `repeat` element outside
+    /// any repeat scope into a gate for the element itself and a filter for its items. In an
+    /// array or `$and`, the conjuncts that read `$item`/`$index` filter the items and the others
+    /// gate the element; any other condition that reads the item scope (a single condition, an
+    /// `$or`) filters the items entirely.
+    public static func splitRepeat(_ condition: JSONValue?) -> (container: JSONValue?, itemFilter: JSONValue?) {
+        guard let condition, usesItemScope(condition) else { return (condition, nil) }
+        func partition(_ parts: [JSONValue]) -> (container: JSONValue?, itemFilter: JSONValue?) {
+            let container = parts.filter { !usesItemScope($0) }
+            let item = parts.filter(usesItemScope)
+            return (container.isEmpty ? nil : ["$and": .array(container)], item.isEmpty ? nil : ["$and": .array(item)])
+        }
+        if case .array(let parts) = condition { return partition(parts) }
+        if case .array(let parts)? = condition["$and"] { return partition(parts) }
+        return (nil, condition)
+    }
 }

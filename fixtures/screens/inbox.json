@@ -1,0 +1,193 @@
+{
+  "root": "inbox",
+  "state": {
+    "inbox": {
+      "messages": [
+        {
+          "id": "m1",
+          "from": "Billing",
+          "time": "9:41",
+          "subject": "Your invoice is ready",
+          "preview": "Invoice #2041 for October is attached. Payment is due in 14 days.",
+          "unread": true
+        },
+        {
+          "id": "m2",
+          "from": "Priya",
+          "time": "8:15",
+          "subject": "Lunch on Friday?",
+          "preview": "There's a new ramen place near the office, want to try it?",
+          "unread": true
+        },
+        {
+          "id": "m3",
+          "from": "Build bot",
+          "time": "Yesterday",
+          "subject": "main is green again",
+          "preview": "All 1,204 tests passed on commit 8f2c1d.",
+          "unread": false
+        }
+      ],
+      "loading": false,
+      "nextPage": 2
+    }
+  },
+  "elements": {
+    "inbox": {
+      "type": "List",
+      "props": {
+        "style": "plain"
+      },
+      "children": [
+        "messages",
+        "loading-section"
+      ],
+      "on": {
+        "press": {
+          "action": "setState",
+          "params": {
+            "statePath": {
+              "$item": "unread"
+            },
+            "value": false
+          }
+        },
+        "delete": {
+          "action": "removeState",
+          "params": {
+            "statePath": "/inbox/messages",
+            "index": {
+              "$index": true
+            }
+          }
+        },
+        "refresh": {
+          "action": "refreshInbox"
+        },
+        "endReached": {
+          "action": "loadMore",
+          "params": {
+            "page": {
+              "$state": "/inbox/nextPage"
+            }
+          }
+        }
+      }
+    },
+    "messages": {
+      "type": "Section",
+      "props": {
+        "header": "Inbox"
+      },
+      "children": [
+        "message"
+      ],
+      "repeat": {
+        "statePath": "/inbox/messages",
+        "key": "id"
+      }
+    },
+    "message": {
+      "type": "VStack",
+      "props": {
+        "spacing": "xs",
+        "alignment": "leading"
+      },
+      "children": [
+        "message-top",
+        "subject",
+        "preview"
+      ]
+    },
+    "message-top": {
+      "type": "HStack",
+      "props": {
+        "spacing": "sm"
+      },
+      "children": [
+        "unread-dot",
+        "sender",
+        "message-spacer",
+        "received"
+      ]
+    },
+    "unread-dot": {
+      "type": "Icon",
+      "props": {
+        "name": "circle.fill",
+        "style": "caption",
+        "foreground": "accent",
+        "accessibilityLabel": "Unread"
+      },
+      "children": [],
+      "visible": {
+        "$item": "unread"
+      }
+    },
+    "sender": {
+      "type": "Text",
+      "props": {
+        "content": {
+          "$item": "from"
+        },
+        "style": "headline"
+      },
+      "children": []
+    },
+    "message-spacer": {
+      "type": "Spacer",
+      "props": {},
+      "children": []
+    },
+    "received": {
+      "type": "Text",
+      "props": {
+        "content": {
+          "$item": "time"
+        },
+        "style": "footnote",
+        "foreground": "secondary"
+      },
+      "children": []
+    },
+    "subject": {
+      "type": "Text",
+      "props": {
+        "content": {
+          "$item": "subject"
+        },
+        "style": "subheadline"
+      },
+      "children": []
+    },
+    "preview": {
+      "type": "Text",
+      "props": {
+        "content": {
+          "$item": "preview"
+        },
+        "style": "footnote",
+        "foreground": "secondary",
+        "lineLimit": 2
+      },
+      "children": []
+    },
+    "loading-section": {
+      "type": "Section",
+      "props": {},
+      "children": [
+        "loading"
+      ],
+      "visible": {
+        "$state": "/inbox/loading"
+      }
+    },
+    "loading": {
+      "type": "ProgressView",
+      "props": {
+        "label": "Loading more"
+      },
+      "children": []
+    }
+  }
+}

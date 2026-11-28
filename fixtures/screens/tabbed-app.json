@@ -1,0 +1,521 @@
+{
+  "root": "app",
+  "state": {
+    "nav": {
+      "tab": "home",
+      "homePath": [],
+      "libraryPath": [],
+      "profilePath": []
+    },
+    "articles": [
+      {
+        "id": "a1",
+        "title": "Designing for small screens",
+        "author": "Mia",
+        "minutes": 6,
+        "summary": "Layouts that breathe on a phone."
+      },
+      {
+        "id": "a2",
+        "title": "State as the source of truth",
+        "author": "Leo",
+        "minutes": 9,
+        "summary": "Why navigation belongs in state."
+      },
+      {
+        "id": "a3",
+        "title": "Writing friendly errors",
+        "author": "Ana",
+        "minutes": 4,
+        "summary": "Validation messages people read."
+      }
+    ],
+    "shelves": [
+      {
+        "id": "s1",
+        "name": "Reading",
+        "count": 3
+      },
+      {
+        "id": "s2",
+        "name": "Saved",
+        "count": 12
+      }
+    ],
+    "user": {
+      "name": "Sam Lee",
+      "email": "sam@example.com"
+    },
+    "form": {
+      "draft": ""
+    },
+    "ui": {
+      "showCompose": false
+    }
+  },
+  "elements": {
+    "app": {
+      "type": "TabView",
+      "props": {
+        "selection": {
+          "$bindState": "/nav/tab"
+        }
+      },
+      "children": [
+        "home-tab",
+        "library-tab",
+        "profile-tab"
+      ]
+    },
+    "home-tab": {
+      "type": "Tab",
+      "props": {
+        "title": "Home",
+        "systemImage": "house",
+        "value": "home"
+      },
+      "children": [
+        "home"
+      ]
+    },
+    "home": {
+      "type": "NavigationStack",
+      "props": {
+        "path": {
+          "$bindState": "/nav/homePath"
+        },
+        "title": "Today"
+      },
+      "children": [
+        "feed",
+        "compose-item",
+        "compose-sheet",
+        "article"
+      ]
+    },
+    "feed": {
+      "type": "List",
+      "props": {
+        "style": "inset"
+      },
+      "children": [
+        "feed-row"
+      ],
+      "repeat": {
+        "statePath": "/articles",
+        "key": "id"
+      }
+    },
+    "feed-row": {
+      "type": "NavigationLink",
+      "props": {
+        "route": "article",
+        "params": {
+          "id": {
+            "$item": "id"
+          },
+          "title": {
+            "$item": "title"
+          },
+          "author": {
+            "$item": "author"
+          },
+          "summary": {
+            "$item": "summary"
+          }
+        }
+      },
+      "children": [
+        "feed-row-text"
+      ]
+    },
+    "feed-row-text": {
+      "type": "VStack",
+      "props": {
+        "alignment": "leading",
+        "spacing": "xs"
+      },
+      "children": [
+        "feed-row-title",
+        "feed-row-meta"
+      ]
+    },
+    "feed-row-title": {
+      "type": "Text",
+      "props": {
+        "content": {
+          "$item": "title"
+        },
+        "style": "headline"
+      },
+      "children": []
+    },
+    "feed-row-meta": {
+      "type": "Text",
+      "props": {
+        "content": {
+          "$template": "${author} · ${minutes} min"
+        },
+        "style": "footnote",
+        "foreground": "secondary"
+      },
+      "children": []
+    },
+    "compose-item": {
+      "type": "ToolbarItem",
+      "props": {
+        "placement": "trailing"
+      },
+      "children": [
+        "compose"
+      ]
+    },
+    "compose": {
+      "type": "Button",
+      "props": {
+        "label": "Write",
+        "systemImage": "square.and.pencil"
+      },
+      "children": [],
+      "on": {
+        "press": {
+          "action": "present",
+          "params": {
+            "sheet": "compose-sheet"
+          }
+        }
+      }
+    },
+    "compose-sheet": {
+      "type": "Sheet",
+      "props": {
+        "isPresented": {
+          "$bindState": "/ui/showCompose"
+        },
+        "title": "New note",
+        "detents": [
+          "medium",
+          "large"
+        ]
+      },
+      "children": [
+        "compose-form",
+        "compose-cancel-item",
+        "compose-save-item"
+      ]
+    },
+    "compose-form": {
+      "type": "Form",
+      "props": {},
+      "children": [
+        "compose-section"
+      ]
+    },
+    "compose-section": {
+      "type": "Section",
+      "props": {},
+      "children": [
+        "draft"
+      ]
+    },
+    "draft": {
+      "type": "TextField",
+      "props": {
+        "label": "Note",
+        "value": {
+          "$bindState": "/form/draft"
+        },
+        "multiline": true,
+        "checks": [
+          {
+            "type": "required",
+            "message": "Write something first"
+          }
+        ],
+        "validateOn": "blur"
+      },
+      "children": []
+    },
+    "compose-cancel-item": {
+      "type": "ToolbarItem",
+      "props": {
+        "placement": "cancellation"
+      },
+      "children": [
+        "compose-cancel"
+      ]
+    },
+    "compose-cancel": {
+      "type": "Button",
+      "props": {
+        "label": "Cancel"
+      },
+      "children": [],
+      "on": {
+        "press": {
+          "action": "dismiss"
+        }
+      }
+    },
+    "compose-save-item": {
+      "type": "ToolbarItem",
+      "props": {
+        "placement": "confirmation"
+      },
+      "children": [
+        "compose-save"
+      ]
+    },
+    "compose-save": {
+      "type": "Button",
+      "props": {
+        "label": "Save"
+      },
+      "children": [],
+      "on": {
+        "press": {
+          "action": "submit",
+          "params": {
+            "data": {
+              "$state": "/form"
+            }
+          },
+          "onSuccess": {
+            "action": "dismiss"
+          }
+        }
+      }
+    },
+    "article": {
+      "type": "NavigationDestination",
+      "props": {
+        "route": "article",
+        "title": {
+          "$item": "params/title"
+        },
+        "titleDisplayMode": "inline"
+      },
+      "children": [
+        "article-body"
+      ]
+    },
+    "article-body": {
+      "type": "ScrollView",
+      "props": {},
+      "children": [
+        "article-stack"
+      ]
+    },
+    "article-stack": {
+      "type": "VStack",
+      "props": {
+        "alignment": "leading",
+        "spacing": "md",
+        "padding": "lg"
+      },
+      "children": [
+        "article-title",
+        "article-author",
+        "article-summary"
+      ]
+    },
+    "article-title": {
+      "type": "Text",
+      "props": {
+        "content": {
+          "$item": "params/title"
+        },
+        "style": "title",
+        "weight": "bold"
+      },
+      "children": []
+    },
+    "article-author": {
+      "type": "Label",
+      "props": {
+        "title": {
+          "$template": "By ${params/author}"
+        },
+        "systemImage": "person",
+        "style": "subheadline"
+      },
+      "children": []
+    },
+    "article-summary": {
+      "type": "Text",
+      "props": {
+        "content": {
+          "$item": "params/summary"
+        },
+        "style": "body"
+      },
+      "children": []
+    },
+    "library-tab": {
+      "type": "Tab",
+      "props": {
+        "title": "Library",
+        "systemImage": "books.vertical",
+        "value": "library",
+        "badge": 2
+      },
+      "children": [
+        "library"
+      ]
+    },
+    "library": {
+      "type": "NavigationStack",
+      "props": {
+        "path": {
+          "$bindState": "/nav/libraryPath"
+        },
+        "title": "Library"
+      },
+      "children": [
+        "shelves",
+        "shelf"
+      ]
+    },
+    "shelves": {
+      "type": "List",
+      "props": {},
+      "children": [
+        "shelf-row"
+      ],
+      "repeat": {
+        "statePath": "/shelves",
+        "key": "id"
+      }
+    },
+    "shelf-row": {
+      "type": "NavigationLink",
+      "props": {
+        "route": "shelf",
+        "params": {
+          "name": {
+            "$item": "name"
+          },
+          "count": {
+            "$item": "count"
+          }
+        },
+        "label": "Shelf"
+      },
+      "children": [
+        "shelf-row-label"
+      ]
+    },
+    "shelf-row-label": {
+      "type": "LabeledContent",
+      "props": {
+        "label": {
+          "$item": "name"
+        },
+        "value": {
+          "$template": "${count}"
+        }
+      },
+      "children": []
+    },
+    "shelf": {
+      "type": "NavigationDestination",
+      "props": {
+        "route": "shelf",
+        "title": {
+          "$item": "params/name"
+        }
+      },
+      "children": [
+        "shelf-empty"
+      ]
+    },
+    "shelf-empty": {
+      "type": "Text",
+      "props": {
+        "content": {
+          "$template": "${params/count} items on this shelf"
+        },
+        "padding": "lg",
+        "foreground": "secondary"
+      },
+      "children": []
+    },
+    "profile-tab": {
+      "type": "Tab",
+      "props": {
+        "title": "Profile",
+        "systemImage": "person.crop.circle",
+        "value": "profile"
+      },
+      "children": [
+        "profile"
+      ]
+    },
+    "profile": {
+      "type": "NavigationStack",
+      "props": {
+        "path": {
+          "$bindState": "/nav/profilePath"
+        },
+        "title": "Profile"
+      },
+      "children": [
+        "profile-form"
+      ]
+    },
+    "profile-form": {
+      "type": "Form",
+      "props": {},
+      "children": [
+        "profile-section"
+      ]
+    },
+    "profile-section": {
+      "type": "Section",
+      "props": {
+        "header": "Account"
+      },
+      "children": [
+        "profile-name",
+        "profile-email",
+        "profile-home"
+      ]
+    },
+    "profile-name": {
+      "type": "LabeledContent",
+      "props": {
+        "label": "Name",
+        "value": {
+          "$state": "/user/name"
+        }
+      },
+      "children": []
+    },
+    "profile-email": {
+      "type": "LabeledContent",
+      "props": {
+        "label": "Email",
+        "value": {
+          "$state": "/user/email"
+        }
+      },
+      "children": []
+    },
+    "profile-home": {
+      "type": "Button",
+      "props": {
+        "label": "Back to Home",
+        "style": "borderless"
+      },
+      "children": [],
+      "on": {
+        "press": {
+          "action": "selectTab",
+          "params": {
+            "tab": "home"
+          }
+        }
+      }
+    }
+  }
+}

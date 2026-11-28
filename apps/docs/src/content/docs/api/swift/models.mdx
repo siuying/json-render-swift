@@ -20,6 +20,7 @@ public struct Spec: Sendable, Hashable {
 
     public static let empty: Spec
     public var rootElement: Element? { get }
+    public func isIdentical(to other: Spec) -> Bool
 }
 
 extension Spec: Codable {}
@@ -38,8 +39,9 @@ A json-render spec: a flat map of elements plus optional initial state. `Spec` i
 | `init(jsonData:)` | `throws` | The same for UTF-8 data. |
 | `empty` | `Spec` | `Spec(json: .object([:]))`: no root, no elements, no state. Useful as the starting value of a stream. |
 | `rootElement` | `Element?` | The root element, when both the key and the element exist. |
+| `isIdentical(to:)` | `(Spec) -> Bool` | Whether `other` is a copy of this value (made by assignment), in constant time. Two specs parsed from the same document are equal but not identical. `FormSession` ignores assigning a spec with the same document as the one it holds, identical or not. |
 
-`Spec` is `Codable`: decoding reads any JSON value into `json` and parses it, and encoding writes `json` back. Equality and hashing compare all four stored properties.
+`Spec` is `Codable`: decoding reads any JSON value into `json` and parses it, and encoding writes `json` back. Equality and hashing compare `json`, from which everything else is derived; identical specs compare equal without looking at the document.
 
 ```swift
 let spec = try Spec(jsonString: #"{ "root": "form", "elements": {} }"#)
@@ -82,7 +84,7 @@ public struct Element: Sendable, Hashable {
 | `visible` | `JSONValue?` | The visibility condition. `nil` means always visible. |
 | `on` | `[String: [ActionBinding]]` | Event name to bindings. A single binding object becomes a one-item array. Invalid bindings are skipped, and events left with none are dropped. |
 | `watch` | `[String: [ActionBinding]]` | State pointer to bindings that run when the value there changes. Parsed like `on`. |
-| `repeat` | [`RepeatConfig?`](/json-render-swift/api/swift/repeat-scope/#repeatconfig) | The `repeat` field: `{ "statePath", "key"? }`. `nil` when missing or when it has no `statePath`; a non-string `key` reads as `nil`. The PDF renderer expands it; the SwiftUI forms renderer ignores it and renders the children once. |
+| `repeat` | [`RepeatConfig?`](/json-render-swift/api/swift/repeat-scope/#repeatconfig) | The `repeat` field: `{ "statePath", "key"? }`. `nil` when missing or when it has no `statePath`; a non-string `key` reads as `nil`. `JSONRenderView` (with any registry) and the PDF renderer expand it. The forms catalog doesn't describe it to the model, and its validator ignores it; the screen and PDF catalogs validate it. |
 | `init(type:props:children:visible:on:watch:repeat:)` | | Memberwise initializer. |
 | `init?(json:)` | | Tolerant decoding. Returns `nil` only when `json` isn't an object. |
 | `validationConfig` | [`ValidationConfig?`](/json-render-swift/api/swift/runtime/#validationconfig) | The config read from the `checks`, `validateOn` and `enabled` props. `nil` when there are no valid checks. |
@@ -264,10 +266,11 @@ public struct CatalogManifest: Sendable, Hashable, Decodable {
 
 The component and action names a catalog declares, in catalog order. Returned by [`JSONRenderBridge.catalogManifest(catalog:)`](/json-render-swift/api/swift/json-render-bridge/#methods). It has no public initializer.
 
-| Member | Type | `.swiftui` | `.pdf` |
-|---|---|---|---|
-| `components` | `[String]` | `Form`, `Section`, `VStack`, `HStack`, `Text`, `LabeledContent`, `Divider`, `TextField`, `SecureField`, `Toggle`, `Picker`, `DatePicker`, `Stepper`, `Slider`, `Button`. | `Document`, `Page`, `View`, `Row`, `Column`, `Heading`, `Text`, `Image`, `Link`, `Table`, `List`, `Divider`, `Spacer`, `PageNumber`. |
-| `actions` | `[String]` | `submit`, `resetForm`, `setState`, `pushState`, `removeState`, `showAlert`, `openURL`. | None. |
+| Catalog | `components` | `actions` |
+|---|---|---|
+| `.swiftui` (19 components, 7 actions) | `Form`, `Section`, `VStack`, `HStack`, `Text`, `LabeledContent`, `Divider`, `TextField`, `SecureField`, `Toggle`, `Picker`, `DatePicker`, `Stepper`, `Slider`, `Button`, `BarChart`, `LineChart`, `AreaChart`, `PieChart`. | `submit`, `resetForm`, `setState`, `pushState`, `removeState`, `showAlert`, `openURL`. |
+| `.screen` (45 components, 13 actions) | `NavigationStack`, `NavigationDestination`, `NavigationLink`, `NavigationSplitView`, `TabView`, `Tab`, `Sheet`, `ToolbarItem`, `Menu`, `ScrollView`, `VStack`, `HStack`, `ZStack`, `Grid`, `GridRow`, `Spacer`, `Card`, `DisclosureGroup`, `Divider`, `List`, `LazyVStack`, `LazyHStack`, `LazyVGrid`, `Text`, `Markdown`, `Label`, `Icon`, `Image`, `Badge`, `ProgressView`, `LabeledContent`, `Button`, `Form`, `Section`, `TextField`, `SecureField`, `Toggle`, `Picker`, `DatePicker`, `Stepper`, `Slider`, `BarChart`, `LineChart`, `AreaChart`, `PieChart`. | The seven forms actions, then `push`, `pop`, `popToRoot`, `selectTab`, `present`, `dismiss`. |
+| `.pdf` (24 components, no actions) | `Document`, `Page`, `View`, `Row`, `Column`, `Heading`, `Text`, `Image`, `Link`, `Table`, `List`, `Divider`, `Spacer`, `PageNumber`, `FieldSet`, `TextInput`, `Checkbox`, `RadioGroup`, `Select`, `ListBox`, `BarChart`, `LineChart`, `AreaChart`, `PieChart`. | None. |
 
 ## Next
 

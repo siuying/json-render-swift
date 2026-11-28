@@ -79,6 +79,8 @@ Expressions.bindings(in: ["value": ["$bindState": "/form/firstName"]])
 ```swift
 public enum Visibility {
     public static func evaluate(_ condition: JSONValue?, state: some StateReading, scope: RepeatScope? = nil) -> Bool
+    public static func usesItemScope(_ condition: JSONValue?) -> Bool
+    public static func splitRepeat(_ condition: JSONValue?) -> (container: JSONValue?, itemFilter: JSONValue?)
 }
 ```
 
@@ -111,6 +113,25 @@ Visibility.evaluate(["$state": "/form/accountType", "eq": "business"], state: st
 Visibility.evaluate(["$or": [["$state": "/form/seats", "gt": 50], false]], state: state) // false
 ```
 
+### usesItemScope(_:) and splitRepeat(_:)
+
+`usesItemScope(_:)` is `true` when a condition reads `$item` or `$index` anywhere: in a single condition, or inside an array, `$and` or `$or`.
+
+`splitRepeat(_:)` splits the `visible` condition of a `repeat` element (one that is not itself inside an item) into a condition for the element and a filter for its items, the way `JSONRenderView` applies it:
+
+| `visible` | `container` | `itemFilter` |
+|---|---|---|
+| Doesn't read the item scope (or `nil`) | The condition | `nil` |
+| An array or `$and` whose parts partly read it | `{ "$and": [parts that don't] }`, or `nil` when none | `{ "$and": [parts that do] }` |
+| Any other condition that reads it (a single condition, an `$or`) | `nil` | The condition |
+
+The element shows when `container` passes; each item renders when `itemFilter` passes in its scope.
+
+```swift
+Visibility.splitRepeat([["$state": "/ui/showDone"], ["$item": "done"]])
+// (container: {"$and": [{"$state": "/ui/showDone"}]}, itemFilter: {"$and": [{"$item": "done"}]})
+```
+
 ## Validation
 
 ```swift
@@ -122,7 +143,8 @@ public enum Validation {
         value: JSONValue?,
         state: some StateReading,
         customFunctions: [String: ValidationFunction] = [:],
-        valuePointer: String? = nil
+        valuePointer: String? = nil,
+        scope: RepeatScope? = nil
     ) -> ValidationCheckResult
 
     public static func run(
@@ -130,7 +152,8 @@ public enum Validation {
         value: JSONValue?,
         state: some StateReading,
         customFunctions: [String: ValidationFunction] = [:],
-        valuePointer: String? = nil
+        valuePointer: String? = nil,
+        scope: RepeatScope? = nil
     ) -> ValidationResult
 }
 ```
@@ -138,10 +161,10 @@ public enum Validation {
 | Member | Description |
 |---|---|
 | `builtInFunctions` | The 14 built-in check types, below. |
-| `runCheck(_:value:state:customFunctions:valuePointer:)` | Runs one check. |
-| `run(_:value:state:customFunctions:valuePointer:)` | Runs every check in a config. |
+| `runCheck(_:value:state:customFunctions:valuePointer:scope:)` | Runs one check. |
+| `run(_:value:state:customFunctions:valuePointer:scope:)` | Runs every check in a config. |
 
-`runCheck` resolves each of the check's `args` with `Expressions.resolve`, then calls the built-in function for `type`, or the custom one when there is no built-in. An unknown type passes and logs a warning. `valuePointer` is where `value` was read from: when a `matches` or `equalTo` check's `other` is `{ "$state": ... }` and reads the same array or object as `valuePointer`, the check passes, because both sides are the same value.
+`runCheck` resolves each of the check's `args` with `Expressions.resolve`, then calls the built-in function for `type`, or the custom one when there is no built-in. An unknown type passes and logs a warning. `valuePointer` is where `value` was read from: when a `matches` or `equalTo` check's `other` is `{ "$state": ... }` and reads the same array or object as `valuePointer`, the check passes, because both sides are the same value. `scope` is the [repeat item](/json-render-swift/api/swift/repeat-scope/#repeatscope) of a field inside a `repeat`: with it, check `args` and `enabled` can read `$item` and `$index`; without it (the default) they resolve to absent there.
 
 `run` returns `ValidationResult.passed` without running checks when `enabled` is present, truthy, and evaluates to `false` as a visibility condition. A present but falsy `enabled` (such as `false`) does not disable the checks. Otherwise it runs every check and collects the failed messages in order.
 
@@ -186,7 +209,7 @@ A numeric arg must be a JSON number; a string such as `"8"` makes the check fail
 public typealias ValidationFunction = @Sendable (_ value: JSONValue?, _ args: [String: JSONValue]) -> Bool
 ```
 
-A check implementation. `value` is the field's value (`nil` when absent), and `args` are the check's args after expression resolution. Return `true` when the value is valid. Pass custom functions to [`FormSession(spec:validators:)`](/json-render-swift/api/swift/form-session/#initspecvalidators) or as `customFunctions`.
+A check implementation. `value` is the field's value (`nil` when absent), and `args` are the check's args after expression resolution. Return `true` when the value is valid. Pass custom functions to [`FormSession(spec:validators:)`](/json-render-swift/api/swift/form-session/#initspecvalidatorsrenderlimitsscreensemantics) or as `customFunctions`.
 
 ### ValidateOn
 
@@ -235,6 +258,8 @@ public struct ValidationCheckResult: Sendable, Hashable {
     public var type: String
     public var valid: Bool
     public var message: String
+
+    public init(type: String, valid: Bool, message: String)
 }
 ```
 
@@ -248,6 +273,7 @@ public struct ValidationResult: Sendable, Hashable {
     public var errors: [String]
     public var checks: [ValidationCheckResult]
 
+    public init(valid: Bool, errors: [String], checks: [ValidationCheckResult] = [])
     public static let passed: ValidationResult
 }
 ```
@@ -259,7 +285,7 @@ public struct ValidationResult: Sendable, Hashable {
 | `checks` | `[ValidationCheckResult]` | Every check's result, in order. |
 | `passed` | `ValidationResult` | Valid, with no errors and no checks. Returned when `enabled` turns validation off. |
 
-`ValidationCheckResult` and `ValidationResult` have no public memberwise initializers; the runtime creates them.
+The runtime creates both. Their public initializers are for building results yourself, for example in tests or previews of a custom component's error state.
 
 ## JSONPointer
 

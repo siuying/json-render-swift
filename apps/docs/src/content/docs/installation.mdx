@@ -13,7 +13,7 @@ The `JSONRender` package lives in `swift/JSONRender` in this repository. It has 
 
 | Product | Contents | Add it for |
 |---|---|---|
-| `JSONRenderSwiftUI` | Forms renderer, runtime, `JSONRenderBridge` and the bundled JavaScript. | Every app. |
+| `JSONRenderSwiftUI` | The renderer and runtime for forms, charts and screens, `JSONRenderBridge` and the bundled JavaScript. | Every app. |
 | `JSONRenderPDF` | `PDFRenderer`, `JSONRenderPDFView` and `PDFImageLoader`. Depends on `JSONRenderSwiftUI`. | Apps that render [PDF documents](/json-render-swift/pdf/). |
 
 | Requirement | Version |
@@ -25,7 +25,7 @@ The `JSONRender` package lives in `swift/JSONRender` in this repository. It has 
 
 <Tabs syncKey="spm">
   <TabItem label="Package.swift">
-    Depend on the package by path and add the products to your target. Leave out `JSONRenderPDF` if you only render forms:
+    Depend on the package by path and add the products to your target. Leave out `JSONRenderPDF` if you only render forms and screens:
 
     ```swift title="Package.swift"
     // swift-tools-version: 6.2
@@ -109,13 +109,15 @@ pnpm build:bridge   # rebuild json-render-bridge.js and copy it into the Swift p
 - package.json root scripts: build, test, check-types, build:bridge, gen:fixtures, docs:*
 - pnpm-workspace.yaml
 - packages/
-  - swift/ `@json-render/swift`: forms and PDF catalogs, validator, JavaScriptCore entry
+  - swift/ `@json-render/swift`: forms, screen and PDF catalogs, validator, JavaScriptCore entry
 - swift/
   - JSONRender/ Swift package: JSONRenderSwiftUI and JSONRenderPDF
 - ios/ FormDemo app (XcodeGen)
 - fixtures/
   - specs/ sample form specs and a recorded stream
-  - pdf/ PDF example specs and a recorded stream (statement.jsonl)
+  - screens/ sample screen and app specs, with recorded streams
+  - charts/ chart specs
+  - pdf/ PDF example specs and recorded streams
 - apps/
   - docs/ this site
 </FileTree>
@@ -137,6 +139,7 @@ See [Running the demo](/json-render-swift/demo/running/) for API key setup and l
 ## Next steps
 
 - [Quick Start](/json-render-swift/quick-start/): render your first form.
+- [Build Your First Screen](/json-render-swift/screens/first-screen/): render a screen and an app.
 - [Specs](/json-render-swift/specs/): what the model produces.
 - [PDF Quick Start](/json-render-swift/pdf/quick-start/): render your first document.
 - [JSONRenderBridge](/json-render-swift/api/swift/json-render-bridge/): what the bundled JavaScript does.

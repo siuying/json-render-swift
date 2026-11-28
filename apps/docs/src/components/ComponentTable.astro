@@ -1,83 +1,167 @@
 ---
 /**
- * Props table for one catalog component (or every component), generated from
- * packages/swift/src/catalog.ts.
+ * The reference entry of one catalog component (props, two-way bindable props, events,
+ * children and an example element), or a summary of every component a reference documents,
+ * generated from the catalogs packages/swift exports (lib/catalog.ts). An entry the screen or
+ * PDF catalog shares with the forms reference lists every catalog it documents, with their
+ * events and binding expressions; the build fails if their definitions disagree.
  */
-import { components as formComponents, pdfComponents, pdfFormComponents } from "../lib/catalog";
+import { Code } from "@astrojs/starlight/components";
+import {
+  catalogLabels,
+  docsBase,
+  eventsByCatalog,
+  exampleElementCode,
+  referenceOf,
+  tableCatalog,
+  tableComponents,
+  tableEntry,
+  twoWayExpressions,
+  type TableId,
+} from "../lib/catalog";
 
 interface Props {
-  /** Component name; omit to render a summary of every component. */
+  /** Component name; omit to render a summary of every component of the reference. */
   name?: string;
-  /** Which component set: "swiftui" (forms, default), "pdf" (document components) or "pdf-forms" (fillable fields). */
-  catalog?: "swiftui" | "pdf" | "pdf-forms";
+  /**
+   * Which reference: "swiftui" (forms, default, including what the screen and PDF catalogs share
+   * with it), "swiftui-screen" (the screen catalog's own components), "pdf" (document
+   * components) or "pdf-forms" (fillable fields).
+   */
+  catalog?: TableId;
+  /** Show the example element from the catalog definition (default true). */
+  example?: boolean;
 }
 
-const { name, catalog = "swiftui" } = Astro.props;
-const components =
-  catalog === "pdf" ? pdfComponents : catalog === "pdf-forms" ? pdfFormComponents : formComponents;
-/** Summary rows link to the component's heading on its reference page. */
-const base = import.meta.env.BASE_URL.replace(/\/$/, "");
-const anchorBase = catalog === "pdf-forms" ? `${base}/pdf/forms/` : "";
-const component = name ? components.find((c) => c.name === name) : undefined;
-if (name && !component) throw new Error(`Unknown ${catalog} catalog component: ${name}`);
-const showEvents = catalog === "swiftui";
+const { name, catalog: table = "swiftui", example = true } = Astro.props;
+const entry = name ? tableEntry(table, name) : undefined;
+if (name && !entry) {
+  const elsewhere = referenceOf(tableCatalog[table], name);
+  throw new Error(`The ${table} reference has no entry for ${name}; it is documented at ${elsewhere.href}`);
+}
+const component = entry?.component;
+const isSwiftUI = table === "swiftui" || table === "swiftui-screen";
+const hasTwoWay = entry ? entry.catalogs.some((c) => Object.keys(c.twoWay).length > 0) : false;
+const usesBindItem = entry ? entry.catalogs.some((c) => Object.values(c.twoWay).some((e) => e.includes("$bindItem"))) : false;
+const sharedBy = entry && entry.catalogs.length > 1 ? entry.catalogs.map((c) => catalogLabels[c.catalog]) : undefined;
+const screenShares = entry !== undefined && table !== "swiftui-screen" && entry.catalogs.some((c) => c.catalog === "swiftui-screen");
+const events = entry ? eventsByCatalog(entry) : [];
+const exampleElement = component && example ? exampleElementCode(component) : undefined;
+const summary = name ? [] : tableComponents(table).map((c) => ({ c, href: referenceOf(tableCatalog[table], c.name).href }));
+/** "a", "a and b", "a, b and c". */
+const list = (items: string[]) => (items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
 ---
 
 {
-  component ? (
-    <table>
-      <thead>
-        <tr>
-          <th>Prop</th>
-          <th>Type</th>
-          <th>Required</th>
-        </tr>
-      </thead>
-      <tbody>
-        {component.props.length === 0 ? (
+  component && entry ? (
+    <>
+      <table>
+        <thead>
           <tr>
-            <td colspan="3">No props.</td>
+            <th>Prop</th>
+            <th>Type</th>
+            <th>Required</th>
+            {isSwiftUI && hasTwoWay && <th>Two-way</th>}
           </tr>
-        ) : (
-          component.props.map((prop) => (
+        </thead>
+        <tbody>
+          {component.props.length === 0 ? (
             <tr>
-              <td>
-                <code>{prop.name}</code>
-              </td>
-              <td>
-                {prop.values ? (
-                  prop.values.map((v, i) => (
-                    <>
-                      {i > 0 && " "}
-                      <code>{JSON.stringify(v)}</code>
-                    </>
-                  ))
-                ) : (
-                  <code>{prop.type}</code>
-                )}
-              </td>
-              <td>{prop.required ? "Yes" : ""}</td>
+              <td colspan="3">No props.</td>
             </tr>
-          ))
+          ) : (
+            component.props.map((prop) => (
+              <tr>
+                <td>
+                  <code>{prop.name}</code>
+                </td>
+                <td>
+                  {prop.values ? (
+                    prop.values.map((v, i) => (
+                      <>
+                        {i > 0 && " "}
+                        <code>{JSON.stringify(v)}</code>
+                      </>
+                    ))
+                  ) : (
+                    <code>{prop.type}</code>
+                  )}
+                </td>
+                <td>{prop.required ? "Yes" : ""}</td>
+                {isSwiftUI && hasTwoWay && (
+                  <td>
+                    {twoWayExpressions(entry, prop.name).map((e, i) => (
+                      <>
+                        {i > 0 && ", "}
+                        <code>{e}</code>
+                      </>
+                    ))}
+                  </td>
+                )}
+              </tr>
+            ))
+          )}
+        </tbody>
+      </table>
+      <p class="jr-component-facts">
+        {sharedBy && (
+          <>
+            <strong>Catalogs:</strong> {list(sharedBy)}
+            {screenShares && (
+              <>
+                {" "}
+                (the screen catalog adds the <a href={`${docsBase}/screens/styling/`}>style modifiers</a>)
+              </>
+            )}
+            {" · "}
+          </>
         )}
-      </tbody>
-    </table>
+        {isSwiftUI && (
+          <>
+            <strong>Events:</strong>{" "}
+            {events.map((group, g) => (
+              <>
+                {g > 0 && "; "}
+                {group.events.length === 0
+                  ? "none"
+                  : group.events.map((e, i) => (
+                      <>
+                        {i > 0 && ", "}
+                        <code>{e}</code>
+                      </>
+                    ))}
+                {events.length > 1 && ` (${list(group.catalogs.map((c) => catalogLabels[c]))})`}
+              </>
+            ))}
+            {" · "}
+          </>
+        )}
+        <strong>Children:</strong> {component.acceptsChildren ? "yes" : "none"}
+        {isSwiftUI && usesBindItem && (
+          <>
+            {" · "}
+            <code>$bindItem</code> binds a field of the current <code>repeat</code> item (screen catalog)
+          </>
+        )}
+      </p>
+      {exampleElement && <Code code={exampleElement} lang="json" title={`${component.name} (example)`} />}
+    </>
   ) : (
     <table>
       <thead>
         <tr>
           <th>Component</th>
           <th>Required props</th>
-          {showEvents && <th>Events</th>}
+          {isSwiftUI && <th>Events</th>}
           <th>Children</th>
           <th>Description</th>
         </tr>
       </thead>
       <tbody>
-        {components.map((c) => (
+        {summary.map(({ c, href }) => (
           <tr>
             <td>
-              <a href={`${anchorBase}#${c.name.toLowerCase()}`}>
+              <a href={href}>
                 <code>{c.name}</code>
               </a>
             </td>
@@ -91,7 +175,7 @@ const showEvents = catalog === "swiftui";
                   </>
                 ))}
             </td>
-            {showEvents && (
+            {isSwiftUI && (
               <td>
                 {c.events.map((e, i) => (
                   <>
@@ -109,3 +193,9 @@ const showEvents = catalog === "swiftui";
     </table>
   )
 }
+
+<style>
+  .jr-component-facts {
+    font-size: var(--sl-text-sm);
+  }
+</style>

@@ -18,7 +18,7 @@ Spec additions vs the forms catalog: `repeat: { statePath, key? }` and `$item` /
 ## JS bridge additions (additive; existing calls default to the forms catalog)
 
 ```
-systemPrompt(options?: { catalog?: "swiftui" | "pdf", customRules?, mode? }): string
+systemPrompt(options?: { catalog?: "swiftui" | "pdf" | "swiftui-screen", customRules?, mode? }): string
 catalogManifest(options?: { catalog? }): { components, actions }
 validateSpec(spec, options?: { catalog? }): { valid, issues }
 autoFixSpec(spec, options?: { catalog? }): Spec

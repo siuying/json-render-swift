@@ -31,11 +31,11 @@ struct ResolvedElement: Sendable {
     }
 }
 
-/// Port of react-pdf `renderElement`: evaluates `visible`, resolves props with the
+/// Resolves a spec into the element tree to lay out: evaluates `visible`, resolves props with the
 /// repeat scope, expands `repeat` (children once per item) and skips missing children,
 /// unknown component types and reference cycles.
 ///
-/// Budgets keep generated specs from exhausting the stack or memory: elements nested
+/// Budgets bound the recursion depth and the size of the resolved tree: elements nested
 /// deeper than ``maxDepth`` and elements beyond ``maxElements`` are dropped and reported
 /// in ``warnings``.
 final class SpecResolver {
@@ -76,7 +76,7 @@ final class SpecResolver {
         let path = ancestors.union([key])
         var children: [ResolvedElement] = []
         if let config = element.repeat {
-            // An `$item` statePath outside a repeat scope drops the element (react-pdf).
+            // An `$item` statePath outside a repeat scope drops the element.
             guard config.resolvedStatePath(in: scope) != nil else { return nil }
             for itemScope in config.scopes(state: state, in: scope) {
                 children += element.children.compactMap { resolve($0, scope: itemScope, ancestors: path) }
@@ -113,7 +113,7 @@ extension ResolvedElement {
     }
 }
 
-/// react-pdf `stripEmoji`: removes emoji (Helvetica has no glyphs), collapses runs of
+/// Removes emoji (Helvetica has no glyphs), collapses runs of
 /// whitespace to one space and trims.
 enum EmojiStripper {
     static func strip(_ text: String) -> String {

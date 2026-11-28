@@ -8,7 +8,7 @@ import RepoFile from "../../components/RepoFile.astro";
 
 A spec is the JSON document a model generates and `JSONRenderView` renders. This page covers its shape, the fields each element can carry, the JSONL patch stream that builds it, and how the Swift `Spec` model reads it.
 
-Two catalogs share this format: the SwiftUI [forms catalog](/json-render-swift/catalog/), rendered by `JSONRenderView`, and the [PDF catalog](/json-render-swift/pdf/catalog/), rendered to PDF by `JSONRenderPDF`. The examples on this page are forms.
+Three catalogs share this format: the SwiftUI [forms catalog](/json-render-swift/catalog/) and [screen catalog](/json-render-swift/screens/components/), rendered by `JSONRenderView`, and the [PDF catalog](/json-render-swift/pdf/catalog/), rendered to PDF by `JSONRenderPDF` ([Catalogs](/json-render-swift/catalogs/)). The examples on this page are forms.
 
 ## The element map
 
@@ -61,7 +61,7 @@ The tree comes from `children` lists, not from nesting: `form` lists `main`, and
 | `visible` | condition | Shows the element only while the condition holds. See [Visibility](/json-render-swift/visibility/). |
 | `on` | object | Event name to action binding (or an array of bindings). See [Actions](/json-render-swift/actions/). |
 | `watch` | object | State pointer to action binding (or an array), run when the value at the pointer changes. See [Watchers](/json-render-swift/watchers/). |
-| `repeat` | object | `{ "statePath": "/array", "key"?: "id" }`: renders `children` once per array item. PDF renderer only. See [Repeat](/json-render-swift/data-binding/#repeat-item-and-index). |
+| `repeat` | object | `{ "statePath": "/array", "key"?: "id" }`: renders `children` once per array item. Declared by the screen and PDF catalogs. See [Repeat](/json-render-swift/data-binding/#repeat-item-and-index). |
 
 `visible`, `on`, `watch` and `repeat` are siblings of `props`, never inside it. Validation config (`checks`, `validateOn`, `enabled`) is the exception: it lives in `props` of input components. See [Validation](/json-render-swift/validation/).
 
@@ -79,7 +79,7 @@ The tree comes from `children` lists, not from nesting: `form` lists `main`, and
 ```
 
 <Aside type="note" title="repeat and slots">
-`repeat` (render children once per array item) is expanded by the PDF renderer and ignored by the forms renderer, which renders a repeat element's children once with no item scope. The forms validator ignores the field and warns about `$item`, `$index` and `$bindItem` in props. Named `slots` are unsupported by both renderers: they are parsed and ignored, the validator skips them, and `Spec.json` keeps them, so they survive a round trip.
+`repeat` (render children once per array item) is expanded by `JSONRenderView` and by the PDF renderer. The screen and PDF catalogs declare it; the forms catalog doesn't, so the forms prompt never teaches it, and the forms validator ignores the field and warns about `$item`, `$index` and `$bindItem` in props, although a forms spec that uses it still renders. Named `slots` are unsupported by both renderers: they are parsed and ignored, the validator skips them, and `Spec.json` keeps them, so they survive a round trip.
 </Aside>
 
 ## Why the map is flat
@@ -163,7 +163,7 @@ public struct Spec: Sendable, Hashable, Codable {
 At render time, missing child keys, reference cycles and duplicate keys in one `children` list are handled without errors: missing keys and cycles render nothing, and a duplicated key renders once.
 
 ```swift
-let spec = try Spec(jsonString: #"{"root":"form","elements":{"form":{"type":"Form","children":["later"]}}}"#)
+let spec = try Spec(jsonString: #"{"root":"form","elements":{"form":{"type":"Form","props":{},"children":["later"]}}}"#)
 spec.rootElement?.type        // "Form"
 spec.elements["later"]        // nil: the renderer skips it until it streams in
 ```

@@ -1,0 +1,126 @@
+{
+  "root": "contacts",
+  "state": {
+    "groups": [
+      {
+        "name": "Favorites",
+        "contacts": [
+          {
+            "id": 1,
+            "name": "Ada Lovelace",
+            "role": "Engineering"
+          },
+          {
+            "id": 2,
+            "name": "Grace Hopper",
+            "role": "Platform"
+          }
+        ]
+      },
+      {
+        "name": "Design",
+        "contacts": [
+          {
+            "id": 3,
+            "name": "Dieter Rams",
+            "role": "Industrial design"
+          }
+        ]
+      },
+      {
+        "name": "Support",
+        "contacts": []
+      }
+    ],
+    "ui": {
+      "selectedContact": 2
+    }
+  },
+  "elements": {
+    "contacts": {
+      "type": "List",
+      "props": {
+        "style": "grouped",
+        "selection": {
+          "$bindState": "/ui/selectedContact"
+        }
+      },
+      "children": [
+        "group"
+      ],
+      "repeat": {
+        "statePath": "/groups",
+        "key": "name"
+      }
+    },
+    "group": {
+      "type": "Section",
+      "props": {
+        "header": {
+          "$item": "name"
+        }
+      },
+      "children": [
+        "contact"
+      ],
+      "repeat": {
+        "statePath": {
+          "$item": "contacts"
+        },
+        "key": "id"
+      }
+    },
+    "contact": {
+      "type": "HStack",
+      "props": {
+        "spacing": "md"
+      },
+      "children": [
+        "contact-icon",
+        "contact-text"
+      ]
+    },
+    "contact-icon": {
+      "type": "Icon",
+      "props": {
+        "name": "person.crop.circle",
+        "style": "title2",
+        "foreground": "accent",
+        "accessibilityHidden": true
+      },
+      "children": []
+    },
+    "contact-text": {
+      "type": "VStack",
+      "props": {
+        "spacing": "none",
+        "alignment": "leading"
+      },
+      "children": [
+        "contact-name",
+        "contact-role"
+      ]
+    },
+    "contact-name": {
+      "type": "Text",
+      "props": {
+        "content": {
+          "$item": "name"
+        },
+        "style": "body"
+      },
+      "children": []
+    },
+    "contact-role": {
+      "type": "Text",
+      "props": {
+        "content": {
+          "$item": "role"
+        },
+        "style": "footnote",
+        "foreground": "secondary"
+      },
+      "children": []
+    }
+  }
+}

@@ -1,0 +1,29 @@
+{"op":"add","path":"/root","value":"screen"}
+{"op":"add","path":"/state","value":{"stats":{"updatedAt":"9:41","visits":1284,"orders":37,"conversion":2.9,"refunds":2},"sales":[{"region":"North","amount":1200},{"region":"South","amount":860},{"region":"North","amount":300},{"region":"West","amount":540}],"ui":{"activityExpanded":true}}}
+{"op":"add","path":"/elements/screen","value":{"type":"ScrollView","props":{},"children":["content"]}}
+{"op":"add","path":"/elements/content","value":{"type":"VStack","props":{"spacing":"lg","alignment":"leading","padding":"lg"},"children":["header","stats","revenue-card","activity"]}}
+{"op":"add","path":"/elements/header","value":{"type":"VStack","props":{"spacing":"xs","alignment":"leading"},"children":["title","subtitle"]}}
+{"op":"add","path":"/elements/title","value":{"type":"Text","props":{"content":"Today","style":"largeTitle","weight":"bold"},"children":[]}}
+{"op":"add","path":"/elements/subtitle","value":{"type":"Text","props":{"content":{"$template":"Updated ${/stats/updatedAt}"},"style":"subheadline","foreground":"secondary"},"children":[]}}
+{"op":"add","path":"/elements/stats","value":{"type":"Grid","props":{"horizontalSpacing":"md","verticalSpacing":"md"},"children":["stats-row-1","stats-row-2"]}}
+{"op":"add","path":"/elements/stats-row-1","value":{"type":"GridRow","props":{},"children":["visits","orders"]}}
+{"op":"add","path":"/elements/stats-row-2","value":{"type":"GridRow","props":{},"children":["conversion","refunds"]}}
+{"op":"add","path":"/elements/visits","value":{"type":"Card","props":{},"children":["visits-label","visits-value"]}}
+{"op":"add","path":"/elements/visits-label","value":{"type":"Label","props":{"title":"Visits","systemImage":"eye","style":"footnote","foreground":"secondary"},"children":[]}}
+{"op":"add","path":"/elements/visits-value","value":{"type":"Text","props":{"content":{"$template":"${/stats/visits}"},"style":"title2","weight":"semibold"},"children":[]}}
+{"op":"add","path":"/elements/orders","value":{"type":"Card","props":{},"children":["orders-label","orders-value"]}}
+{"op":"add","path":"/elements/orders-label","value":{"type":"Label","props":{"title":"Orders","systemImage":"bag","style":"footnote","foreground":"secondary"},"children":[]}}
+{"op":"add","path":"/elements/orders-value","value":{"type":"Text","props":{"content":{"$template":"${/stats/orders}"},"style":"title2","weight":"semibold"},"children":[]}}
+{"op":"add","path":"/elements/conversion","value":{"type":"Card","props":{},"children":["conversion-label","conversion-value"]}}
+{"op":"add","path":"/elements/conversion-label","value":{"type":"Label","props":{"title":"Conversion","systemImage":"percent","style":"footnote","foreground":"secondary"},"children":[]}}
+{"op":"add","path":"/elements/conversion-value","value":{"type":"Text","props":{"content":{"$template":"${/stats/conversion}%"},"style":"title2","weight":"semibold","foreground":"success"},"children":[]}}
+{"op":"add","path":"/elements/refunds","value":{"type":"Card","props":{},"on":{"press":{"action":"showAlert","params":{"title":"Refunds","message":{"$template":"${/stats/refunds} refunds today"}}}},"children":["refunds-label","refunds-value"]}}
+{"op":"add","path":"/elements/refunds-label","value":{"type":"Label","props":{"title":"Refunds","systemImage":"arrow.uturn.backward","style":"footnote","foreground":"secondary"},"children":[]}}
+{"op":"add","path":"/elements/refunds-value","value":{"type":"Text","props":{"content":{"$template":"${/stats/refunds}"},"style":"title2","weight":"semibold","foreground":"danger"},"children":[]}}
+{"op":"add","path":"/elements/revenue-card","value":{"type":"Card","props":{"spacing":"md"},"children":["revenue-chart"]}}
+{"op":"add","path":"/elements/revenue-chart","value":{"type":"BarChart","props":{"title":"Revenue by region","data":{"$state":"/sales"},"xKey":"region","yKey":"amount","aggregate":"sum","height":220},"children":[]}}
+{"op":"add","path":"/elements/activity","value":{"type":"DisclosureGroup","props":{"label":"Recent activity","isExpanded":{"$bindState":"/ui/activityExpanded"}},"children":["activity-list"]}}
+{"op":"add","path":"/elements/activity-list","value":{"type":"VStack","props":{"spacing":"sm","alignment":"leading","padding":{"top":"sm"}},"children":["activity-1","activity-divider","activity-2"]}}
+{"op":"add","path":"/elements/activity-1","value":{"type":"LabeledContent","props":{"label":"New order #1042","value":"$84.00"},"children":[]}}
+{"op":"add","path":"/elements/activity-divider","value":{"type":"Divider","props":{},"children":[]}}
+{"op":"add","path":"/elements/activity-2","value":{"type":"LabeledContent","props":{"label":"Refund #1038","value":"-$12.50","foreground":"danger"},"children":[]}}

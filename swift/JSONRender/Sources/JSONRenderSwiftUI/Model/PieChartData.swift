@@ -47,6 +47,7 @@ public struct PieChartData: Sendable, Hashable {
         /// The rounded percentage, e.g. `"45%"`; `"<1%"` for a share under half a percent.
         public var percentText: String {
             let percent = (fraction * 100).rounded()
+            guard percent.isFinite else { return "–" }
             return percent == 0 && fraction > 0 ? "<1%" : "\(Int(percent))%"
         }
     }

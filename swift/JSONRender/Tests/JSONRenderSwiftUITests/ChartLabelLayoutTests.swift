@@ -17,7 +17,7 @@ struct ChartLabelLayoutTests {
                            "valueLabelColor": "#00ff00", "valueLabelBackground": "#ff00ff",
                            "data": [["x": "A", "y": 17, "display": "17"]]])
         let element = try #require(Element(json: ["type": "BarChart", "props": .object(props.values)]))
-        let context = ComponentContext(key: "chart", element: element, props: props, session: FormSession(), bindings: [:], ancestors: [], localValues: .constant([:]))
+        let context = ComponentContext(key: "chart", element: element, props: props, session: FormSession(), bindings: [:])
         _ = NSApplication.shared
         let host = NSHostingView(rootView: ChartComponent(context: context, kind: .bar)
             .chartEntrance(progress: 1).frame(width: 400, height: 260).background(Color.white))
@@ -53,7 +53,7 @@ struct ChartLabelLayoutTests {
     @Test func horizontalLabelsSitInsideTheirBarBands() async throws {
         let props = Props(["title": "Revenue", "horizontal": true, "height": 300, "color": "#ff0000", "xKey": "x", "yKey": "y", "data": [["x": "Alpha", "y": 12], ["x": "Bravo", "y": 8], ["x": "Charlie", "y": 10]]])
         let element = try #require(Element(json: ["type": "BarChart", "props": .object(props.values)]))
-        let context = ComponentContext(key: "chart", element: element, props: props, session: FormSession(), bindings: [:], ancestors: [], localValues: .constant([:]))
+        let context = ComponentContext(key: "chart", element: element, props: props, session: FormSession(), bindings: [:])
         _ = NSApplication.shared
         let view = ChartComponent(context: context, kind: .bar).frame(width: 400, height: 340, alignment: .top).background(Color.white).environment(\.colorScheme, .light)
         let host = NSHostingView(rootView: view)

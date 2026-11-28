@@ -1,6 +1,6 @@
 ---
 title: "@json-render/swift"
-description: The TypeScript package that defines the SwiftUI forms catalog and the PDF documents catalog, validates and auto-fixes specs for either, and builds the JavaScriptCore bridge bundle.
+description: The TypeScript package that defines the SwiftUI forms, SwiftUI screen and PDF document catalogs, validates and auto-fixes specs for any of them, and builds the JavaScriptCore bridge bundle.
 ---
 
 import { Aside } from "@astrojs/starlight/components";
@@ -8,7 +8,7 @@ import ActionTable from "../../../../components/ActionTable.astro";
 import CheckTable from "../../../../components/CheckTable.astro";
 import ComponentTable from "../../../../components/ComponentTable.astro";
 
-`@json-render/swift` defines the SwiftUI forms catalog for `@json-render/core`: the spec schema, the 15 components, the 7 actions, the validation check types and the system prompt. It also exports a [PDF catalog](#pdf-catalog) for printable documents, validates and auto-fixes specs against either catalog, and its build produces the JavaScriptCore bundle that the Swift SDK's [`JSONRenderBridge`](/json-render-swift/api/swift/json-render-bridge/) loads.
+`@json-render/swift` defines the SwiftUI forms catalog for `@json-render/core`: the spec schema, the 19 components (15 forms components and 4 charts), the 7 actions, the validation check types and the system prompt. It also exports the opt-in [screen catalog](#screen-catalog) (`swiftui-screen`) for general screens and whole apps, and a [PDF catalog](#pdf-catalog) for printable documents. It validates and auto-fixes specs against any of them, and its build produces the JavaScriptCore bundle that the Swift SDK's [`JSONRenderBridge`](/json-render-swift/api/swift/json-render-bridge/) loads.
 
 <Aside>
 The package is `"private": true` and is not published to npm. Use it from inside this pnpm workspace, for example by adding `"@json-render/swift": "workspace:*"` to another workspace package's dependencies, and run `pnpm build` first so `dist/` exists.
@@ -25,13 +25,13 @@ The package is `"private": true` and is not published to npm. Use it from inside
 
 | Import path | Exports |
 |---|---|
-| `@json-render/swift` | Everything below, including `catalog`, the PDF exports and the validation functions (`validateSpecForCatalog`, `validateSwiftUISpec`, `autoFixSpecForCatalog`, `autoFixSwiftUISpec`, and the types `SwiftUISpecIssue`, `SwiftUISpecValidation`, `ValidateSpecOptions`). |
-| `@json-render/swift/schema` | `schema`, `swiftUIFormRules`, `promptExampleJsonl`, and the types `SwiftUISchema`, `SwiftUISpec`. |
-| `@json-render/swift/catalog` | `componentDefinitions`, `actionDefinitions`, `validationCheckSchema`, `builtInCheckTypes`, `checkTypeDescriptions`, and the types `BuiltInCheckType`, `ComponentName`, `ActionName`. |
+| `@json-render/swift` | Everything below, including `catalog`, `screenCatalog`, the PDF exports and the validation functions (`validateSpecForCatalog`, `validateSwiftUISpec`, `autoFixSpecForCatalog`, `autoFixSwiftUISpec`, and the types `SwiftUISpecIssue`, `SwiftUISpecValidation`, `ValidateSpecOptions`). The screen exports (`screenSchema`, `swiftUIScreenRules`, `screenPromptExampleJsonl`, `screenComponentDefinitions`, `screenBindableProps`, the navigation definitions, `screenActionDefinitions` and the style token exports) and the chart exports (`chartComponentDefinitions`, `pdfChartComponentDefinitions`, `chartRules`) come only from this entry. |
+| `@json-render/swift/schema` | `schema`, `swiftUIFormRules`, `promptExampleJsonl`, `swiftUISchemaDefinition` (the grammar definition that `schema` and, with `{ repeat: true }`, `screenSchema` are built from; this entry only), and the types `SwiftUISchema`, `SwiftUISpec`. |
+| `@json-render/swift/catalog` | `componentDefinitions`, `actionDefinitions`, `validationCheckSchema`, `builtInCheckTypes`, `checkTypeDescriptions`, `bindableProps`, and the types `BuiltInCheckType`, `ComponentName`, `ActionName`. |
 | `@json-render/swift/pdf` | `pdfSchema`, `pdfCatalog`, `pdfComponentDefinitions`, `pdfDocumentRules`, `pdfNativeRules`, `pdfPromptExampleJsonl`, and the types `PdfSchema`, `PdfCatalog`. The form-field exports (`pdfFormComponentDefinitions`, `pdfFormFieldTypes`, `pdfFormRules`) come from the main entry. |
 | `@json-render/swift/bridge` | [`installBridge`](/json-render-swift/api/typescript/bridge/#installbridge), for a JavaScriptCore bundle with extra catalogs, and the types `Catalog`, `CatalogName`, `BuiltInCatalogName`, `CatalogOptions`, `InstallBridgeOptions`, `SystemPromptOptions`, `UserPromptInput`, `JSONRenderBridgeAPI`. Importing it installs nothing. Not re-exported from the main entry. |
 
-The `./schema` and `./catalog` subpaths don't import the forms catalog instance, so use them when you only need definitions, for example to build your own catalog from `componentDefinitions`. The `./pdf` subpath doesn't load the forms catalog. The `./bridge` subpath loads both, because the bridge always has the built-in catalogs.
+The `./schema` and `./catalog` subpaths don't import the forms catalog instance, so use them when you only need definitions, for example to build your own catalog from `componentDefinitions`. The `./pdf` subpath doesn't load the forms catalog. The `./bridge` subpath loads all three, because the bridge always has the built-in catalogs.
 
 ## Usage in Node
 
@@ -99,7 +99,7 @@ The catalog instance from core's `defineCatalog`:
 | `validate(spec)` | `(unknown) => SpecValidationResult` | Zod validation against the spec grammar. Used as stage 1 of `validateSwiftUISpec`. |
 | `jsonSchema(options?)` | `({ strict?: boolean }) => object` | The spec's JSON Schema. `strict: true` gives core's structured-output conversion, which turns the `elements` and `state` maps into empty closed objects; the bridge rejects it for that reason. |
 | `zodSchema()` | `() => ZodType` | The Zod schema behind `validate`. |
-| `componentNames` | `string[]` | The 15 component names, in catalog order. |
+| `componentNames` | `string[]` | The 19 component names, in catalog order. |
 | `actionNames` | `string[]` | The 7 action names. |
 | `data` | `object` | The `components`, `actions` and `checkTypes` passed in. |
 | `schema` | `SwiftUISchema` | The schema the catalog was defined with. |
@@ -109,7 +109,7 @@ The catalog instance from core's `defineCatalog`:
 ### schema
 
 ```ts
-export const schema = defineSchema(builder, {
+export const schema = defineSchema(swiftUISchemaDefinition, {
   promptTemplate: swiftUIFormPrompt,
   defaultRules: swiftUIFormRules,
 });
@@ -118,7 +118,7 @@ export type SwiftUISchema = typeof schema;
 
 The spec and catalog shapes, built with core's `defineSchema`:
 
-- **Spec**: `{ root: string, elements: Record<string, { type, props, children: string[], visible?, on?, watch? }>, state?: Record<string, any> }`. `type` must be a catalog component and `props` that component's props. Declaring `visible`, `on`, `watch` and `state` keeps Zod from stripping them.
+- **Spec**: `{ root: string, elements: Record<string, { type, props, children: string[], visible?, on?, watch? }>, state?: Record<string, any> }`. `type` must be a catalog component and `props` that component's props. Declaring `visible`, `on`, `watch` and `state` keeps Zod from stripping them. The forms grammar doesn't declare `repeat`; [`screenSchema`](#screenschema) is the same grammar with `repeat`.
 - **Catalog**: `components` (each with `props`, `slots`, `events`, `description`, `example`), `actions` (each with `params`, `description`) and `checkTypes` (check type to prompt description).
 
 The prompt template writes the sections listed in [Generation](/json-render-swift/generation/): output format, a full JSONL example, components with their props and events, dynamic values, validation, visibility, actions, editing and rules.
@@ -129,7 +129,7 @@ The prompt template writes the sections listed in [Generation](/json-render-swif
 export const swiftUIFormRules: string[];
 ```
 
-The 11 forms rules numbered at the end of the system prompt (root is a `Form` of `Section`s, bind inputs under `/form/...`, seed state, checks and `validateOn`, a final submit section, and so on). `customRules` are appended after them.
+The 12 rules numbered at the end of the forms system prompt: 11 forms rules (root is a `Form` of `Section`s, bind inputs under `/form/...`, seed state, checks and `validateOn`, a final submit section, and so on) and the chart rule. `customRules` are appended after them.
 
 ### promptExampleJsonl
 
@@ -158,12 +158,12 @@ The spec type for a catalog input such as `{ components, actions, checkTypes }`,
 ```ts
 export const componentDefinitions: {
   Form: { props: ZodObject; slots: string[]; description: string; example: object };
-  // ... 15 components
+  // ... 19 components
 };
 export type ComponentName = keyof typeof componentDefinitions;
 ```
 
-The 15 components. Each has a Zod `props` schema, `description` and `example`; containers have `slots: ["default"]`, and inputs and buttons list the `events` they emit. Optional props are `.nullish()` because models often write `null` for props they leave unset.
+The 19 components: the 15 forms components and the charts `BarChart`, `LineChart`, `AreaChart` and `PieChart`. Each has a Zod `props` schema, `description` and `example`; containers have `slots: ["default"]`, and inputs and buttons list the `events` they emit. Optional props are `.nullish()` because models often write `null` for props they leave unset.
 
 <ComponentTable />
 
@@ -204,7 +204,7 @@ export const checkTypeDescriptions: Record<BuiltInCheckType, string>;
 
 ## PDF catalog
 
-The PDF catalog describes printable documents: 14 document components plus six fillable form-field components, no actions, a spec grammar with `state` and `repeat`, and a system prompt written for documents.
+The PDF catalog describes printable documents: 14 document components, six fillable form-field components and the four charts, no actions, a spec grammar with `state` and `repeat`, and a system prompt written for documents.
 
 ### pdfSchema
 
@@ -222,13 +222,13 @@ The spec and catalog shapes, plus the document prompt template:
 
 ```ts
 export const pdfCatalog = defineCatalog(pdfSchema, {
-  components: { ...pdfComponentDefinitions, ...pdfFormComponentDefinitions },
+  components: { ...pdfComponentDefinitions, ...pdfFormComponentDefinitions, ...pdfChartComponentDefinitions },
   actions: {},
 });
 export type PdfCatalog = typeof pdfCatalog;
 ```
 
-The catalog the Swift bridge uses for `catalog: .pdf`. It has the same members as [`catalog`](#catalog): `prompt()`, `validate()`, `jsonSchema()`, `zodSchema()`, `componentNames` (the 14 document components and the six form-field components), `actionNames` (empty), `data` and `schema`.
+The catalog the Swift bridge uses for `catalog: .pdf`. It has the same members as [`catalog`](#catalog): `prompt()`, `validate()`, `jsonSchema()`, `zodSchema()`, `componentNames` (the 14 document components, the six form-field components and the four charts), `actionNames` (empty), `data` and `schema`.
 
 ### pdfComponentDefinitions
 
@@ -279,7 +279,7 @@ export const pdfFormRules: string[];
 The rules numbered at the end of the PDF system prompt, in this order:
 
 - `pdfDocumentRules` (11): root is a `Document` of `Page`s, page sizes, `Row`/`Column` layout, table columns, text components, image URLs, `PageNumber`, no emoji, page density, the child-integrity check and required `children`.
-- `pdfNativeRules` (1): one `PageNumber` per `Page`, drawn in the page footer on every page wherever it sits among the children, positioned with `align`, with `marginBottom` of at least 20 so the footer fits.
+- `pdfNativeRules` (2): one `PageNumber` per `Page`, drawn in the page footer on every page wherever it sits among the children, positioned with `align`, with `marginBottom` of at least 20 so the footer fits; and the chart rule.
 - `pdfFormRules` (3): when to use each field type, unique `camelCase` names within a `FieldSet`, unique option values (never `"Off"`), prefilling from `/state`, laying fields out with `Row`/`Column` and never inside a `Table`, and per-item names inside a `repeat`.
 
 `customRules` are appended after them.
@@ -291,6 +291,143 @@ export const pdfPromptExampleJsonl: string;
 ```
 
 The example in the PDF system prompt, as JSONL: a one-page statement with a `$template` summary, a `Column` that repeats a `Row` per transaction with `$item` fields, and a `PageNumber`. Patches come top-down, with each `/state` value right after the element that first reads it; the transactions array is added empty, then one item per patch.
+
+## Screen catalog
+
+The opt-in `swiftui-screen` catalog describes general screens and whole apps: 45 components (app structure, layout, collections, display, and every forms and chart component), each with the style modifier props; 13 actions (the forms actions with a scoped `submit`, plus six navigation actions); a spec grammar with `repeat`; and a system prompt written for screens. The forms `catalog` stays the default everywhere. [Screens](/json-render-swift/screens/) describes the components; the Swift side renders them with [`ComponentRegistry.screen`](/json-render-swift/api/swift/component-registry/#componentregistry).
+
+### screenCatalog
+
+```ts
+export const screenCatalog = defineCatalog(screenSchema, {
+  components: screenComponentDefinitions,
+  actions: screenActionDefinitions,
+  checkTypes: checkTypeDescriptions,
+});
+export type SwiftUIScreenCatalog = typeof screenCatalog;
+```
+
+The catalog the Swift bridge uses for `catalog: .screen` (`{ "catalog": "swiftui-screen" }` in JavaScript). It has the same members as [`catalog`](#catalog), with two differences: `componentNames` and `actionNames` list the 45 components and 13 actions, and `jsonSchema()` states `repeat.statePath` exactly, as `anyOf` a string or an object `{ "$item": string }` with no other keys (the schema builder declares it as any value).
+
+```ts
+import { screenCatalog, validateSpecForCatalog } from "@json-render/swift";
+
+const instructions = screenCatalog.prompt({ customRules: ["Use metric units."] });
+const report = validateSpecForCatalog(screenCatalog, spec, { hostActions: ["loadMore"] });
+```
+
+`screenCatalog.prompt()` returns the same text as `bridge.systemPrompt(catalog: .screen)`; the default text is checked in at `docs/system-prompt-screen.sample.txt`.
+
+### screenSchema
+
+```ts
+export const screenSchema: Schema; // defineSchema(swiftUISchemaDefinition with repeat, { promptTemplate, defaultRules: swiftUIScreenRules })
+export type SwiftUIScreenSchema = typeof screenSchema;
+```
+
+The forms spec grammar plus the element field `repeat: { statePath, key?: string }`, and the screen prompt template. The root may be any component. The template writes: the output format with the example from `screenPromptExampleJsonl`, element rules (with `repeat`), the components with their props (the style modifiers are listed once, not per component), a style section (the modifiers in application order and the token names), dynamic values, validation, visibility, a repeat section (`$item`, `$index`, `$bindItem`, item filters, nested lists, empty states, `endReached` and `refresh`), actions, editing and the numbered rules.
+
+### swiftUIScreenRules
+
+```ts
+export const swiftUIScreenRules: string[];
+```
+
+The 17 rules numbered at the end of the screen system prompt, before any `customRules`: picking an app structure (tabs, stacks, a split view, sheets), navigation as seeded state under `/nav`, sheets for self-contained tasks and the scope of `submit`, titles and toolbars, picking a screen root, layout composition, lists with `repeat`, cards and text styles, styling only with tokens, picking display components, buttons and actions, seeding state, input rules, accessibility, using only catalog names, element keys, and the chart rule.
+
+### screenPromptExampleJsonl
+
+```ts
+export const screenPromptExampleJsonl: string;
+```
+
+The example in the screen system prompt, as JSONL: a small app with two tabs. The Orders tab is a `NavigationStack` whose root is an order-status screen with a repeated item list; each item pushes a detail screen, and a toolbar button presents a sheet with a form. Patches come as `/root`, then `/state`, then the elements top-down.
+
+### screenComponentDefinitions
+
+```ts
+export const screenComponentDefinitions: WithStyleModifiers<{
+  NavigationStack: { props: ZodObject; slots: string[]; description: string; example: object };
+  // ... 45 components
+}>;
+export type ScreenComponentName = keyof typeof screenComponentDefinitions;
+```
+
+`withStyleModifiers` applied to, in this order: the navigation components, layout (`ScrollView`, `VStack`, `HStack`, `ZStack`, `Grid`, `GridRow`, `Spacer`, `Card`, `DisclosureGroup`, `Divider`), collections (`List`, `LazyVStack`, `LazyHStack`, `LazyVGrid`), display (`Text`, `Markdown`, `Label`, `Icon`, `Image`, `Badge`, `ProgressView`, `LabeledContent`), `Button`, the forms components (`Form`, `Section`, `TextField`, `SecureField`, `Toggle`, `Picker`, `DatePicker`, `Stepper`, `Slider`) and the charts. `VStack`, `HStack`, `Text`, `LabeledContent`, `Button` and `Form` have screen versions of their forms definitions (spacing tokens, more props or a different description); the other forms components are the forms definitions.
+
+The table lists 32 of them, without the style modifier props: the screen catalog's own components and its versions of `VStack`, `HStack`, `Text`, `LabeledContent` and `Button`. `Form`, `Section`, the inputs and the charts are in [componentDefinitions](#componentdefinitions).
+
+<ComponentTable catalog="swiftui-screen" />
+
+### screenBindableProps
+
+```ts
+export const screenBindableProps: Partial<Record<ScreenComponentName, string[]>>;
+```
+
+The props the native runtime binds two-way, by component: `NavigationStack` `path`, `TabView` `selection`, `Sheet` `isPresented` and `item`, `DisclosureGroup` `isExpanded`, `List` `selection`, plus the forms inputs from `bindableProps` (`TextField`, `SecureField`, `Stepper`, `Slider` `value`; `Toggle` `isOn`; `Picker`, `DatePicker` `selection`). The prompt and the generated Swift contract read it.
+
+### Navigation definitions
+
+```ts
+export const navigationPathEntry: ZodObject<{
+  id: ZodString;
+  route: ZodString;
+  params: ZodOptional<ZodNullable<ZodRecord<ZodString, ZodUnknown>>>;
+}>;
+export const navigationComponentDefinitions: {
+  NavigationStack, NavigationDestination, NavigationLink, NavigationSplitView,
+  TabView, Tab, Sheet, ToolbarItem, Menu
+};
+export const navigationBindableProps: Record<string, string[]>;
+export const screenActionDefinitions: {
+  submit, resetForm, setState, pushState, removeState, showAlert, openURL,
+  push, pop, popToRoot, selectTab, present, dismiss
+};
+```
+
+| Export | Description |
+|---|---|
+| `navigationPathEntry` | The Zod schema of one entry of a `NavigationStack`'s path: `{ id: string, route: string, params?: Record<string, unknown> \| null }`. `NavigationStack`'s `path` prop is an array of them. See [Path entries](/json-render-swift/api/swift/navigation/#path-entries). |
+| `navigationComponentDefinitions` | The nine app-structure components, without the style modifiers (`screenComponentDefinitions` adds them). [Screen components](/json-render-swift/screens/components/#app-structure) documents their props. |
+| `navigationBindableProps` | `{ NavigationStack: ["path"], TabView: ["selection"], Sheet: ["isPresented", "item"] }`. |
+| `screenActionDefinitions` | `actionDefinitions` with `submit` replaced (params `data` and `scope?: string`, an element key whose fields to validate) and the navigation actions added: `push` (`route`, `params?`, `stack?`, `id?`), `pop` (`count?`, a positive integer, `stack?`), `popToRoot` (`stack?`), `selectTab` (`tab`, a string or number, `tabView?`), `present` (`sheet`, `item?`) and `dismiss` (`sheet?`). Optional params are nullish. |
+
+The scoped `submit` and the navigation actions (the other forms actions are in [actionDefinitions](#actiondefinitions)):
+
+<ActionTable catalog="swiftui-screen" />
+
+### Style tokens and modifiers
+
+```ts
+export const spacingTokens: readonly ["none", "xs", "sm", "md", "lg", "xl"];
+export const cornerRadiusTokens: readonly ["none", "sm", "md", "lg", "xl", "full"];
+export const colorTokens: readonly [
+  "primary", "secondary", "accent", "success", "warning", "danger",
+  "background", "surface", "surfaceSecondary",
+];
+export const alignmentTokens: readonly [
+  "topLeading", "top", "topTrailing", "leading", "center", "trailing",
+  "bottomLeading", "bottom", "bottomTrailing",
+];
+export const styleModifierProps: {
+  padding, frame, background, cornerRadius, foreground, opacity, accessibilityLabel, accessibilityHidden
+};
+export type StyleModifierName = keyof typeof styleModifierProps;
+export const styleModifierNames: StyleModifierName[];
+export const styleModifierDescriptions: Record<StyleModifierName, string>;
+export function withStyleModifiers<T extends Record<string, { props: ZodObject }>>(definitions: T): WithStyleModifiers<T>;
+```
+
+| Export | Description |
+|---|---|
+| `spacingTokens`, `cornerRadiusTokens`, `colorTokens`, `alignmentTokens` | The token names, in the order the prompt lists them. The Swift enums [`SpacingToken`, `CornerRadiusToken` and `ColorToken`](/json-render-swift/api/swift/theme/#token-enums) have the same raw values. |
+| `styleModifierProps` | The Zod schema of each modifier prop, all nullish: `padding` (a spacing token, or a strict object of `horizontal`, `vertical`, `top`, `bottom`, `leading`, `trailing` tokens), `frame` (a strict object of `minWidth`, `maxWidth`, `minHeight`, `maxHeight` in points, `"fill"` for the maximums, and an `alignment` token), `background` and `foreground` (colour tokens), `cornerRadius` (a corner radius token), `opacity` (0 to 1), `accessibilityLabel` (a string) and `accessibilityHidden` (a boolean). |
+| `styleModifierNames` | The modifier names in the order the renderer applies them: `padding`, `frame`, `background`, `cornerRadius`, `foreground`, `opacity`, `accessibilityLabel`, `accessibilityHidden`. |
+| `styleModifierDescriptions` | How the prompt describes each modifier. |
+| `withStyleModifiers(definitions)` | Returns the definitions with the modifier props added to each `props` object. Throws `Error("<Component> declares <props>, which are screen style modifiers")` when a component already has a prop with a modifier's name, so a modifier never silently replaces a component prop. Use it for components you add to a screen catalog of your own. |
+
+See [Layout and Styling](/json-render-swift/screens/styling/) for how specs use them and [JSONRenderTheme](/json-render-swift/api/swift/theme/) for the values behind the tokens.
 
 ## validateSpecForCatalog
 
@@ -324,7 +461,7 @@ export interface SwiftUISpecIssue {
 }
 ```
 
-Validates a spec against any catalog built on core, such as `catalog` or `pdfCatalog`. It never throws: every problem becomes an issue, and `valid` is `false` exactly when an issue has severity `"error"`.
+Validates a spec against any catalog built on core, such as `catalog`, `screenCatalog` or `pdfCatalog`. It never throws: every problem becomes an issue, and `valid` is `false` exactly when an issue has severity `"error"`.
 
 | Option | Effect |
 |---|---|
@@ -337,10 +474,10 @@ The validator reads which optional element fields the catalog's spec grammar dec
 
 | Catalog declares | Effect |
 |---|---|
-| `repeat` (PDF) | `repeat` is validated, and `$item`, `$index` and `$bindItem` are accepted as expressions whose type is only known at runtime. |
+| `repeat` (screen, PDF) | `repeat` is validated, and `$item`, `$index` and `$bindItem` are accepted as expressions whose type is only known at runtime. |
 | No `repeat` (forms) | `repeat` is ignored, and the repeat expressions are `unsupported_expression` warnings. |
-| `on` (forms) | `on` events and bindings are validated. |
-| `watch` (forms) | `watch` bindings are validated. |
+| `on` (forms, screen) | `on` events and bindings are validated. |
+| `watch` (forms, screen) | `watch` bindings are validated. |
 | No `on` / no `watch` (PDF) | That field is ignored, like `slots`. Each is checked on its own, so a catalog may declare only one of them. |
 
 Fields a catalog doesn't declare are removed from the view core's structural checks see.
@@ -349,7 +486,7 @@ Fields a catalog doesn't declare are removed from the view core's structural che
 
 Input that isn't an object with an `elements` object returns one `schema` error immediately. Otherwise these stages run, and all their issues are collected:
 
-1. **Grammar**: `catalog.validate(spec)`. Each Zod issue becomes a `schema` error with its path. When the catalog declares `repeat`, each element's `repeat` must also be `{ statePath: string | { $item: string }, key?: string }`, or it is an `invalid_repeat` error.
+1. **Grammar**: `catalog.validate(spec)`. Each Zod issue becomes a `schema` error with its path. When the catalog declares `repeat`, each element's `repeat` must also be `{ statePath: string | { $item: string }, key?: string }`, or it is an `invalid_repeat` error; and a `statePath` (or `$item` path) with a token that reads as an array index but isn't written as one (`01`, `1st`, ` 1`, `-1`) is an `invalid_repeat` error at `/elements/<key>/repeat/statePath`, because the native renderer shows nothing for it.
 2. **Structure**: core's `validateSpec` on a structural view of the spec. The view removes the fields the catalog ignores and any malformed `repeat`, and replaces non-object `props`, non-array `children` and non-string child keys so core doesn't throw; stage 1 reports those. Issues keep core's codes, and element issues get the path `/elements/<key>`.
 3. **Props and bindings**: for each element whose `type` is in the catalog:
    - `props` are checked against the component's Zod schema, accepting well-formed dynamic expressions in member values: `$template` must fit where a string fits, both `$cond` branches must fit, and `$state`, `$bindState` (and, with `repeat`, `$item`, `$index` and `$bindItem`) are accepted as is because their type is only known at runtime. `enabled` is checked as a visibility condition, never as an expression.
@@ -358,13 +495,14 @@ Input that isn't an object with an `elements` object returns one `schema` error 
    - Props the component doesn't declare produce warnings.
    - When the catalog declares `on`: each `on` event must be one the component emits. Each binding in a declared `on` or `watch` must name an action; catalog actions have their `params` checked the same way as props.
 4. **Form fields**: for `pdfCatalog` only, the [form rules](/json-render-swift/pdf/forms/#validation) (field names, duplicates, options). A catalog of your own with a `FieldSet` component doesn't get them.
+5. **Navigation**: for catalogs with a `NavigationStack` component (`screenCatalog`), the [navigation checks](#navigation-checks).
 
 ### Issue codes
 
 | Code | Severity | Stage | Meaning |
 |---|---|---|---|
 | `schema` | error | 1 | The spec doesn't match the grammar: wrong field types, a missing `type` or `children`, or a `type` that isn't a catalog component. Also the not-an-object case. |
-| `invalid_repeat` | error | 1 | Catalogs with `repeat` only. A malformed `repeat`. The path is `/elements/<key>/repeat`. |
+| `invalid_repeat` | error | 1 | Catalogs with `repeat` only. A malformed `repeat` (path `/elements/<key>/repeat`), or a `statePath` with a non-canonical index token such as `01` (path `/elements/<key>/repeat/statePath`). |
 | `missing_root` | error | 2 | `root` is missing or empty. Core's checks stop here. |
 | `root_not_found` | error | 2 | `root` names no element. |
 | `empty_spec` | error | 2 | `elements` is empty. Core's checks stop here. |
@@ -385,8 +523,29 @@ Input that isn't an object with an `elements` object returns one `schema` error 
 | `unknown_event` | warning | 3 | An `on` event the component never emits. The message lists the supported events. |
 | `unknown_action` | warning | 3 | An action that isn't in the catalog or `hostActions`. `path` points at the binding's `action` string. |
 | `action_params` | error | 3 | A binding that isn't `{ "action": "<name>", "params"?: {...} }`, `params` that aren't an object, or params that don't match the action's schema. |
+| `duplicate_field_name`, `invalid_field_name`, `reserved_value`, `duplicate_option` | error | 4 | `pdfCatalog` only. See [Fillable forms](/json-render-swift/pdf/forms/#validation). |
+| `repeated_field_name`, `invalid_option_value` | warning | 4 | `pdfCatalog` only. |
+| `navigation` | warning, error | 5 | Catalogs with `NavigationStack` only. See [Navigation checks](#navigation-checks). |
 
 Core's `orphaned_element` never occurs, because orphan checking is off.
+
+### Navigation checks
+
+For a catalog whose components include `NavigationStack`, the validator reports navigation the runtime would ignore or refuse, with code `navigation`: the runtime renders such specs safely and refuses the navigation with a [`NavigationError`](/json-render-swift/api/swift/navigation/#navigationerror). Two are errors, so `valid` is `false`, because the navigation can never work: a `push` or `NavigationLink` that names a literal `stack` and a literal `route` that stack doesn't declare, and a `selectTab` that names a literal `tabView` and a literal `tab` it doesn't have. The rest are warnings (the target may still stream in, or another stack may declare the route). Every message starts with the issue's path.
+
+| Path | Reported when |
+|---|---|
+| `/elements/<stack>/props/path` | A `NavigationStack`'s `path` isn't bound with `$bindState` or `$bindItem`, so nothing can be pushed. |
+| `/elements/<destination>/props/route` | Two `NavigationDestination` children of one stack declare the same route; the first is shown. |
+| `/elements/<key>` | A `NavigationDestination` is not a child of any `NavigationStack`, a `Tab` is not a child of any `TabView`, or a child of a `TabView` isn't a `Tab` (it isn't shown). |
+| `/elements/<sheet>` | A `Sheet` binds neither `isPresented` nor `item`, so `present` and `dismiss` can't show or hide it. |
+| `/elements/<link>/props/route` or `.../stack` | A `NavigationLink` pushes a route no destination declares, or names a `stack` that isn't a `NavigationStack`. A route the named stack doesn't declare is an error. |
+| `.../params/route` or `.../params/stack` of a binding | A `push` names a route no destination declares, or a `stack` that isn't a `NavigationStack`. A route the named stack doesn't declare is an error. |
+| `.../params/stack` | A `pop` or `popToRoot` names a `stack` that isn't a `NavigationStack`. |
+| `.../params/tab` or `.../params/tabView` | A `selectTab` names a tab no `Tab` has (as a string or number, by `value` or element key), or a `tabView` that isn't a `TabView`. A tab the named tab view doesn't have is an error. |
+| `.../params/sheet` | A `present` or `dismiss` names a `sheet` that isn't a `Sheet`. |
+
+A target named by a literal key (`stack`, `tabView`) is checked against that element only; otherwise against the whole spec. Bindings are checked in `on` and `watch`, follow-ups (`onSuccess`, `onError`) included. Params written as expressions aren't checked.
 
 ```ts
 const report = validateSpecForCatalog(catalog, {
@@ -431,7 +590,7 @@ Applies core's `autoFixSpec` safely and returns a new spec:
 - `visible`, `on`, `repeat` and `watch` found inside `props` move to the element.
 - Child keys that name no element are removed from `children`. Core leaves the children of an element with `repeat` alone when none of them exist, so with a catalog that declares `repeat` such an element keeps its missing keys.
 
-Element fields the catalog ignores (forms: `repeat` and `slots`; PDF: `slots`, `on` and `watch`), non-object `props` and non-array `children` are hidden from core and restored unchanged afterwards. Elements that aren't objects are returned as they are, and `root`, `state` and other top-level fields are kept. Input that isn't an object with an `elements` object is returned unchanged. It never throws. Run `validateSpecForCatalog` again afterwards: auto-fix doesn't repair props, expressions or actions.
+Element fields the catalog ignores (forms: `repeat` and `slots`; screen: `slots`; PDF: `slots`, `on` and `watch`), non-object `props` and non-array `children` are hidden from core and restored unchanged afterwards. Elements that aren't objects are returned as they are, and `root`, `state` and other top-level fields are kept. Input that isn't an object with an `elements` object is returned unchanged. It never throws. Run `validateSpecForCatalog` again afterwards: auto-fix doesn't repair props, expressions or actions.
 
 ## autoFixSwiftUISpec
 
@@ -450,10 +609,11 @@ Run these in `packages/swift` with `pnpm <script>`, or from the repository root 
 | `build` | Builds `dist/` (ESM, CommonJS and declarations for `index`, `schema`, `catalog`, `pdf` and `bridge`), then the bridge bundle. |
 | `build:bridge` | Bundles `src/bridge-entry.ts` into `dist/json-render-bridge.js` and copies it to `swift/JSONRender/Sources/JSONRenderSwiftUI/Resources/`, and rebuilds the Swift test fixture `fixtures/bridge/test-catalog-bridge.js`. Pass `--no-minify` for readable output. See [the bundle](/json-render-swift/api/typescript/bridge/#bundle). |
 | `gen:fixtures` | Internal dev tooling: regenerates the JSON test fixtures that the Swift runtime tests read. |
-| `gen:prompt` | Writes `catalog.prompt()` to `docs/system-prompt.sample.txt` and `pdfCatalog.prompt()` to `docs/system-prompt-pdf.sample.txt`, and prints each prompt's length. A test fails when either sample is stale. |
+| `gen:prompt` | Writes `catalog.prompt()` to `docs/system-prompt.sample.txt`, `screenCatalog.prompt()` to `docs/system-prompt-screen.sample.txt` and `pdfCatalog.prompt()` to `docs/system-prompt-pdf.sample.txt`, and prints each prompt's length. A test fails when a sample is stale. |
+| `gen:contract` | Writes the native renderer contract of the forms and screen catalogs as Swift to `swift/JSONRender/Tests/JSONRenderSwiftUITests/Generated/CatalogContract.generated.swift`. `check:contract` fails when that file is stale. |
 | `gen:pdf-stream` | Writes `fixtures/pdf/statement.jsonl`: `statement.json` as the patch stream a model would emit (root, elements top-down, each top-level state key after the first element that reads it, arrays one item per patch). |
 | `check-types` | Type-checks `src`, `scripts` and `test`. |
-| `test` | Runs the catalog, prompt, stream, runtime fixture, PDF and bridge tests. The PDF tests validate every PDF fixture, check that `statement.jsonl` compiles to `statement.json`, and compare the PDF prompt with its sample. The bridge test needs a built `dist/json-render-bridge.js`. |
+| `test` | Runs `check:bridge` and `check:contract`, then the catalog, screen, prompt, stream, runtime fixture, PDF and bridge tests. The PDF tests validate every PDF fixture, check that `statement.jsonl` compiles to `statement.json`, and compare the PDF prompt with its sample. The bridge test needs a built `dist/json-render-bridge.js`. |
 
 After changing the catalog or the prompt, run `pnpm build` (or `pnpm build:bridge`), `pnpm gen:prompt` and `pnpm test`, then commit the regenerated bundle and samples. [Extending the catalog](/json-render-swift/guides/extending-the-catalog/) walks through it.
 

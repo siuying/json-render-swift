@@ -1,11 +1,11 @@
 ---
 title: Rendering
-description: How JSONRenderView turns a FormSession's spec into native SwiftUI views, which renderers ship in the standard registry, and how to replace them.
+description: How JSONRenderView turns a FormSession's spec into native SwiftUI views, which renderers ship in the standard and screen registries, how to replace them, and the render limits.
 ---
 
 import { Aside } from "@astrojs/starlight/components";
 
-This page covers what happens between `session.spec` and the views on screen: the view you embed, how each element renders, the 15 standard renderers, and how to override them.
+This page covers what happens between `session.spec` and the views on screen: the view you embed, how each element renders, the standard renderers, how to override them, and the render limits.
 
 ## JSONRenderView
 
@@ -25,7 +25,7 @@ On every body evaluation it:
 - renders `session.spec?.root` through the internal `ElementView`. With no root (an empty or not-yet-streamed spec) it renders nothing.
 - injects the `FormSession` into the SwiftUI environment, so every element view reads the same session.
 - presents an alert when a `showAlert` action sets `session.alert`, with a single **OK** button.
-- presents the confirmation dialog for an action binding's `confirm` (`session.confirmation`). The confirm button uses `confirmLabel` (default "Confirm") and becomes destructive for `variant: "danger"`; the cancel button uses `cancelLabel` (default "Cancel"). Dismissing the alert any other way counts as cancel.
+- presents the confirmation dialog for an action binding's `confirm` (`session.confirmation`). The confirm button uses `confirmLabel` (default "Confirm") and becomes destructive for `variant: "danger"`; the cancel button uses `cancelLabel` (default "Cancel"). Dismissing the alert any other way counts as cancel. While a `Sheet` of the spec is presented, the topmost sheet over the view that asked presents these instead, over itself; a dialog waits while that sheet is still in a transition.
 - hands the handlers installed with `.onJSONRenderAction` to `session.actions`, and gives the session the environment's `openURL` action for the `openURL` built-in.
 
 Because the last two happen when `JSONRenderView` evaluates its body, handlers attached with `.onJSONRenderAction` and the `openURL` built-in only work once a `JSONRenderView` for the session has rendered. Before that, the session has no view handlers and `openURL` logs a warning. Handlers registered with `session.actions.register(_:handler:)` work without a view. See [Custom Actions and Validators](/json-render-swift/guides/custom-actions-and-validators/).
@@ -42,8 +42,9 @@ Each element key goes through the same steps:
 4. **Props.** Every prop is resolved against state (`$state`, `$bindState`, `$template`, `$cond`). Props that resolve to absent are dropped. `$bindState` props are also recorded as bindings (prop name to state pointer).
 5. **Context.** A `ComponentContext` is built with the key, the raw `Element`, the resolved `Props`, the session and the bindings.
 6. **Registry.** The renderer registered for `element.type` is called with the context. An unknown type renders a small "Unknown component" label in DEBUG builds and nothing in release builds.
+7. **Style modifiers.** When the registry's `appliesStyleModifiers` is on (`ComponentRegistry.screen`), the element's `padding`, `frame`, `background`, `cornerRadius`, `foreground`, `opacity` and accessibility props are applied around the rendered view. See [Styling screens](/json-render-swift/screens/styling/).
 
-Children render in the order of the element's `children` array. A key listed twice in the same `children` array renders once.
+Children render in the order of the element's `children` array. A key listed twice in the same `children` array renders once. Children past the [render limits](#render-limits) are replaced by one placeholder.
 
 <Aside>
 None of these steps throws. Malformed props, wrong types and dangling keys degrade to absent values or empty views, so you can assign any spec the stream produces. Use [`validateSpec`](/json-render-swift/generation/#validate-and-auto-fix-the-result) to find problems.
@@ -59,7 +60,7 @@ None of these steps throws. Malformed props, wrong types and dangling keys degra
 | `Section` | `Section` | `header` and `footer` become text in the section header and footer. |
 | `VStack` | `VStack` | `alignment` `leading`, `center` (default) or `trailing`; `spacing` in points. |
 | `HStack` | `HStack` | `alignment` `top`, `center` (default) or `bottom`; `spacing` in points. |
-| `Text` | `Text` | `style` maps to the matching `Font` text style; `color` to `.primary`, `.secondary`, `.tint` (`accent`) or a system color. |
+| `Text` | `Text` | `style` maps to the matching `Font` text style; `color` to `.primary`, `.secondary`, `.tint` (`accent`) or a system color. Without `color` the text is `.primary`. |
 | `LabeledContent` | `LabeledContent` | `label` and `value` as strings. |
 | `Divider` | `Divider` | No props. |
 | `TextField` | `TextField` | `label` shows as a caption above the field (form rows hide `TextField` labels); `placeholder` is the prompt. `multiline` uses a vertical axis with 3+ lines, or `1...lineLimit`. Focus loss counts as blur. Return emits `submit`. |
@@ -71,7 +72,9 @@ None of these steps throws. Malformed props, wrong types and dangling keys degra
 | `Slider` | `Slider` | Range defaults to `0...1`; snaps to `step`. Emits `change` once, when a drag ends. Disabled when `minimum == maximum`. |
 | `Button` | `Button` | Emits `press`. `role`, `style` and `systemImage` map to SwiftUI. Shows a spinner and disables itself while one of its `press` actions is in `session.runningActions`. |
 
-[Catalog](/json-render-swift/catalog/) lists every prop each component accepts.
+The registry also has `BarChart`, `LineChart`, `AreaChart` and `PieChart`, drawn with Swift Charts; see [Charts](/json-render-swift/charts/). [Catalog](/json-render-swift/catalog/) lists every prop each component accepts.
+
+`ComponentRegistry.screen` starts from these renderers, adds the [screen components](/json-render-swift/screens/components/) (`ScrollView`, `Grid`, `Card`, `Markdown`, `Image`, …), accepts spacing tokens in `VStack` and `HStack`, adds `weight`, `alignment` and `lineLimit` to `Text` and `fullWidth` to `Button`, and applies the style modifiers. Render screen specs with it: `.jsonRenderRegistry(.screen)`. A `JSONRenderView` that renders a session with it also gives the session screen semantics: the navigation components and actions, and a `submit` that validates the screen it is on ([Navigation actions](/json-render-swift/actions/#navigation-actions)).
 
 ### Errors under fields
 
@@ -113,13 +116,49 @@ Both are environment modifiers, so they also work on an ancestor (for example a 
 
 To decorate a standard renderer instead of replacing it, call it from your override. The demo app does this for buttons: see [Custom Components](/json-render-swift/guides/custom-components/#example-a-prominent-submit-button).
 
+## Render limits
+
+A generated spec can nest very deeply, list a key thousands of times, or reuse keys so that a few elements expand into an enormous tree (an element listing two children that each list the same two children, forty levels down, is a trillion views). The session bounds all of them with its `RenderLimits`:
+
+| Limit | Default | Counts |
+|---|---|---|
+| `maxDepth` | 16 | Levels that render, the root included. Children of an element at the last level don't render. |
+| `maxElements` | 10,000 | Rendered element instances: an element counts once for every place it appears, and the children of a `repeat` once per item. The same number bounds child references that render nothing: a key repeated in one `children` list, a missing key, a reference cycle. |
+| `maxNestedFrames` | 8 | `frame` style modifiers that apply along one path from the root (`ComponentRegistry.screen`). A `frame` inside 8 applied frames is ignored. See [Layout and Styling](/json-render-swift/screens/styling/#order). |
+| `maxCascadeRuns` | 1,000 | Watcher runs one change outside the watchers can set off in total. It bounds work, not traversal. See [Watchers](/json-render-swift/watchers/#cascades). |
+
+Elements are counted in render order (depth first, children in order) from the root, hidden elements included, so the same spec always cuts at the same place. A `repeat` expands its items in array order and never reads past the budget, so a state array of a million items costs no more than the limit. `FormSession.isRenderTruncated` tells whether anything was cut off. Where rendering stops, the remaining children of each affected parent are replaced by a single placeholder: a caption in DEBUG builds, nothing in release builds. A warning is logged under the `JSONRenderSwiftUI` subsystem.
+
+The limits belong to the `FormSession`, so rendering and the session agree on what exists: an element that is cut off takes no part in validation, `submit` or `watch`, and a required field the user can't see never blocks `submit`. Spec updates walk the same bounded plan, with an iterative walk, so deep nesting or shared children in a streamed spec don't deepen the call stack. The limits don't bound the cost of decoding the spec, its state, or layout of what renders within them; see [Resource bounds](/json-render-swift/screens/hosting/#resource-bounds).
+
+```swift
+let session = FormSession(spec: spec, renderLimits: RenderLimits(maxDepth: 16, maxElements: 2_000))
+// or later:
+session.renderLimits.maxDepth = 16
+```
+
+`RenderLimits` raises `maxDepth`, `maxElements` and `maxCascadeRuns` below 1 to 1 (and `maxNestedFrames` below 0 to 0), whether set in the initializer or later, so the limits can't be switched off and the root always renders. Changing `maxCascadeRuns` alone applies from the next watcher run and re-plans nothing. Changing the other limits reconciles validation like a spec update: a field that is cut off loses its errors, and raising the limit again shows it fresh. The plan is computed once per spec, limits and registry, and again when a state change inserts, removes or moves an item a `repeat` expands; typing in a row never re-plans. Streaming a spec recounts once per patch.
+
+### Choosing the limits
+
+The limits are traversal ceilings: they decide which elements render, not how long layout takes. Typical screens nest 3 to 6 levels. Very deep nesting of alternating `HStack` and `VStack` can lay out slowly within the limits, notably on the iOS 26 runtime; lower `maxDepth` if your specs come from an untrusted source and that matters to you, or raise it for trusted specs that nest deeper.
+
+### Which children count
+
+An element's children are part of the plan only when its component renders children: `Text`, `TextField` or `Image` never do, so a `TextField` listed under a `Text` is neither drawn nor validated, and its `watch` doesn't fire. Built-in components follow their catalog definition. A component you register renders children unless you register it with `acceptsChildren: false`, and a type with no renderer renders none. See [Custom Components](/json-render-swift/guides/custom-components/#children).
+
+### Values of unbound inputs
+
+An input whose value prop has no `$bindState` keeps what the user enters in the session, per element instance (the element keys from the root to it, with the item's key inside a `repeat`), not in the view. The value survives anything that rebuilds the view: a style modifier appearing, a parent changing type in a streamed patch, a lazy row scrolling away and back, its item moving in the array. It is dropped when the element (or its repeat item) leaves the spec or is cut off by the limits, and when a spec with a new root is loaded. Hidden elements keep theirs.
+
 ## Observation and performance
 
 `FormSession` and `StateStore` are `@Observable`, and observation is fine-grained:
 
 - A bound input reads its value with `store.value(at:)`, which observes only that pointer. Typing in one field re-renders that field, plus any element whose props or `visible` condition read the same pointer (or one of its ancestors or descendants). Other fields don't re-render.
 - Each field's validation state is a separate observable `FieldValidation` object, so an error appearing under one field re-renders only that field.
-- Every element view reads `session.spec`, so assigning a new spec re-evaluates the element views. While streaming that happens once per applied patch.
+- Every element view reads `session.spec`, so assigning a new spec re-evaluates the element views. While streaming that happens once per applied patch. Assigning the spec the session already holds does nothing, and specs are never compared element by element, so content past the limits adds no work.
+- A state change re-checks only the fields and the elements that watch a changed pointer (and their ancestors' `visible` conditions), not every element of the spec.
 
 Reading `session.store.state` in your own views observes the whole document. Prefer `store.value(at:)` when a view only needs one value.
 

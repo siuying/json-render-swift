@@ -25,11 +25,36 @@ public final class StateStore {
         public let pointers: [String]
         public let oldState: JSONValue
         public let newState: JSONValue
+        /// The commit that made the change.
+        var commit = Commit(serial: 0, depth: 0)
+    }
+
+    /// Identifies one commit of a store: a serial number that grows with every commit, and how
+    /// many commits were still notifying when it was made (an observer writing state during a
+    /// notification makes a commit one level deeper). So a caller can tell the commits it made
+    /// itself from those its writes caused observers to make.
+    struct Commit: Hashable, Sendable {
+        let serial: UInt64
+        let depth: Int
     }
 
     @ObservationIgnored private var storage: JSONValue
     @ObservationIgnored private var slots: [String: Slot] = [:]
-    @ObservationIgnored private var observers: [UUID: @MainActor (Change) -> Void] = [:]
+    /// The observed pointers, to find the slots a write can change (``PointerIndex``).
+    @ObservationIgnored private var slotIndex = PointerIndex<String>()
+    #if DEBUG
+    /// Observed slots re-read after writes (instrumentation for the scaling tests).
+    @ObservationIgnored var slotsRefreshed = 0
+    #endif
+    /// Host observers, in registration order.
+    @ObservationIgnored private var observers: [(id: UUID, observer: @MainActor (Change) -> Void)] = []
+    /// Runs for every commit before any observer: the session's own reconciliation (identity,
+    /// plan, validation, watchers), so observers always see a session that is current.
+    @ObservationIgnored var sessionHook: (@MainActor (Change) -> Void)?
+    /// The serial of the last commit (``Commit``).
+    @ObservationIgnored private(set) var lastSerial: UInt64 = 0
+    /// How many commits are notifying now.
+    @ObservationIgnored private(set) var commitDepth = 0
 
     public init(initialState: JSONValue = .object([:])) {
         storage = initialState.objectValue != nil ? initialState : .object([:])
@@ -56,57 +81,93 @@ public final class StateStore {
         update([(pointer, value)])
     }
 
-    /// Applies several writes with a single change notification.
+    /// Applies several writes with a single change notification. A write that changes nothing, or
+    /// that is refused (at the root, or more than 10,000 items past an array's end), is left out;
+    /// when every write is, nothing is notified.
     public func update(_ writes: [(pointer: String, value: JSONValue?)]) {
         var next = storage
         var changed: [String] = []
+        var refreshed: [String] = []
         for write in writes where next.value(at: write.pointer) != write.value {
-            next = next.setting(write.value, at: write.pointer)
+            // Refused, or no change after all (`nil` written over an array's `null`). Parts the
+            // write didn't touch share storage, so the comparison is quick.
+            guard let updated = JSONPointer.updating(write.value, at: write.pointer, in: next), updated != next else { continue }
+            refreshed += Self.grownArrays(by: write.pointer, from: next, to: updated)
+            next = updated
             changed.append(write.pointer)
         }
         guard !changed.isEmpty else { return }
-        commit(next, changed: changed)
+        commit(next, changed: changed, refreshing: changed + refreshed)
+    }
+
+    /// The arrays a write at `pointer` grew (padding with `null`s, appending, or creating them on
+    /// the way): every slot inside them may have changed, not only the written one.
+    private static func grownArrays(by pointer: String, from old: JSONValue, to new: JSONValue) -> [String] {
+        let tokens = JSONPointer.segments(pointer)
+        var grown: [String] = []
+        for depth in 0..<tokens.count {
+            let prefix = JSONPointer.pointer(Array(tokens[..<depth]))
+            guard let items = new.value(at: prefix)?.arrayValue else { continue }
+            if old.value(at: prefix)?.arrayValue?.count != items.count { grown.append(prefix) }
+        }
+        return grown
     }
 
     /// Replaces the whole document (e.g. when a new spec is loaded).
     public func replace(with state: JSONValue) {
         let next = state.objectValue != nil ? state : .object([:])
         guard next != storage else { return }
-        commit(next, changed: [""])
+        commit(next, changed: [""], refreshing: [""])
     }
 
     /// Registers a change observer; returns a token for ``removeObserver(_:)``.
+    ///
+    /// Observers run synchronously after every change, in the order they were registered, and
+    /// after the ``FormSession`` owning the store has reconciled with the change (item identity,
+    /// the render plan, validation), so a binding or handle used from an observer acts on the
+    /// items where they are now. A write from an observer is a change of its own, notified (to the
+    /// session first) before the observers after it see the first one.
     @discardableResult
     public func addObserver(_ observer: @escaping @MainActor (Change) -> Void) -> UUID {
         let id = UUID()
-        observers[id] = observer
+        observers.append((id, observer))
         return id
     }
 
     public func removeObserver(_ id: UUID) {
-        observers[id] = nil
+        observers.removeAll { $0.id == id }
     }
 
     // MARK: Private
 
-    private func commit(_ next: JSONValue, changed pointers: [String]) {
+    private func commit(_ next: JSONValue, changed pointers: [String], refreshing refreshed: [String]) {
         let old = storage
         withMutation(keyPath: \.state) { storage = next }
-        // Re-read every observed pointer rather than matching pointer text: writes such as
-        // `/items/-` (append) or `/items/00` (alias of `/items/0`) affect locations whose
-        // pointers do not overlap textually. Unchanged slots are not invalidated.
-        for (pointer, slot) in slots {
+        // Re-read the observed pointers the writes can affect: at, above or below a written
+        // location or an array a write grew, comparing tokens as the indices they read
+        // (``PointerIndex``), so `/items/-` (append) and `/items/00` (alias of `/items/0`) reach
+        // `/items/0`. Unchanged slots are not invalidated.
+        for pointer in slotIndex.related(to: refreshed) {
+            guard let slot = slots[pointer] else { continue }
+            #if DEBUG
+            slotsRefreshed += 1
+            #endif
             let value = next.value(at: pointer)
             if slot.value != value { slot.value = value }
         }
-        let change = Change(pointers: pointers, oldState: old, newState: next)
-        for observer in observers.values { observer(change) }
+        lastSerial &+= 1
+        let change = Change(pointers: pointers, oldState: old, newState: next, commit: Commit(serial: lastSerial, depth: commitDepth))
+        commitDepth += 1
+        defer { commitDepth -= 1 }
+        sessionHook?(change)
+        for entry in observers { entry.observer(change) }
     }
 
     private func slot(for pointer: String) -> Slot {
         if let slot = slots[pointer] { return slot }
         let slot = Slot(value: storage.value(at: pointer))
         slots[pointer] = slot
+        slotIndex.insert(pointer, at: pointer)
         return slot
     }
 

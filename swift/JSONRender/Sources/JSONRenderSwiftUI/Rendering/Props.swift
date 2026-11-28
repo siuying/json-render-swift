@@ -11,6 +11,9 @@ public struct Props: Sendable, Hashable {
 
     /// The value for `key`; `nil` when absent or `null`.
     public subscript(key: String) -> JSONValue? {
+        #if DEBUG
+        Self.readRecorder?.record(key, in: values)
+        #endif
         guard let value = values[key], value != .null else { return nil }
         return value
     }
@@ -46,3 +49,30 @@ public struct Props: Sendable, Hashable {
         string(key).flatMap(T.init(rawValue:))
     }
 }
+
+#if DEBUG
+import Synchronization
+
+extension Props {
+    /// Test hook: while bound, records the prop keys read through ``Props`` accessors of props
+    /// that carry the recorder's marker.
+    @TaskLocal static var readRecorder: PropReadRecorder?
+}
+
+/// Collects the prop keys components read (DEBUG builds only). Only props whose values contain
+/// ``markerKey`` set to ``token`` count, so views of other sessions laid out on the same thread
+/// while the recorder is bound are not recorded.
+final class PropReadRecorder: Sendable {
+    /// Add `markerKey: token` to the props of the elements to record.
+    static let markerKey = "__propReadRecorder"
+    let token = UUID().uuidString
+    private let keys = Mutex<Set<String>>([])
+
+    var recorded: Set<String> { keys.withLock { $0 } }
+
+    func record(_ key: String, in values: [String: JSONValue]) {
+        guard values[Self.markerKey] == .string(token) else { return }
+        keys.withLock { _ = $0.insert(key) }
+    }
+}
+#endif

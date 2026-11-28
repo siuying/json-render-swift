@@ -129,8 +129,7 @@ extension DocumentBuilder {
 
     // MARK: Field model
 
-    /// Normalizes props into a field (react-pdf / parity-fixture semantics) and assigns a
-    /// unique fully qualified name.
+    /// Normalizes props into a field model and assigns it a unique fully qualified name.
     private func registerField(_ element: ResolvedElement, type: PDFFormFieldType) -> FormFieldModel {
         let base = Self.fieldName(element)
         let scope = fieldSetStack.map { form.fieldSets[$0].name }

@@ -1,0 +1,17 @@
+{"op":"add","path":"/root","value":"list"}
+{"op":"add","path":"/state","value":{"todos":[{"id":"t2","title":"Renew passport","done":false}],"form":{"newTitle":""}}}
+{"op":"add","path":"/elements/list","value":{"type":"List","props":{"style":"inset"},"children":["add-section","open-section","done-section","empty-section"],"on":{"delete":{"action":"removeState","params":{"statePath":"/todos","index":{"$index":true}}}}}}
+{"op":"add","path":"/elements/add-section","value":{"type":"Section","props":{"header":"New task"},"children":["new-row"]}}
+{"op":"add","path":"/elements/new-row","value":{"type":"HStack","props":{"spacing":"sm"},"children":["new-title","add"]}}
+{"op":"add","path":"/elements/new-title","value":{"type":"TextField","props":{"label":"Task","placeholder":"What needs doing?","value":{"$bindState":"/form/newTitle"}},"children":[]}}
+{"op":"add","path":"/elements/add","value":{"type":"Button","props":{"label":"Add","systemImage":"plus","style":"borderedProminent","disabled":{"$cond":{"$state":"/form/newTitle"},"$then":false,"$else":true}},"children":[],"on":{"press":{"action":"pushState","params":{"statePath":"/todos","value":{"id":"$id","title":{"$state":"/form/newTitle"},"done":false},"clearStatePath":"/form/newTitle"}}}}}
+{"op":"add","path":"/elements/open-section","value":{"type":"Section","props":{"header":"Open"},"children":["open-row"],"repeat":{"statePath":"/todos","key":"id"},"visible":{"$item":"done","not":true}}}
+{"op":"add","path":"/elements/open-row","value":{"type":"HStack","props":{"spacing":"sm"},"children":["open-title","open-done"]}}
+{"op":"add","path":"/elements/open-title","value":{"type":"TextField","props":{"label":"Task","value":{"$bindItem":"title"},"checks":[{"type":"required","message":"Give the task a name"}],"validateOn":"blur"},"children":[]}}
+{"op":"add","path":"/elements/open-done","value":{"type":"Toggle","props":{"label":"Done","isOn":{"$bindItem":"done"}},"children":[]}}
+{"op":"add","path":"/elements/done-section","value":{"type":"Section","props":{"header":"Done"},"children":["done-row"],"repeat":{"statePath":"/todos","key":"id"},"visible":{"$item":"done"}}}
+{"op":"add","path":"/elements/done-row","value":{"type":"Label","props":{"title":{"$item":"title"},"systemImage":"checkmark.circle.fill","foreground":"success"},"children":[]}}
+{"op":"add","path":"/elements/empty-section","value":{"type":"Section","props":{},"children":["empty-text"],"visible":{"$state":"/todos/0","not":true}}}
+{"op":"add","path":"/elements/empty-text","value":{"type":"Text","props":{"content":"Nothing to do. Add a task above.","foreground":"secondary"},"children":[]}}
+{"op":"add","path":"/state/todos/0","value":{"id":"t1","title":"Book flights","done":false}}
+{"op":"add","path":"/state/todos/-","value":{"id":"t3","title":"Pack chargers","done":true}}

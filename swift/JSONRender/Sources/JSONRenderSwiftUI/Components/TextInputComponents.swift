@@ -5,6 +5,18 @@ import SwiftUI
 /// emits `submit` and `change`. Leaving the field (focus loss) counts as blur.
 struct TextFieldComponent: View {
     let context: ComponentContext
+
+    nonisolated static let contract = ComponentContract(
+        props: [
+            "label": [], "placeholder": [], "value": [],
+            "keyboard": ["default", "email", "number", "decimal", "phone", "url"],
+            "contentType": TextInputTraits.contentTypes,
+            "autocapitalization": ["never", "words", "sentences", "characters"],
+            "multiline": [], "lineLimit": [], "disabled": [],
+        ].merging(validationProps) { $1 },
+        events: ["submit", "change"],
+        bindable: ["value"]
+    )
     @FocusState private var isFocused: Bool
 
     var body: some View {
@@ -39,6 +51,15 @@ struct TextFieldComponent: View {
 /// `validateOn`; emits `submit` and `change`.
 struct SecureFieldComponent: View {
     let context: ComponentContext
+
+    nonisolated static let contract = ComponentContract(
+        props: [
+            "label": [], "placeholder": [], "value": [],
+            "contentType": ["password", "newPassword", "oneTimeCode"], "disabled": [],
+        ].merging(validationProps) { $1 },
+        events: ["submit", "change"],
+        bindable: ["value"]
+    )
     @FocusState private var isFocused: Bool
 
     var body: some View {

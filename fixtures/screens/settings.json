@@ -1,0 +1,53 @@
+{
+  "root": "settings",
+  "elements": {
+    "settings": { "type": "Form", "props": { "title": "Settings" }, "children": ["account", "notifications", "danger"] },
+    "account": { "type": "Section", "props": { "header": "Account" }, "children": ["account-row", "display-name"] },
+    "account-row": {
+      "type": "HStack",
+      "props": { "spacing": "md" },
+      "children": ["account-icon", "account-text", "account-badge"]
+    },
+    "account-icon": { "type": "Icon", "props": { "name": "person.crop.circle", "style": "largeTitle", "foreground": "accent", "accessibilityHidden": true }, "children": [] },
+    "account-text": {
+      "type": "VStack",
+      "props": { "alignment": "leading", "spacing": "xs", "frame": { "maxWidth": "fill", "alignment": "leading" } },
+      "children": ["account-name", "account-email"]
+    },
+    "account-name": { "type": "Text", "props": { "content": { "$state": "/form/displayName" }, "style": "headline" }, "children": [] },
+    "account-email": { "type": "Text", "props": { "content": "ada@example.com", "style": "footnote", "foreground": "secondary", "lineLimit": 1 }, "children": [] },
+    "account-badge": { "type": "Badge", "props": { "label": "Pro", "tone": "accent" }, "children": [] },
+    "display-name": {
+      "type": "TextField",
+      "props": {
+        "label": "Display name",
+        "value": { "$bindState": "/form/displayName" },
+        "contentType": "name",
+        "checks": [{ "type": "required", "message": "Enter a display name" }],
+        "validateOn": "blur"
+      },
+      "children": []
+    },
+    "notifications": { "type": "Section", "props": { "header": "Notifications", "footer": "We only notify you about activity on your notes." }, "children": ["push", "digest"] },
+    "push": { "type": "Toggle", "props": { "label": "Push notifications", "isOn": { "$bindState": "/form/push" } }, "children": [] },
+    "digest": {
+      "type": "Picker",
+      "props": { "label": "Email digest", "selection": { "$bindState": "/form/digest" }, "options": [{ "label": "Daily", "value": "daily" }, { "label": "Weekly", "value": "weekly" }, { "label": "Never", "value": "never" }] },
+      "children": []
+    },
+    "danger": { "type": "Section", "props": {}, "children": ["save", "sign-out"] },
+    "save": {
+      "type": "Button",
+      "props": { "label": "Save", "style": "borderedProminent", "fullWidth": true },
+      "on": { "press": { "action": "submit", "params": { "data": { "$state": "/form" } } } },
+      "children": []
+    },
+    "sign-out": {
+      "type": "Button",
+      "props": { "label": "Sign out", "role": "destructive" },
+      "on": { "press": { "action": "signOut", "confirm": { "title": "Sign out?", "message": "You can sign back in at any time." } } },
+      "children": []
+    }
+  },
+  "state": { "form": { "displayName": "Ada Park", "push": true, "digest": "weekly" } }
+}

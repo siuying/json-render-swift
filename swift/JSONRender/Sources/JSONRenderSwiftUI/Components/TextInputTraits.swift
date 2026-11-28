@@ -1,5 +1,14 @@
 import SwiftUI
 
+/// Catalog values the text input traits understand.
+enum TextInputTraits {
+    /// `contentType` values (the `switch` in `TextInputTraitsModifier`).
+    static let contentTypes: Set<String> = [
+        "name", "givenName", "familyName", "email", "phone", "username", "newPassword", "password",
+        "oneTimeCode", "streetAddress", "city", "postalCode", "countryName", "organizationName", "url",
+    ]
+}
+
 extension View {
     /// Applies catalog `keyboard`, `contentType` and `autocapitalization` values.
     /// Keyboard and content-type hints only exist on iOS; elsewhere this is a no-op.

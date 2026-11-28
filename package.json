@@ -8,6 +8,8 @@
     "check-types": "pnpm -r check-types",
     "build:bridge": "pnpm --filter @json-render/swift build:bridge",
     "check:bridge": "pnpm --filter @json-render/swift check:bridge",
+    "gen:contract": "pnpm --filter @json-render/swift gen:contract",
+    "check:contract": "pnpm --filter @json-render/swift check:contract",
     "gen:fixtures": "pnpm --filter @json-render/swift gen:fixtures",
     "docs:dev": "pnpm --filter @json-render/swift-docs dev",
     "docs:build": "pnpm --filter @json-render/swift-docs build",

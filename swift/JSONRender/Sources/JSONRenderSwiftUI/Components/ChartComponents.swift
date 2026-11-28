@@ -34,6 +34,19 @@ struct ChartComponent: View {
     let context: ComponentContext
     let kind: Kind
 
+    /// Props of every bar, line and area chart.
+    nonisolated static let seriesContract = ComponentContract(
+        props: [
+            "title": [], "accessibilitySummary": [], "data": [], "displayKey": [], "otherKey": [],
+            "xKey": [], "yKey": [], "missing": ["skip", "show"], "valueFormat": [], "valueLabelColor": [],
+            "valueLabelBackground": [], "aggregate": ChartData.Aggregate.names, "color": [], "height": [],
+        ],
+        events: ["press"]
+    )
+    nonisolated static let barContract = seriesContract.adding([
+        "labelKey": [], "otherColor": [], "horizontal": [], "maxCategories": [], "otherLabel": [],
+    ])
+
     var body: some View {
         let data = ChartData(props: context.props)
         ChartFrame(title: context.props.string("title"), isEmpty: data.isEmpty) {

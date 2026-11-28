@@ -16,7 +16,7 @@ This page covers building and running FormDemo, configuring OpenAI and Claude, o
 | Xcode | 27 |
 | [XcodeGen](https://github.com/yonaskolb/XcodeGen) | Any recent version (`brew install xcodegen`) |
 | Simulator or device | iOS 26 or later (the deployment target is iOS 26.0) |
-| API key | An OpenAI key, an Anthropic key, or both. Only for generating forms and documents; examples and recorded streams work without one. |
+| API key | An OpenAI key, an Anthropic key, or both. Only for generating forms, documents and screens; examples and recorded streams work without one. |
 
 The app uses the SDK as a local Swift package (`../swift/JSONRender`, products `JSONRenderSwiftUI` and `JSONRenderPDF`) and has no other dependencies. Both API clients use `URLSession` directly. You don't need Node: the SDK's JavaScript bundle is checked in.
 
@@ -31,7 +31,7 @@ The app uses the SDK as a local Swift package (`../swift/JSONRender`, products `
    xcodegen generate
    ```
 
-   This writes `FormDemo.xcodeproj` with two targets, `FormDemo` (the app) and `FormDemoTests` (unit tests hosted by the app), and a shared `FormDemo` scheme. Both build configurations of the app target use `FormDemo.xcconfig`. Run `xcodegen generate` again after adding or removing source files.
+   This writes `FormDemo.xcodeproj` with three targets, `FormDemo` (the app), `FormDemoTests` (unit tests hosted by the app) and `FormDemoUITests` (XCUITest), and a shared `FormDemo` scheme. Both build configurations of the app target use `FormDemo.xcconfig`. Run `xcodegen generate` again after adding or removing source files.
 
 2. Open the project and run the **FormDemo** scheme on an iOS 26 simulator:
 
@@ -39,7 +39,7 @@ The app uses the SDK as a local Swift package (`../swift/JSONRender`, products `
    open FormDemo.xcodeproj
    ```
 
-3. Without a key, tap **Examples** or **Replay stream** on the first screen of either tab. To generate forms and documents, add a key for at least one provider as described below.
+3. Without a key, tap **Examples** or **Replay stream** on the first screen of any tab. To generate forms, documents and screens, add a key for at least one provider as described below.
 
 </Steps>
 
@@ -118,7 +118,7 @@ Don't paste a key into **Edit Scheme → Run → Arguments**. The scheme lives i
 
 Settings has four sections, all for the provider selected at the top:
 
-- **Provider**: a segmented **OpenAI** / **Claude** picker. Footer: "Used by both Form and Document. A running generation keeps the provider it started with." Until you pick one, the app uses OpenAI, unless only a Claude key is configured. The choice is saved under the `UserDefaults` key `provider`.
+- **Provider**: a segmented **OpenAI** / **Claude** picker. Footer: "Used by every mode (Form, Document and Screens). A running generation keeps the provider it started with." Until you pick one, the app uses OpenAI, unless only a Claude key is configured. The choice is saved under the `UserDefaults` key `provider`.
 - **API key**: the key field, **Save to Keychain**, **Remove** and the status footer described above. Switching providers clears the field.
 - **Model**: a **Model** picker with the provider's models and **Custom…**, and an **Effort** picker.
 - **Endpoint** (informational): **API** `POST /v1/responses` or `POST /v1/messages`, **Streaming** "Server-sent events".
@@ -135,7 +135,7 @@ Settings has four sections, all for the provider selected at the top:
 - **Custom model IDs.** Choosing **Custom…** shows a **Model ID** text field (monospaced, with the default model as placeholder). The ID you type is saved as that provider's model; a blank field requests the default model. When Settings opens with a saved ID that isn't in the list, the picker shows **Custom…** with the field.
 - **Model default** sends no effort parameter. Each effort list is fixed per provider, not per model. A saved effort that the provider doesn't offer resets to Model default at launch and when the model changes.
 - **Per provider.** Switching providers shows that provider's saved model, effort and key, and switching back restores the others.
-- **When it applies.** The provider, model and effort are read when each generation starts, in both modes, so a change applies to the next prompt. A generation that is already running keeps its settings.
+- **When it applies.** The provider, model and effort are read when each generation starts, in every mode, so a change applies to the next prompt. A generation that is already running keeps its settings.
 
 ## Offline use
 
@@ -143,14 +143,16 @@ Each mode has features that need no key and no network:
 
 | Mode | Examples | Recorded streams |
 |---|---|---|
-| Form | Registration, Event RSVP, Feedback Survey, Shipping Address (`fixtures/specs/*.json`) | Replay registration (`fixtures/specs/registration.jsonl`) |
-| Document | Invoice, Quarterly Report, Resume, Business Letter, Bank Statement, Rental Application (fillable) (`fixtures/pdf/*.json`) | Replay bank statement (`fixtures/pdf/statement.jsonl`), Replay fillable application (`fixtures/pdf/application-form.jsonl`) |
+| Form | Registration, Event RSVP, Feedback Survey, Shipping Address, Sales Review (charts) and four chart examples (`fixtures/specs/*.json`) | Replay registration (`fixtures/specs/registration.jsonl`) |
+| Document | Invoice, Quarterly Report, Resume, Business Letter, Bank Statement, Sales Report (charts), Rental Application (fillable) (`fixtures/pdf/*.json`) | Replay bank statement (`fixtures/pdf/statement.jsonl`), Replay fillable application (`fixtures/pdf/application-form.jsonl`) |
+| Screens | Dashboard, Profile, Onboarding, Settings, Feed, Gallery, To-dos, Inbox, Contacts, and the apps Tabbed app, Master-detail, Drill-down and Settings flow (`fixtures/screens/*.json`) | Replay dashboard, tabbed app, master-detail, drill-down, settings flow, feed and to-dos (`fixtures/screens/*.jsonl`) |
 
-- **Examples** (toolbar, or the button on the empty screen) loads a finished spec directly and validates it, so the JSONL tab stays empty. See the [form examples](/json-render-swift/examples/) and [document examples](/json-render-swift/pdf/examples/).
+- **Examples** (toolbar, or the button on the empty screen) loads a finished spec directly and validates it, so the JSONL tab stays empty. See the [form examples](/json-render-swift/examples/), [document examples](/json-render-swift/pdf/examples/) and [screens](/json-render-swift/screens/).
 - **Recorded streams** (toolbar **Examples** menu) and **Replay stream** (empty screen, the mode's first recording) play a recording through the real compiler pipeline, in chunks of 4 to 27 characters with 25 ms between them. You see the spec build, the patch counter, Stop, the JSONL tab, the throttled PDF preview and the validation step exactly as in a live generation.
+- In Screens mode the host actions work offline too: `loadMore` pages the feed and inbox examples with demo data, and every host action shows in the **Log** tab.
 - The fillable features (filling in the preview, **Read filled values**, **Apply to state**, **Share PDF** with edits, and the submission sheet's **Fillable PDF** tab) work offline too.
 
-Both read the files from the app bundle: `project.yml` adds `../fixtures/specs` and `../fixtures/pdf` (without `reference/`) as resources, so edits to the fixtures show up on the next build.
+All of them read the files from the app bundle: `project.yml` adds `../fixtures/specs`, `../fixtures/pdf` (without `reference/`) and `../fixtures/screens` as resources, so edits to the fixtures show up on the next build.
 
 ## Launch arguments
 
@@ -158,11 +160,13 @@ Launch arguments open the app in a known state, for demos and screenshots.
 
 | Argument | Effect |
 |---|---|
-| `-mode form\|document` | The tab selected at launch. Default `form`; other values are ignored. |
-| `-example <id>` | Load a form: `registration`, `event-rsvp`, `feedback-survey` or `shipping-address`. Unknown IDs are ignored. |
-| `-pdf-example <id>` | Load a document: `invoice`, `report`, `resume`, `letter`, `statement` or `application-form`. Unknown IDs are ignored. |
-| `-replay [id]` | Play a recorded stream of the `-mode` workspace and wait for it to finish. Without an ID (or when the next argument starts with `-`), the mode's first recording: `registration` for forms, `statement` for documents. Documents also have `application-form`. An unknown ID shows "`<id>`.jsonl is missing from the app bundle." |
-| `-tab ui\|json\|jsonl` | Select the initial tab of the `-mode` workspace. Other values are ignored. |
+| `-mode form\|document\|screen` | The tab selected at launch. Default `form`; other values are ignored. |
+| `-example <id>` | Load a form: `registration`, `event-rsvp`, `feedback-survey`, `shipping-address`, `sales-review`, `chart-data-options`, `chart-interactions`, `chart-composition` or `chart-live`. Unknown IDs are ignored. |
+| `-pdf-example <id>` | Load a document: `invoice`, `report`, `resume`, `letter`, `statement`, `sales-report` or `application-form`. Unknown IDs are ignored. |
+| `-screen-example <id>` | Load a screen: `dashboard`, `profile`, `onboarding`, `settings`, `feed`, `gallery`, `todos`, `inbox`, `contacts`, `tabbed-app`, `master-detail`, `drilldown` or `settings-flow`. The last four run full screen. |
+| `-replay [id]` | Play a recorded stream of the `-mode` workspace and wait for it to finish. Without an ID (or when the next argument starts with `-`), the mode's first recording: `registration` for forms, `statement` for documents, `dashboard` for screens. Documents also have `application-form`; screens also have `tabbed-app`, `master-detail`, `drilldown`, `settings-flow`, `feed` and `todos`. An unknown ID shows "`<id>`.jsonl is missing from the app bundle." |
+| `-tab ui\|json\|jsonl\|log` | Select the initial tab of the `-mode` workspace (`log` only in Screens mode). Other values are ignored. |
+| `-inline` | Screens mode: don't run a screen that brings its own navigation full screen; the canvas shows its "Run full screen" card instead. |
 | `-validate` | Run `validateAll()` on the loaded form, which shows the inline errors. Form mode only. |
 | `-submit` | Open the submission sheet on the **Data** tab with the current `/form` state (the whole state if there is no `/form`). The submit action and its validation don't run, and the sheet says so. Form mode only. |
 | `-submit-pdf` | Same as `-submit`, opened on the **PDF** tab. Implies `-submit`. |
@@ -170,7 +174,10 @@ Launch arguments open the app in a known state, for demos and screenshots.
 | `-settings` | Open Settings over the `-mode` workspace. |
 | `-demo-fill` | Type sample values into the document's text fields, as a user would: `firstName` Alex, `lastName` Rivera, `employer` Contoso Ltd. (matched by field name or its last component). Document mode only. |
 | `-read-values` | Open the Filled values sheet once the document has rendered. Document mode only. |
+| `-demo <id>` | Debug builds: run the scripted walkthrough `<id>.demo.json` from `ios/FormDemo/DemoStreams` (`intake`), which types prompts, answers them with recorded streams, fills the form and submits it. For screen recordings. |
 | `-provider openai\|anthropic` | Use this provider for this launch without saving it. |
+
+UI tests also set two environment variables: `JSONRENDER_REPLAY_JSONL` replays that stream in the `-mode` workspace at launch, instead of a recorded one, and `JSONRENDER_REPLAY_FAILURE` makes that replay end with the given error, as a cut-off model response does. A third, `JSONRENDER_SCREEN_FIXTURE`, replaces the whole app with one screen spec rendered on its own.
 
 `LaunchOptions` parses every argument except `-provider`. That one works through `UserDefaults`: a `-key value` launch argument goes into the volatile argument domain of `UserDefaults.standard`, and `AppSettings` reads the `provider` key from there at launch. It overrides a saved choice for that launch only; picking a provider in Settings during the launch still applies and is saved.
 
@@ -178,7 +185,7 @@ Launch arguments open the app in a known state, for demos and screenshots.
 
 ```mermaid
 flowchart TD
-    Start["WorkspaceView appears"] --> Example["Load -example (Form) or -pdf-example (Document)"]
+    Start["WorkspaceView appears"] --> Example["Load -example (Form), -pdf-example (Document)<br/>or -screen-example (Screens, after applying -inline)"]
     Example --> IsMode{"Is this the -mode workspace?"}
     IsMode -- "no" --> Done["Stop"]
     IsMode -- "yes" --> Replay["-replay: play the stream, wait for it"]
@@ -194,7 +201,7 @@ flowchart TD
 
 Each step runs only when its argument is present. Consequences of the order:
 
-- `-example` and `-pdf-example` load into their own workspace whatever `-mode` is, so one launch can prepare both tabs. A workspace that isn't selected at launch applies them when you first switch to its tab.
+- `-example`, `-pdf-example` and `-screen-example` load into their own workspace whatever `-mode` is, so one launch can prepare every tab. A workspace that isn't selected at launch applies them when you first switch to its tab.
 - `-replay` replaces a loaded example in the same workspace, because a replay always starts a new spec.
 - `-demo-fill` and `-read-values` wait, in 100 ms steps for at most 10 seconds, until the preview shows the current document. The preview renders only on the **UI** tab, so combine them with the default tab.
 
@@ -224,6 +231,7 @@ These arguments put the app in the state shown in each screenshot in these docs:
 | `09-settings-claude.png` | `-settings -provider anthropic`, with no Anthropic key |
 | `10-shipping.png` | `-example shipping-address` |
 | `11-feedback.png` | `-example feedback-survey` |
+| `12-sales-review.png` | `-example sales-review` (in the repository README's header image) |
 | `document-empty.png` | `-mode document` |
 | `document-invoice.png` | `-mode document -pdf-example invoice` |
 | `document-json.png` | `-mode document -pdf-example statement -tab json` |
@@ -233,7 +241,11 @@ These arguments put the app in the state shown in each screenshot in these docs:
 | `form-export-pdf.png` | `-example event-rsvp -submit-pdf` |
 | `form-export-fillable.png` | `-example event-rsvp -submit-fillable` |
 
-Capture with `xcrun simctl io booted screenshot <file>.png`. The screenshots show a 9:41 status bar; `xcrun simctl status_bar booted override --time 9:41` sets it.
+`ios/scripts/mode-screenshots.sh <simulator-udid> [form|document|all]` takes all of the screenshots in this table: it builds the app into its own folder, overrides the status bar to 9:41 and launches the app once per row. `-provider` is the app's `provider` user default, set from the launch arguments. The two mid-stream shots are timed (`FORM_STREAM_WAIT` and `DOCUMENT_STREAM_WAIT`, in seconds after launch); check that they show 7 and 31 patches.
+
+The Screens mode and screen fixture screenshots are made by a second script: `ios/scripts/screen-screenshots.sh <simulator-udid> [fixtures|mode|all]` builds the app into its own folder, overrides the status bar to 9:41, and writes `docs/screenshots/screens/<fixture>.png` (every `fixtures/screens/*.json`, rendered on its own through the `JSONRENDER_SCREEN_FIXTURE` launch environment, plus `-dark` variants for the dashboard, tabbed-app, settings and profile fixtures) and `docs/screenshots/screens-mode-*.png` (the mode itself, from launch arguments such as `-mode screen -screen-example dashboard` and `-mode screen -replay tabbed-app`).
+
+To capture one by hand, use `xcrun simctl io booted screenshot <file>.png`. The screenshots show a 9:41 status bar; `xcrun simctl status_bar booted override --time 9:41` sets it.
 
 ## Tests
 
@@ -248,9 +260,12 @@ Capture with `xcrun simctl io booted screenshot <file>.png`. The screenshots sho
 | Settings | `AppSettingsTests.swift` | Defaults (`gpt-6-luna`, `claude-sonnet-5-5`, the model lists); efforts per provider and whether they are verified; the default provider follows the configured keys and an explicit choice wins; switching providers keeps each one's model and effort, also after a restart; custom model IDs persist and a blank one falls back to the default; an unsupported saved effort resets; keys are per provider; Model default sends no `reasoning`. |
 | Generation pipeline | `GenerationPipelineTests.swift` | Form mode. `registration.jsonl` in replay-sized chunks produces exactly `registration.json`; the form builds progressively and Stop cancels the stream; edit mode sends the current spec and state and keeps user input; stopping or superseding a run before it starts sends no request, and with the real client opens no connection in 20 tries; refused and prose-only edits are reported and leave the form unchanged; an edit whose only patch is flushed by `finish()` succeeds; a fallback continues the output and shows "Continued on Claude Sonnet 5.5", including inside a JSONL line, during an edit and through `AnthropicClient`; cut-off responses for both providers are errors that keep the partial edit and skip validation; the provider is chosen when the run starts; stream errors and prose-only replies are reported; `autoFixSpec` repairs a misplaced `visible`; a handled custom action (`log`) produces no validation issues; replay uses the same pipeline; examples load into a fresh session. |
 | Document mode | `DocumentModeTests.swift` | `statement.jsonl` in chunks produces exactly `statement.json` with the PDF catalog's system prompt (no form components, no `log` rule) and renders to a PDF of at least two pages; an edit sends the current document and applies its patch; a prose reply reports "The model returned no document."; Stop keeps the partial document; every document example passes `validateSpec(catalog: .pdf)`; `PDFExport` names the file from the resolved `$template` title, replaces unsafe characters and falls back to `Document.pdf`. |
+| Screens mode | `ScreenModeTests.swift` | Every screen example is bundled and passes `validateSpec(catalog: .screen)` with the demo's host actions; each of the 7 recorded screen streams compiles to exactly its fixture; generation uses the screen catalog's system prompt and follow-ups send the spec and live state; `loadMore` appends pages until the demo data ends; host actions reach the log and `openURL` follows the URL policy; appended rows get keys no other row has, across loads; a cancelled load clears its `loading` flag, and a load from before a reset neither writes nor clears a newer load's flag; which examples run full screen; a root that stops being app structure leaves the runner open, and only Close ends a full-screen run; render truncation is reported; the Screens launch arguments parse. |
 | Modes | `DocumentModeTests.swift` | The form and document controllers keep independent spec, stream, state and errors; launch arguments parse (`-mode`, `-pdf-example`, `-tab`, `-submit-pdf`). |
 | Submission summary PDF | `DocumentModeTests.swift` | One row per visible field in order, with option labels, Yes/No, masked passwords and hidden fields skipped; values come from the submitted data, resolved against its exact root; template labels drop a trailing value placeholder; the summary spec passes PDF validation and renders the title, labels and "Page 1 of 1"; the controller attaches the summary and marks `-submit` sheets as not validated. |
 | Fillable PDF | `FillablePDFTests.swift` | The mapper covers every SwiftUI component type, and the mapped spec validates and renders; the field names of the mapped registration (6) and RSVP (7, or 8 once a hidden field becomes visible) forms; the submission carries the fillable export, named `Summer Party RSVP (fillable).pdf`; a read-back round trip through `PDFPreviewModel` (edits, unbound fields, apply to state, re-render); a stale render never replaces a newer document; reset and new revisions drop cached edits; export snapshots the edited document and falls back to rendering; `application-form.jsonl` compiles to exactly `application-form.json`. |
+
+`FormDemoUITests` drives the app with XCUITest: `ChartUITests` (chart accessibility and taps), `NavigationUITests` (JSON-rendered stacks, tabs, sheets, a sidebar, toolbar menus and a full-screen cover with real input, through the `JSONRENDER_SCREEN_FIXTURE` launch environment) and `ScreenModeUITests` (the Screens tab: loading the feed and paging it with `loadMore`, replaying the dashboard, a replayed tabbed app run full screen with a tab switch, a push and back, a sheet with typing whose submit reaches the action log, the settings flow's push, edit, submit and confirmed sign out, and, with streams from `JSONRENDER_REPLAY_JSONL`, a root going `TabView` → `VStack` → `TabView` that leaves the runner open, a run ending on a `VStack` that stays in the runner until Close, and a stream's error and validation issues shown in the runner).
 
 Run them with **Product → Test** in Xcode, or with the `xcodebuild … build test` command above. The SDK's own tests run separately, with `xcrun swift test` or `xcodebuild -scheme JSONRender-Package … test` in `swift/JSONRender`.
 
@@ -258,5 +273,5 @@ Run them with **Product → Test** in Xcode, or with the `xcodebuild … build t
 
 - [How the Demo Works](/json-render-swift/demo/): the screen, the providers, the types and the SDK hooks.
 - [Life of a Prompt](/json-render-swift/demo/prompt-lifecycle/): the pipeline step by step, for both providers.
-- [Examples](/json-render-swift/examples/) and [PDF examples](/json-render-swift/pdf/examples/): the specs behind the Examples menus.
+- [Examples](/json-render-swift/examples/), [PDF examples](/json-render-swift/pdf/examples/) and [Screens](/json-render-swift/screens/): the specs behind the Examples menus.
 - [Generating with OpenAI](/json-render-swift/guides/openai/): the same approach in your app.

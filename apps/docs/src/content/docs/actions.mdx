@@ -3,9 +3,11 @@ title: Actions
 description: Bind component events to actions, the exact behaviour of each built-in action, confirmation dialogs, onSuccess and onError, and host action handlers in Swift.
 ---
 
+import ActionTable from "../../components/ActionTable.astro";
+
 import { Aside } from "@astrojs/starlight/components";
 
-Actions are what a form does: write state, validate and submit, show an alert, or call your app. This page covers the `on` field, the binding format, every built-in action, confirmations, follow-ups and host handlers.
+Actions are what a form or screen does: write state, validate and submit, show an alert, navigate, or call your app. This page covers the `on` field, the binding format, every built-in action, confirmations, follow-ups and host handlers.
 
 ## The `on` field
 
@@ -39,8 +41,18 @@ Actions are what a form does: write state, validate and submit, show an alert, o
 | `TextField`, `SecureField` | `change`, `submit` | `change` after every edit; `submit` when the user presses Return. |
 | `Toggle`, `Picker`, `DatePicker`, `Stepper` | `change` | After each committed change. |
 | `Slider` | `change` | Once, when a drag ends. |
+| `BarChart`, `LineChart`, `AreaChart`, `PieChart` | `press` | A bar, point or slice is tapped ([Charts](/json-render-swift/charts/)). |
 
-Containers and display components emit no events. `validateSwiftUISpec` warns about bindings for events a component never emits.
+The screen catalog adds events on these components:
+
+| Component | Events | When |
+|---|---|---|
+| `Card` | `press` | The card is tapped. |
+| `List` | `press`, `delete`, `refresh`, `endReached` | A row is tapped; a row is swiped to delete; the list is pulled to refresh; the last row appears ([Lists and Repeat](/json-render-swift/screens/lists/)). |
+| `LazyVStack`, `LazyHStack`, `LazyVGrid` | `endReached` | The last row, item or cell appears. |
+| `NavigationLink` | `press` | The link is tapped, before it pushes its route. |
+
+Other containers and display components emit no events. `validateSwiftUISpec` warns about bindings for events a component never emits.
 
 ## Binding format
 
@@ -86,9 +98,9 @@ Params are resolved against the live state when each binding runs, not when the 
 The dispatcher looks up an action name in this order:
 
 1. **State built-ins:** `setState`, `pushState`, `removeState`, `resetForm`. Hosts can't override these.
-2. **`submit`:** validates every visible field. Only when all pass does the host's `submit` handler run.
+2. **`submit`:** validates the visible fields of its scope. Only when all pass does the host's `submit` handler run.
 3. **Host handlers:** registered with `.onJSONRenderAction` or `session.actions.register`.
-4. **Platform built-ins the host may override:** `showAlert`, `openURL`.
+4. **Built-ins the host may override:** `showAlert`, `openURL`, and the screen catalog's navigation actions `push`, `pop`, `popToRoot`, `selectTab`, `present` and `dismiss` (see [Navigation actions](#navigation-actions)).
 5. **Anything else** is logged and ignored.
 
 Unknown actions are logged with `os.Logger` (subsystem `JSONRenderSwiftUI`, category `runtime`) as `No handler registered for action: <name>`. They complete normally: the chain continues and `onSuccess` runs.
@@ -118,7 +130,7 @@ Writes `value` at `statePath`. If `value` is missing or resolves to absent (for 
 
 Appends `value` to the array at `statePath`. A missing or non-array value at `statePath` is treated as `[]`, and a missing `value` appends `null`.
 
-- `"$id"`, or `{ "$id": true }`, anywhere inside `value` becomes a unique string id (`"<milliseconds>-<counter>"`). This follows React Native's `pushState`.
+- `"$id"`, or `{ "$id": true }`, anywhere inside `value` becomes a unique string id (`"<milliseconds>-<counter>"`).
 - `clearStatePath` (optional) is set to `""` in the same state change, which clears an "add item" text field.
 
 ### `removeState`
@@ -148,7 +160,11 @@ The reset doesn't trigger change-validation, but it does fire [watchers](/json-r
 { "action": "submit", "params": { "data": { "$state": "/form" } } }
 ```
 
-Validates every visible field with `checks` and marks them validated, so their errors show. If any field fails, the chain stops. Otherwise your `submit` handler runs with the resolved params. Without a `submit` handler, the action is logged and completes. See [Validation](/json-render-swift/validation/#submit).
+Validates every visible field with `checks` in its scope and marks them validated, so their errors show. If any field fails, the chain stops. Otherwise your `submit` handler runs with the resolved params. Without a `submit` handler, the action is logged and completes. See [Validation](/json-render-swift/validation/#submit).
+
+The scope is the screen the element that ran the action is on: the presented `Sheet`, pushed screen, `Tab` or split-view column it is in, else the whole spec. A `Form` is not a scope of its own, so a spec without navigation validates every visible field, as forms always have. Fields on another screen, and in a tab that isn't shown, are never validated, so a field the user can't see never blocks a submit. The screen catalog's `scope` param names the element (a `Form` included) whose fields to validate instead; give it when one screen has two groups of fields with their own submit buttons. See [Submitting one screen](/json-render-swift/screens/navigation/#submitting-one-screen).
+
+This describes a session with screen semantics (see [Navigation actions](#navigation-actions)). Any other session validates every visible field and passes `scope` to your handler as an ordinary param.
 
 ### `showAlert`
 
@@ -166,7 +182,15 @@ Sets `session.alert`, which `JSONRenderView` presents as an alert with an OK but
 
 Opens `url` with the SwiftUI `openURL` environment action of the `JSONRenderView`. A missing or unparsable `url`, or a session that isn't rendered by a `JSONRenderView`, logs a warning and does nothing.
 
-Register a handler named `showAlert` or `openURL` to replace the built-in behaviour, for example to open links in an in-app browser.
+Register a handler named `showAlert` or `openURL` to replace the built-in behaviour, for example to open links in an in-app browser. The `openURL` action isn't filtered by [`JSONRenderURLPolicy`](/json-render-swift/screens/hosting/#links-and-urls), which applies to links tapped in `Markdown` content; a handler is the place to restrict what the action opens.
+
+### Navigation actions
+
+The [screen catalog](/json-render-swift/screens/navigation/) adds actions that move through an app. They are built in for a session with screen semantics: one a `JSONRenderView` has rendered with `ComponentRegistry.screen`, or one created with `FormSession(screenSemantics: true)`. In other sessions their names are ordinary host actions, whose handlers get the params unchanged. Each is a validated write to the navigation state the spec binds (a stack's `path`, a tab view's `selection`, a sheet's `isPresented` or `item`), so it is replayable and observable like any state write. `push`, `pop`, `popToRoot` and `selectTab` act on the stack or tab view they name, else the one nearest to the element that ran them; `present` names its sheet; `dismiss` closes the sheet it names, else the sheet or pushed screen the element is on ([Navigation actions](/json-render-swift/screens/navigation/#navigation-actions)).
+
+<ActionTable catalog="swiftui-screen" />
+
+An action that can't act (an unknown route or tab, no stack or sheet, a full path) throws a `NavigationError`: the binding's `onError` runs, or the chain stops. Register a handler under one of these names to intercept it: it gets the params with the target resolved (`$target` for the exact instance, and its key as `stack`, `tabView` or `sheet`), and can veto the navigation by returning, or perform exactly that navigation with `try session.navigate(name, params: params)`.
 
 ## Chains and halting
 
@@ -174,7 +198,8 @@ A chain is the bindings of one event (or one [watcher](/json-render-swift/watche
 
 - `submit` fails validation,
 - the user cancels a confirmation, or
-- a host handler throws and the binding has no `onError`. The error is logged.
+- a host handler throws and the binding has no `onError`. The error is logged, or
+- the chain belongs to a repeat item that something other than the chain removed or replaced meanwhile (see [Lists and repeat](/json-render-swift/screens/lists/)), or to a pushed screen, sheet, tab or split-view column that something other than the chain popped, dismissed or removed from the spec (see [Navigation and Presentation](/json-render-swift/screens/navigation/)). Switching tabs never stops a chain.
 
 When a binding has an `onError`, the error counts as handled: the `onError` follow-up runs and the chain continues, unless the follow-up is itself an action that halts.
 
@@ -218,7 +243,7 @@ When a binding has an `onError`, the error counts as handled: the `onError` foll
 
 - `{ "set": { pointer: value } }` writes each value in one state change. Values are written as given, not resolved as expressions. In `onError`, the string `"$error.message"` is replaced with the error's `localizedDescription`.
 - `{ "action", "params"? }` runs another binding, with the same param resolution, `confirm` and follow-ups as any other.
-- `{ "navigate": … }` isn't supported by the SwiftUI runtime. It is logged and ignored.
+- `{ "navigate": … }` isn't supported by the SwiftUI runtime. It is logged and ignored. To navigate after an action in a screen, use a navigation action as the follow-up, such as `{ "action": "dismiss" }`.
 
 ## Host handlers
 

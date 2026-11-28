@@ -5,7 +5,7 @@ description: The globalThis.JSONRenderBridge API that the JavaScriptCore bundle 
 
 import { Aside } from "@astrojs/starlight/components";
 
-`packages/swift/src/bridge.ts` builds `globalThis.JSONRenderBridge`, an object of plain functions over the catalogs (SwiftUI forms, PDF documents, and any an app adds), core's prompt builders, the spec validator and core's stream compiler. The shipped `json-render-bridge.js` is bundled from `src/bridge-entry.ts`, which calls [`installBridge()`](#installbridge) with the built-in catalogs. The Swift [`JSONRenderBridge`](/json-render-swift/api/swift/json-render-bridge/) actor calls it through `invoke`; you can also call it directly from any JavaScript host.
+`packages/swift/src/bridge.ts` builds `globalThis.JSONRenderBridge`, an object of plain functions over the catalogs (SwiftUI forms, SwiftUI screens, PDF documents, and any an app adds), core's prompt builders, the spec validator and core's stream compiler. The shipped `json-render-bridge.js` is bundled from `src/bridge-entry.ts`, which calls [`installBridge()`](#installbridge) with the built-in catalogs. The Swift [`JSONRenderBridge`](/json-render-swift/api/swift/json-render-bridge/) actor calls it through `invoke`; you can also call it directly from any JavaScript host.
 
 ## Conventions
 
@@ -17,7 +17,8 @@ import { Aside } from "@astrojs/starlight/components";
 ## Methods
 
 ```ts
-type CatalogName = "swiftui" | "pdf" | (string & {});
+type BuiltInCatalogName = "swiftui" | "pdf" | "swiftui-screen";
+type CatalogName = BuiltInCatalogName | (string & {});
 
 interface CatalogOptions {
   catalog?: CatalogName;
@@ -60,8 +61,9 @@ interface JSONRenderBridgeAPI {
 | missing, `undefined` or `null` options | `"swiftui"` |
 | `"swiftui"` | The forms [`catalog`](/json-render-swift/api/typescript/swift/#catalog). |
 | `"pdf"` | [`pdfCatalog`](/json-render-swift/api/typescript/swift/#pdfcatalog). |
+| `"swiftui-screen"` | [`screenCatalog`](/json-render-swift/api/typescript/swift/#screencatalog). |
 | a name passed to `installBridge({ catalogs })` | That catalog. |
-| anything else | Throws `Error("Unknown catalog: <name> (expected swiftui \| pdf)")`. The list names every catalog the bridge has, custom ones after the built-ins. |
+| anything else | Throws `Error("Unknown catalog: <name> (expected swiftui \| pdf \| swiftui-screen)")`. The list names every catalog the bridge has, custom ones after the built-ins. |
 
 `buildUserPrompt` and the compiler methods take no catalog: the user prompt and JSON patch compiling are the same for every catalog.
 
@@ -97,9 +99,9 @@ interface InstallBridgeOptions {
 function installBridge(options?: InstallBridgeOptions): JSONRenderBridgeAPI;
 ```
 
-`installBridge` builds a bridge over the built-in catalogs (`swiftui`, `pdf`) followed by `options.catalogs`, assigns it to `globalThis.JSONRenderBridge` (replacing any bridge already there) and returns it. Each call makes a new object with its own compiler handles. It throws, and installs nothing, when:
+`installBridge` builds a bridge over the built-in catalogs (`swiftui`, `pdf`, `swiftui-screen`) followed by `options.catalogs`, assigns it to `globalThis.JSONRenderBridge` (replacing any bridge already there) and returns it. Each call makes a new object with its own compiler handles. It throws, and installs nothing, when:
 
-- a custom name is built in: `Catalog name "pdf" is built in and cannot be replaced; choose another name (built-in catalogs: swiftui, pdf)`,
+- a custom name is built in: `Catalog name "pdf" is built in and cannot be replaced; choose another name (built-in catalogs: swiftui, pdf, swiftui-screen)`,
 - a value isn't a catalog (no `prompt`, `validate`, `jsonSchema`, `componentNames` or `actionNames`): `Catalog "<name>" is not a catalog; create it with defineCatalog from @json-render/core`.
 
 Importing `@json-render/swift/bridge` has no side effects. An app with its own catalogs writes an entry that calls `installBridge`, bundles it like [the shipped bundle](#bundle) and loads it in Swift with `JSONRenderBridge(script:sourceURL:)`:
@@ -137,7 +139,7 @@ bridge.invoke("catalogManifest", JSON.stringify([{ catalog: "pdf" }]));
 // '{"result":{"components":["Document","Page","View",...,"PageNumber"],"actions":[]}}'
 
 bridge.invoke("catalogManifest", JSON.stringify([{ catalog: "html" }]));
-// '{"error":{"message":"Unknown catalog: html (expected swiftui | pdf)","stack":"..."}}'
+// '{"error":{"message":"Unknown catalog: html (expected swiftui | pdf | swiftui-screen)","stack":"..."}}'
 
 bridge.invoke("compilerPush", JSON.stringify([handle, '{"op":"add","path":"/root","value":"x"}\n']));
 // '{"result":{"spec":{"root":"x","elements":{}},"newPatches":[{"op":"add","path":"/root","value":"x"}]}}'
@@ -149,7 +151,7 @@ bridge.invoke("nope");
 // '{"error":{"message":"Unknown bridge method: nope","stack":"Error: Unknown bridge method: nope\n    at ..."}}'
 ```
 
-The Swift actor calls only `invoke`, and always passes the `catalog` option for catalog methods. It applies `hostActions` itself after `validateSpec` returns and never sends `hostValidators`. It serializes the arguments with `JSONValue.jsonString()`, so object arguments arrive as already-parsed JSON values inside the array, and decodes the envelope: `result` becomes the Swift return value, and `error` becomes `JSONRenderBridgeError.javaScript(message:stack:)`. An exception that escapes `invoke` (only possible with a custom script) is read from `JSContext.exception` and thrown the same way.
+The Swift actor calls only `invoke`, and always passes the `catalog` option for catalog methods. For `validateSpec` it sends `hostActions` and `hostValidators` as options, and also removes the `unknown_action` warnings of `hostActions` itself after the result comes back. It serializes the arguments with `JSONValue.jsonString()`, so object arguments arrive as already-parsed JSON values inside the array, and decodes the envelope: `result` becomes the Swift return value, and `error` becomes `JSONRenderBridgeError.javaScript(message:stack:)`. An exception that escapes `invoke` (only possible with a custom script) is read from `JSContext.exception` and thrown the same way.
 
 ## Calling the bundle directly
 
@@ -174,7 +176,7 @@ let pdf = bridge.invokeMethod("invoke", withArguments: ["catalogManifest", #"[{"
 // {"result":{"components":["Document","Page",...],"actions":[]}}
 ```
 
-This assumes you copied `json-render-bridge.js` into your app bundle. In most apps, use the Swift [`JSONRenderBridge`](/json-render-swift/api/swift/json-render-bridge/) actor instead: it loads the copy inside the package, keeps the context on one actor and turns errors into Swift errors. A `JSContext` must not be used from two threads at once.
+This assumes you copied `json-render-bridge.js` into your app bundle. In most apps, use the Swift [`JSONRenderBridge`](/json-render-swift/api/swift/json-render-bridge/) actor instead: it loads the copy inside the package, keeps the context on one actor and turns errors into Swift errors. A `JSContext` must not be used from two threads at once; the Swift actor runs every bridge's JavaScript on one shared serial queue.
 
 ### From Node
 
@@ -208,7 +210,7 @@ Values returned from the `vm` context belong to another realm, so `instanceof Ar
 | Target | `safari18` |
 | Minify | On; pass `--no-minify` for readable output |
 | Defines | `process.env.NODE_ENV` = `"production"`, `__BRIDGE_VERSION__` = the package version |
-| Bundled | `@json-render/core`, both catalogs (forms and PDF) and `zod`: about 271 KB minified |
+| Bundled | `@json-render/core`, the three built-in catalogs (forms, screen and PDF) and `zod`: about 340 KB minified |
 | Zod locales | A plugin replaces zod's locale index with English only, which drops about 250 KB of messages |
 | Banner | A comment naming the package and core versions, then a `console` stub with no-op `log`, `info`, `warn`, `error` and `debug` when `globalThis.console` is undefined |
 
@@ -222,7 +224,7 @@ The copy in the Swift package and the test fixture are checked in and must not b
 
 ### Testing in a bare context
 
-`test/bridge.test.ts` evaluates the built bundle in `vm.createContext({})`, a context with no host globals, and checks that `fetch`, `structuredClone`, `TextEncoder`, `setTimeout` and `process` are all undefined there. It then exercises every method in that context: `version()` against `package.json`, `systemPrompt()` against `catalog.prompt()` with object and JSON-string options, edit and fresh user prompts, the manifest and JSON Schema (and the `strict: true` rejection), validation with `hostValidators` and `hostActions`, auto-fix, the `catalog: "pdf"` option on every catalog method, chunked compiling of `fixtures/specs/registration.jsonl` (which must reproduce `registration.json`), independent handles, disposal, and the `invoke` envelopes, including unknown methods and invalid `argsJSON`. It also checks that the shipped bundle has only the built-in catalogs, and tests `installBridge` from source: that importing it installs nothing, that a custom catalog is selected by every catalog method, that each bridge keeps its own compiler handles, the built-in name and non-catalog errors, and the list of names in `Unknown catalog`. Two regressions cover custom catalogs in the validator: a `FieldSet` component outside the PDF catalog gets no form-field checks, and a schema that declares `watch` but not `on` still has its `watch` bindings checked. Finally it loads `fixtures/bridge/test-catalog-bridge.js` in another bare context. Run `pnpm build` before `pnpm test`; the suite fails early when the bundle is missing.
+`test/bridge.test.ts` evaluates the built bundle in `vm.createContext({})`, a context with no host globals, and checks that `fetch`, `structuredClone`, `TextEncoder`, `setTimeout` and `process` are all undefined there. It then exercises every method in that context: `version()` against `package.json`, `systemPrompt()` against `catalog.prompt()` with object and JSON-string options, edit and fresh user prompts, the manifest and JSON Schema (and the `strict: true` rejection), validation with `hostValidators` and `hostActions`, auto-fix, the `catalog: "pdf"` and `catalog: "swiftui-screen"` options on every catalog method, chunked compiling of `fixtures/specs/registration.jsonl` (which must reproduce `registration.json`), independent handles, disposal, and the `invoke` envelopes, including unknown methods and invalid `argsJSON`. It also checks that the shipped bundle has only the built-in catalogs, and tests `installBridge` from source: that importing it installs nothing, that a custom catalog is selected by every catalog method, that each bridge keeps its own compiler handles, the built-in name and non-catalog errors, and the list of names in `Unknown catalog`. Two regressions cover custom catalogs in the validator: a `FieldSet` component outside the PDF catalog gets no form-field checks, and a schema that declares `watch` but not `on` still has its `watch` bindings checked. Finally it loads `fixtures/bridge/test-catalog-bridge.js` in another bare context. Run `pnpm build` before `pnpm test`; the suite fails early when the bundle is missing.
 
 ## Next
 

@@ -72,7 +72,7 @@ Skipping pushes with no new patches avoids re-evaluating the form for chunks tha
 
 ## Rendering a partial spec
 
-Assigning `session.spec` on every patch is cheap and safe. The renderer is built for incomplete specs:
+Assign `session.spec` after every push that applied patches. Each assignment hashes the spec, merges a changed seed and re-plans, work that grows with the size of the spec and its state, so cap the size of untrusted streams ([Resource bounds](/json-render-swift/screens/hosting/#resource-bounds)). The renderer is built for incomplete specs:
 
 - With no `root` yet, `JSONRenderView` renders nothing.
 - A child key whose element hasn't arrived yet is skipped. When the element's patch lands, it appears in place.
@@ -102,6 +102,15 @@ Otherwise, if `spec.state` changed, the new seed is merged into live state with 
 - Arrays merge by index for positions that were seeded before. Seed items beyond the previously seeded length (newly streamed appends) are added after the live items, so items the user added or removed stay that way.
 - Any other value the user edited keeps the user's version.
 
+Lists are the exception. An array that a `repeat` expands is never merged item by item; the stream either leaves it alone or replaces it:
+
+- **Live wins** when the update leaves the list's seed unchanged: the live list stays exactly as it is, with the user's edits, typed drafts and errors, and any items actions or your code inserted, removed or reordered. A list the user or your code deleted stays deleted, even when the update brings back the object around it.
+- **Stream wins** when the update changes the list's seed in any way (a field of one item, an item added, removed or moved, the list appearing, disappearing or changing type, the object around it gone or of another type): the live list becomes the streamed list. Everything that belonged to its items ends with them: edits in the list, unbound input values, validation errors, and bindings, fields, action and `watch` chains from its rows, which then do nothing.
+
+So when the user edits a list while the model streams a change to that list, the unsaved edits in that list are reset. Edits elsewhere, including in lists the update doesn't touch, are kept. A nested list goes with the outermost list it is in: a streamed change to one group's rows replaces all the groups. Which arrays are lists comes from the `repeat` declarations of every spec since the root loaded (including nested `{ "$item": … }` sources), not from what renders, so rows cut off by the render limits, or an array a later update stopped repeating, follow the same rule. For a spec too large for the session to work them out, every array counts as a list the stream changed, even in an update whose `state` is unchanged.
+
+A list inside an array no `repeat` expands, such as `/sections/0/rows`, is only known by its position in that array, and a position doesn't prove that it is the same item (the user may have removed one section and added another). So when such a list changes, or the user's edits to the outer array mean the live list can't be kept exactly where it is, the whole outer array (`/sections`) takes the streamed version.
+
 `initialState` becomes the new seed, so `resetForm` restores the latest streamed state.
 
 For example, the user types an email while the model is still streaming, and the model then adds a plan field with `{"op":"add","path":"/state/form/plan","value":"free"}`:
@@ -113,7 +122,16 @@ For example, the user types an email while the model is still streaming, and the
 
 The email keeps the user's value because it no longer equals the old seed. `plan` is new, so it takes the seed.
 
-Arrays follow the same idea. With a seeded `tags: ["seeded"]`, a user who appended `"mine"`, and a new seed of `["seeded", "streamed"]`, the result is `["seeded", "mine", "streamed"]`.
+Arrays no `repeat` expands follow the same idea. With a seeded `tags: ["seeded"]`, a user who appended `"mine"`, and a new seed of `["seeded", "streamed"]`, the result is `["seeded", "mine", "streamed"]`.
+
+A list behaves differently. With `todos` repeated by `id`, a user who renamed `b`, and a stream that inserts `a` in front:
+
+| | Seed (`spec.state`) | Live state (`session.store`) |
+|---|---|---|
+| Before the patch | `{ "todos": [{ "id": "b", "title": "B" }] }` | `{ "todos": [{ "id": "b", "title": "Renamed" }] }` |
+| After the patch | `{ "todos": [{ "id": "a", "title": "A" }, { "id": "b", "title": "B" }] }` | `{ "todos": [{ "id": "a", "title": "A" }, { "id": "b", "title": "B" }] }` |
+
+If the model had instead added a field outside the list, the list (and `"Renamed"`) would have stayed as it was.
 
 ### Seeding is not a user change
 
@@ -158,6 +176,10 @@ The demo's `GenerationController` also gives every run an id and checks it after
 <Aside type="tip">
 `SpecStreamCompiler` is `Sendable` and all its methods are `async`, but patches must be applied to the session on the main actor. Run the loop in a `@MainActor` context, as above.
 </Aside>
+
+## Streaming a screen
+
+A screen or an app streams the same way as a form. Prompt the model with `systemPrompt(catalog: .screen)`, compile its output with `makeStreamCompiler()`, and assign each spec to the `FormSession` of a `JSONRenderView` that uses `.jsonRenderRegistry(.screen)`. The loop and the state rules above apply unchanged. `fixtures/screens/dashboard.jsonl` is a screen recorded as a stream. [Generating Screens](/json-render-swift/guides/generating-screens/) covers the prompt and validation, and [Build Your First Screen](/json-render-swift/screens/first-screen/) streams one end to end.
 
 ## Streaming a PDF document
 

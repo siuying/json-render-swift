@@ -1,0 +1,44 @@
+{
+  "root": "screen",
+  "elements": {
+    "screen": {
+      "type": "VStack",
+      "props": { "spacing": "lg", "padding": "xl", "frame": { "maxWidth": "fill", "maxHeight": "fill" }, "background": "background" },
+      "children": ["top-spacer", "hero", "title", "body", "progress", "spinner-row", "bottom-spacer", "terms", "continue"]
+    },
+    "top-spacer": { "type": "Spacer", "props": {}, "children": [] },
+    "hero": {
+      "type": "Image",
+      "props": { "name": "OnboardingHero", "systemName": "sparkles", "contentMode": "fit", "frame": { "maxWidth": 160, "maxHeight": 160 }, "foreground": "accent", "accessibilityHidden": true },
+      "children": []
+    },
+    "title": { "type": "Text", "props": { "content": "Welcome to Notes", "style": "largeTitle", "weight": "bold", "alignment": "center" }, "children": [] },
+    "body": {
+      "type": "Text",
+      "props": { "content": "Capture ideas, sync them everywhere and share with your team.", "style": "body", "alignment": "center", "foreground": "secondary", "lineLimit": 3 },
+      "children": []
+    },
+    "progress": { "type": "ProgressView", "props": { "value": { "$state": "/onboarding/step" }, "total": 3, "label": { "$template": "Step ${/onboarding/step} of 3" } }, "children": [] },
+    "spinner-row": {
+      "type": "HStack",
+      "props": { "spacing": "sm" },
+      "visible": { "$state": "/onboarding/syncing" },
+      "children": ["spinner", "spinner-text"]
+    },
+    "spinner": { "type": "ProgressView", "props": { "style": "circular" }, "children": [] },
+    "spinner-text": { "type": "Text", "props": { "content": "Syncing…", "style": "footnote", "foreground": "secondary" }, "children": [] },
+    "bottom-spacer": { "type": "Spacer", "props": {}, "children": [] },
+    "terms": {
+      "type": "Markdown",
+      "props": { "content": "By continuing you accept the [terms](https://example.com/terms).", "style": "footnote", "foreground": "secondary" },
+      "children": []
+    },
+    "continue": {
+      "type": "Button",
+      "props": { "label": "Continue", "style": "borderedProminent", "fullWidth": true },
+      "on": { "press": { "action": "setState", "params": { "statePath": "/onboarding/step", "value": 2 } } },
+      "children": []
+    }
+  },
+  "state": { "onboarding": { "step": 1, "syncing": true } }
+}

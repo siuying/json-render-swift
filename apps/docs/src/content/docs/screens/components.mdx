@@ -1,0 +1,264 @@
+---
+title: Screen Components
+description: Props, events and rendering of the swiftui-screen components - NavigationStack, TabView, NavigationSplitView, Sheet, toolbars, ScrollView, stacks, Grid, Card, DisclosureGroup, List, lazy stacks, LazyVGrid, Text, Markdown, Label, Icon, Image, Badge, ProgressView and Button.
+---
+
+import ComponentTable from "../../../components/ComponentTable.astro";
+
+Each component below is rendered by `ComponentRegistry.screen`. Every component also accepts the [style modifiers](/json-render-swift/screens/styling/) (`padding`, `frame`, `background`, …), which are left out of the tables. Spacing props take a spacing token (`"none"`, `"xs"`, `"sm"`, `"md"`, `"lg"`, `"xl"`) or a number of points.
+
+## App structure
+
+These build apps out of screens; [Navigation and Presentation](/json-render-swift/screens/navigation/) shows how they fit together.
+
+### NavigationStack
+
+<ComponentTable catalog="swiftui-screen" name="NavigationStack" />
+
+A SwiftUI `NavigationStack` whose path is the state array `path` binds: entries `{ "id", "route", "params"? }`. Its children are its root screen, except its `NavigationDestination` children, one of which shows per entry, chosen by the entry's `route`. `title` names the root screen; its `ToolbarItem` children go in the root screen's toolbar. The back button and swipe write the shorter path back.
+
+### NavigationDestination
+
+<ComponentTable catalog="swiftui-screen" name="NavigationDestination" />
+
+A screen of the `NavigationStack` it is a child of, pushed once per path entry with its `route`. Inside it, `{ "$item": "params/name" }` reads the entry's params. `title` names it; its `ToolbarItem` children go in its toolbar. What a pushed screen holds is dropped when it is popped.
+
+### NavigationLink
+
+<ComponentTable catalog="swiftui-screen" name="NavigationLink" />
+
+A button that runs its `press` bindings, then pushes `route` with `params` (resolved like action params when it is tapped) onto `stack`, or the nearest stack. Its children are its label, else `label` and `systemImage`. In a `List` row it shows a disclosure chevron on iOS.
+
+### TabView
+
+<ComponentTable catalog="swiftui-screen" name="TabView" />
+
+### Tab
+
+<ComponentTable catalog="swiftui-screen" name="Tab" />
+
+`TabView` is a SwiftUI `TabView` (a tab bar on iPhone, the platform's tab style on Mac) over its `Tab` children; other children are ignored. `selection` stores the selected tab's `value` (its element key by default). A tab's `badge` is a count or short text. Every tab keeps its state while another is shown.
+
+### NavigationSplitView
+
+<ComponentTable catalog="swiftui-screen" name="NavigationSplitView" />
+
+A sidebar (its first child) and a detail column (its last); with three children the middle one is a content column. A `List` in the sidebar with `selection` selects natively, and on an iPhone the split view collapses into a stack.
+
+### Sheet
+
+<ComponentTable catalog="swiftui-screen" name="Sheet" />
+
+A modal screen with its own `title` and toolbar, shown while `isPresented` is `true` or `item` is not `null`. Put it as a child of the screen that presents it: it is attached there, not laid out. Dismissing it, by `dismiss`, a swipe or Escape, writes `false` (and `null`) back and drops what it held. `style` `"fullScreenCover"` covers the screen on iOS; `"popover"` points at the sheet's parent. `detents` `["medium", "large"]` make it resizable on iPhone.
+
+### ToolbarItem
+
+<ComponentTable catalog="swiftui-screen" name="ToolbarItem" />
+
+Puts its child, a `Button` or `Menu`, in the toolbar of the screen it is a child of, at `placement` (`"cancellation"` and `"confirmation"` for a sheet's Cancel and Save). It is not laid out where it is listed.
+
+### Menu
+
+<ComponentTable catalog="swiftui-screen" name="Menu" />
+
+A button that shows its child `Button`s and `Divider`s as a menu.
+
+## Layout
+
+### ScrollView
+
+<ComponentTable catalog="swiftui-screen" name="ScrollView" />
+
+A SwiftUI `ScrollView`. Its children are stacked along `axis` in a `VStack` (vertical, the default) or a top-aligned `HStack` (horizontal) with `spacing`. Use it as the root of a screen that can be taller than the display, usually with a single `VStack` child; a horizontal one holds a row of `Card`s.
+
+### VStack
+
+<ComponentTable catalog="swiftui-screen" name="VStack" />
+
+### HStack
+
+<ComponentTable catalog="swiftui-screen" name="HStack" />
+
+`VStack` and `HStack` are SwiftUI stacks. `alignment` places children narrower (or shorter) than the stack. Add `"frame": { "maxWidth": "fill", "alignment": "leading" }` to make a vertical stack span the screen.
+
+### ZStack
+
+<ComponentTable catalog="swiftui-screen" name="ZStack" />
+
+Overlays its children, the first at the back, aligned by `alignment` (`"center"` by default). A `Badge` or `Icon` over an `Image` with `"topTrailing"` or `"bottomTrailing"` is the common case.
+
+### Grid
+
+<ComponentTable catalog="swiftui-screen" name="Grid" />
+
+### GridRow
+
+<ComponentTable catalog="swiftui-screen" name="GridRow" />
+
+`Grid` is a SwiftUI `Grid`. Each `GridRow` child is one row, and the cells of all rows line up in columns, sized by the widest cell in each column. A child that isn't a `GridRow` spans every column. Use it for a 2×2 block of stat `Card`s or a label/value table:
+
+```json
+{ "type": "Grid", "props": { "horizontalSpacing": "md", "verticalSpacing": "md" }, "children": ["row-1", "row-2"] }
+{ "type": "GridRow", "props": {}, "children": ["visits", "orders"] }
+```
+
+### Spacer
+
+<ComponentTable catalog="swiftui-screen" name="Spacer" />
+
+Flexible space in a `VStack` or `HStack` that pushes its siblings apart, e.g. a title on the leading edge and a `Badge` on the trailing edge.
+
+### Card
+
+<ComponentTable catalog="swiftui-screen" name="Card" />
+
+Groups related content. It stacks its children vertically (`alignment` `"leading"` and `spacing` `"sm"` by default), fills the available width, and draws a `"surface"` background with `"md"` padding and an `"lg"` corner radius. The `padding`, `background` and `cornerRadius` modifiers replace those defaults.
+
+With an `on.press` binding the whole card, padding included, is a single button (plain style). Don't put `Button`s or inputs inside a tappable card.
+
+```json
+{
+  "type": "Card",
+  "props": { "spacing": "xs" },
+  "on": { "press": { "action": "showAlert", "params": { "title": "Refunds" } } },
+  "children": ["refunds-label", "refunds-value"]
+}
+```
+
+### DisclosureGroup
+
+<ComponentTable catalog="swiftui-screen" name="DisclosureGroup" />
+
+A SwiftUI `DisclosureGroup`: `label` toggles its children. It starts collapsed. Bind `isExpanded` to state (`{ "$bindState": "/ui/detailsExpanded" }`) to start it expanded or to show other elements depending on it; unbound, it keeps its state locally.
+
+### Divider
+
+<ComponentTable catalog="swiftui-screen" name="Divider" />
+
+A thin line: horizontal in a `VStack`, vertical in an `HStack`. It has only the style modifiers.
+
+## Collections
+
+Collections show the items of a state array. Put [`repeat`](/json-render-swift/screens/lists/) on the collection (or on a `Section` in a `List`) so its children render once per item; [Lists and Repeat](/json-render-swift/screens/lists/) covers identity, editing, empty states and loading more.
+
+### List
+
+<ComponentTable catalog="swiftui-screen" name="List" />
+
+A SwiftUI `List`. It scrolls by itself, so it is a screen's root, never inside a `ScrollView` or stack. Each child is a row, except a `Section`, whose children are rows under its header. Rows are created as they scroll into view. Hidden rows (and items a [filter](/json-render-swift/screens/lists/#filtered-lists) leaves out) take no space.
+
+| Feature | How |
+|---|---|
+| Style | `"automatic"` (the default), `"inset"`, `"plain"` or `"grouped"` (inset grouped on iOS, inset on macOS). |
+| Tap a row | `on.press`: each row becomes a plain button, and `$item` / `$index` in the params are the tapped row's. Don't put buttons or inputs in the rows of a tappable list. |
+| Selection | Bind `selection` with `$bindState`. Tapping a row stores its value and highlights it with an `accent` tint: the item's `repeat.key` field as it is in state (`7` stays a number), the index for an item without a key, or the element key of a row outside a repeat. At most one visible row is highlighted. Rows whose value equals the stored one exactly come first (`1` does not match `"1"`); only when none does, a row whose value converts to the same text matches (`"7"` selects a row keyed `7`). When several rows match (a row keyed `1` and a row without a key at index 1, or duplicate keys), the row the user tapped stays highlighted, otherwise the first in list order. |
+| Swipe to delete | `on.delete` adds a trailing destructive swipe action (and a "Delete" accessibility action); `$index` is the swiped row's, so `removeState` with `{ "$index": true }` deletes it. |
+| Pull to refresh | `on.refresh`: the refresh indicator stays until the action chain finishes. Also a "Refresh" accessibility action. |
+| Load more | `on.endReached`: see [Loading more](/json-render-swift/screens/lists/#loading-more). |
+
+### LazyVStack
+
+<ComponentTable catalog="swiftui-screen" name="LazyVStack" />
+
+### LazyHStack
+
+<ComponentTable catalog="swiftui-screen" name="LazyHStack" />
+
+`LazyVStack` and `LazyHStack` are stacks that create their children as they scroll into view: a `LazyVStack` inside a vertical `ScrollView` for a feed of `Card`s, a `LazyHStack` inside a horizontal one for a carousel. Outside a scroll view they lay out like `VStack` and `HStack`. `on.endReached` runs when the last item appears.
+
+### LazyVGrid
+
+<ComponentTable catalog="swiftui-screen" name="LazyVGrid" />
+
+A grid that fills rows left to right and creates its cells as they scroll into view, inside a `ScrollView`. `columns` sets a fixed number of equal columns (1 to 6); `minColumnWidth` instead fits as many columns of at least that width as the screen allows; with neither there are 2 columns. `spacing` is used between rows and between columns. `on.endReached` runs when the last cell appears.
+
+```json
+{ "type": "LazyVGrid", "props": { "minColumnWidth": 140, "spacing": "md" }, "repeat": { "statePath": "/albums", "key": "id" }, "children": ["tile"] }
+```
+
+## Display
+
+### Text
+
+<ComponentTable catalog="swiftui-screen" name="Text" />
+
+A SwiftUI `Text` with the text style `style`, the weight `weight`, `alignment` for wrapped lines and `lineLimit`. Colour it with the `foreground` modifier; without one it uses the surrounding foreground style. Unlike the forms catalog's `Text`, the screen `Text` has no `color` prop.
+
+### Markdown
+
+<ComponentTable catalog="swiftui-screen" name="Markdown" />
+
+Inline Markdown parsed into an `AttributedString`: `**bold**`, `_italic_`, `` `code` ``, `~~strikethrough~~` and `[links](https://…)`. Line breaks are kept; block syntax such as headings and lists shows as plain text. Text that doesn't parse is shown as written.
+
+A tapped link first goes through the environment's [`JSONRenderURLPolicy`](/json-render-swift/api/swift/json-render-view/#jsonrenderurlpolicy). By default only `http`, `https` and `mailto` links are used; any other link (`javascript:`, `file:`, `tel:`, an app scheme, a relative path) does nothing and logs a warning. An allowed link runs the `openURL` action with the link's URL, the same path as a `Button` bound to `openURL`. A host `openURL` handler (`.onJSONRenderAction("openURL")`) or `FormSession.urlOpener` therefore decides what opens; without either, the URL goes to the SwiftUI environment's `openURL`. The system never opens a link directly.
+
+```swift
+JSONRenderView(session: session)
+    .jsonRenderRegistry(.screen)
+    .jsonRenderURLPolicy(JSONRenderURLPolicy(allowedSchemes: ["https", "myapp"]))
+```
+
+### Label
+
+<ComponentTable catalog="swiftui-screen" name="Label" />
+
+A SwiftUI `Label`: the SF Symbol `systemImage` followed by `title`, in the text style `style`.
+
+### Icon
+
+<ComponentTable catalog="swiftui-screen" name="Icon" />
+
+A standalone SF Symbol, sized like text of the given `style`. Colour it with `foreground`. An unknown symbol name draws `questionmark.square.dashed`.
+
+### Image
+
+<ComponentTable catalog="swiftui-screen" name="Image" />
+
+A resizable image that scales to the frame it gets: `contentMode` `"fit"` (default) shows all of it, `"fill"` covers the frame. Size it with the `frame` modifier and round it with `cornerRadius`:
+
+```json
+{
+  "type": "Image",
+  "props": {
+    "name": "OnboardingHero",
+    "systemName": "sparkles",
+    "contentMode": "fill",
+    "frame": { "maxWidth": "fill", "maxHeight": 180 },
+    "cornerRadius": "lg",
+    "accessibilityLabel": "A notebook on a desk"
+  }
+}
+```
+
+`name` is an image in the app's asset catalog or bundle, looked up in `EnvironmentValues.jsonRenderImageBundle` (the main bundle unless set with `.jsonRenderImageBundle(_:)`). Names that start with `/` or `~`, contain `..`, `\` or `:`, or are longer than 200 characters are refused, so a spec can't name a file path or URL. When the asset is missing or refused, `systemName` is used, and when that is missing or unknown too, the `photo` symbol.
+
+### Badge
+
+<ComponentTable catalog="swiftui-screen" name="Badge" />
+
+A one-line capsule tag in the caption font, semibold: text in the `tone` colour (`"accent"` by default) on the same colour at 15% opacity.
+
+### ProgressView
+
+<ComponentTable catalog="swiftui-screen" name="ProgressView" />
+
+A SwiftUI `ProgressView`. With a numeric `value` it shows `value` out of `total` (default 1), clamped to that range; without one it is an indeterminate spinner. `style` picks `"linear"` or `"circular"`; by default SwiftUI picks (a bar with a value, a spinner without).
+
+### LabeledContent
+
+<ComponentTable catalog="swiftui-screen" name="LabeledContent" />
+
+A label with its value on the trailing side, e.g. "Total" and "$42.00".
+
+## Actions
+
+### Button
+
+<ComponentTable catalog="swiftui-screen" name="Button" />
+
+The forms `Button` plus `fullWidth`: `true` stretches the label, and the bordered background with it, across the available width. Use it for a call to action at the bottom of a screen.
+
+## Next
+
+- [Layout and Styling](/json-render-swift/screens/styling/): tokens, modifier props and themes.
+- [Generating screens](/json-render-swift/guides/generating-screens/).

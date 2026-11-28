@@ -61,19 +61,30 @@ After every state change, `FormSession` compares the state before and after. For
 
 - **Value changes only.** A write that stores an equal value doesn't fire. Values compare as JSON, so replacing an object with an identical copy doesn't fire either.
 - **Any source.** User edits, actions (`setState`, `pushState`, `removeState`, `resetForm`, `onSuccess`/`onError` `set`) and writes from Swift through `session.store` all fire watchers.
-- **Mounted elements only.** An element is mounted when it and all its ancestors are visible in the new state and it is reachable from the root. Hidden elements don't watch.
+- **Mounted elements only.** An element is mounted when it and all its ancestors are visible in the new state and it is reachable from the root within the [render limits](/json-render-swift/rendering/#render-limits), through components that render their children. Hidden elements, and children listed under a component that doesn't render them (such as a `Text`), don't watch.
 - **Not on load.** Seeding state from `spec.state`, and merging newly streamed `spec.state` during [streaming](/json-render-swift/streaming/), doesn't fire watchers. A `resetForm` does, for each watched value it changes.
 
 <Aside type="caution">
 A watcher that writes the pointer it watches fires again for its own write. Make sure the chain reaches a fixed point, for example by writing a value that no longer changes.
 </Aside>
 
+### Cascades
+
+A watcher that changes state can set off other watchers, which change state in turn: a cascade. Every change made while a watcher's chain runs (by the chain, across the handlers it awaits and the actions they run, or by a state observer reacting to it) belongs to that chain's cascade; any other change (the user, your app, a streamed update, a button's action) starts a new cascade.
+
+The cascade travels with the chain's task as a task-local value, so what decides is the task that runs the code making a change. A change belongs to the cascade when it runs in the chain's task or in a task that inherits its task-local values: in the handlers the chain awaits, across their awaits; in anything they call synchronously, such as a completion handler or a `NotificationCenter` observer added without a queue and notified during that call (it runs in the calling task); and in tasks started from them with `Task { }`. A change made from any other task starts a new cascade with a fresh budget, even when a watcher's handler set the work up: a `Task.detached`, a block sent to a dispatch queue (`DispatchQueue.main.async`), a timer, or a completion handler or notification delivered later from another queue or task. So the watcher runs that a handler's write sets off count against the cascade's budget only when the write runs in the handler's task or in a `Task { }` it started (after awaiting the load, for example).
+
+One cascade starts at most `RenderLimits.maxCascadeRuns` watcher runs in total, 1,000 by default, whichever watchers they are. Once it has, no watcher starts again in that cascade, a warning is logged once, and state is left as the last chain wrote it. The session stays usable: the next change from the user, your app or the stream starts a new cascade with a new budget. So two watchers that keep toggling each other's state, a watcher that presents and dismisses a sheet, or a watcher on a pushed screen that pops its screen and pushes the route again (a new watcher every time) stop, while a finite workflow within the budget runs to its end: a watcher whose handler advances a counter to 500, a chain of watchers each copying the previous value, or one change watched by every row of a list of a few hundred rows. A change watched by more rows than the limit (each row's watcher is a run) needs a higher limit. Each run is a task of its own, so the app keeps handling input and drawing while a long cascade runs.
+
+Raise the limit for specs with long legitimate workflows (`session.renderLimits.maxCascadeRuns = 5_000`), or lower it for untrusted input; it is at least 1. See [Render limits](/json-render-swift/rendering/#render-limits).
+
 ## Chain lifecycle
 
 Each element runs at most one watcher chain at a time.
 
 - **Newer changes cancel older chains.** When an element's watched value changes again while its previous chain is still running (for example, awaiting a host handler or a confirmation), the previous chain is cancelled and a new one starts with the latest values.
-- **Chains stop when the element goes away.** A chain checks that it is still current before each binding and after every suspension (a host handler, a confirmation). It stops once its element is removed from the spec, loses its `watch` field, is hidden, or a spec with a different `root` is loaded.
+- **One watcher per element, per repeat item.** An element listed by several parents is one watcher, and starts one chain. Inside a `repeat`, each item's instance is its own watcher: it runs once per item, and `$item` / `$index` in its params resolve, at each binding, against where the item is then. See [Lists and Repeat](/json-render-swift/screens/lists/#watchers).
+- **Chains stop when the element goes away.** A chain checks that it is still current before each binding and after every suspension (a host handler, a confirmation). It stops once its element (or, inside a `repeat`, its item) is removed, the element loses its `watch` field, is hidden, or a spec with a different `root` is loaded.
 - **Same-root spec updates.** When `session.spec` changes but keeps its root, chains of elements that still have a `watch` field keep running; the rest are cancelled.
 
 A stopped chain doesn't run its remaining bindings or follow-ups. Cancellation (a newer change, a removed element or a new root) cancels the chain's task, so a host handler that awaits a cancellable API such as `URLSession` is cancelled too. A chain that stops because its element was hidden isn't cancelled: a running handler finishes, and nothing after it runs.

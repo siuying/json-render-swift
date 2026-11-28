@@ -16,15 +16,15 @@ struct TextLine {
     var text: String
 }
 
-/// Text measurement, line breaking and line construction matching react-pdf.
+/// Text measurement, line breaking and line construction.
 ///
-/// - Metrics follow react-pdf's standard-font model: `StandardFont` reports ascent 900
-///   and descent −200, so a line box is `1.1 × size` (or `lineHeight × size`) with the
-///   baseline `0.9 × size` below its top and any extra leading below.
-/// - Advances and pair kerning are the Adobe AFM values pdfkit uses. They are applied to
+/// - Every standard font has an ascent of 900 and a descent of −200 units, so a line box is
+///   `1.1 × size` (or `lineHeight × size`) with the baseline `0.9 × size` below its top and
+///   any extra leading below.
+/// - Advances and pair kerning are the Adobe AFM values (``HelveticaMetrics``). They are applied to
 ///   Core Text's Helvetica glyphs as per-character kerning, so drawing lands exactly
 ///   where the measurement says.
-/// - Line breaking is textkit's: paragraphs end after each newline, words are split into
+/// - Line breaking: paragraphs end after each newline, words are split into
 ///   en-US hyphenation syllables and broken with Knuth & Plass (``LineBreaker``); lines
 ///   that still overflow have their spaces shrunk.
 final class TextEngine {
@@ -146,7 +146,7 @@ final class TextEngine {
         }.max() ?? 0
     }
 
-    /// textkit `splitParagraphs`: break after every newline (it stays with its paragraph).
+    /// Paragraphs: a break after every newline (the newline stays with its paragraph).
     static func paragraphs(_ text: String) -> [String] {
         var result: [String] = []
         var current = ""
@@ -197,9 +197,9 @@ final class TextEngine {
         return result
     }
 
-    /// textkit `wrapWords`: tokens split on runs of spaces (kept as glue tokens), words
-    /// split into hyphenation syllables. A syllable wider than the line is cut into
-    /// fitting pieces so text never overflows its box (react-pdf would overflow).
+    /// Tokens split on runs of spaces (kept as glue tokens), words split into hyphenation
+    /// syllables. A syllable wider than the line is cut into fitting pieces so text never
+    /// overflows its box.
     private func syllables(_ paragraph: String, hyphenate: Bool, advance: (Int, Int) -> CGFloat, width: CGFloat) -> [String] {
         var tokens: [String] = []
         var current = ""
@@ -249,7 +249,7 @@ final class TextEngine {
     }
 
     /// A drawable line. An overflowing line (Knuth & Plass may pick a line up to its
-    /// shrink limit) has its spaces narrowed evenly to fit, like textkit's justification.
+    /// shrink limit) has its spaces narrowed evenly so it fits.
     private func makeLine(_ display: String, _ style: TextStyle, maxWidth: CGFloat, measured: CGFloat) -> (CTLine, CGFloat) {
         let attributed = attributedString(display, style)
         let overflow = measured - maxWidth

@@ -1,0 +1,176 @@
+---
+title: Layout and Styling
+description: Lay out swiftui-screen specs with stacks, scroll views, grids, cards and frames, style them with tokens and modifier props, theme the tokens with JSONRenderTheme, and make them accessible.
+---
+
+import { Aside } from "@astrojs/starlight/components";
+import RepoFile from "../../../components/RepoFile.astro";
+import Screenshot from "../../../components/Screenshot.astro";
+import Screenshots from "../../../components/Screenshots.astro";
+import StyleTable from "../../../components/StyleTable.astro";
+
+Screens are laid out with SwiftUI's own containers (stacks, scroll views, grids) and styled with a small, fixed vocabulary: named tokens for spacing, corner radius and colour, and a handful of modifier props that every screen component accepts. There are no hex colours, font names or arbitrary sizes (chart props such as `color` keep their hex values). The host app decides what each token looks like through `JSONRenderTheme`.
+
+## Layout
+
+<Screenshots>
+  <Screenshot name="screens/dashboard.png" alt="The dashboard in light mode: stat cards on a light grey surface, a blue bar chart and a recent activity list" caption="dashboard.json, light" width={220} />
+  <Screenshot name="screens/dashboard-dark.png" alt="The same dashboard in dark mode: the surface, text and status colour tokens switch to their dark appearance" caption="dashboard.json, dark" width={220} />
+  <Screenshot name="screens/onboarding.png" alt="An onboarding screen: a large sparkles symbol, a Welcome to Notes title, a short description, a Step 1 of 3 progress bar, a Syncing spinner and a full-width Continue button" caption="onboarding.json" width={220} />
+</Screenshots>
+
+Most screens are a vertical `ScrollView` holding one padded `VStack`; the children of that stack are the screen's sections. The dashboard fixture shows the usual building blocks:
+
+<RepoFile path="fixtures/screens/dashboard.json" elements={["screen", "content", "header", "stats", "stats-row-1", "visits"]} />
+
+| To | Use |
+|---|---|
+| Stack content top to bottom or side by side | `VStack` and `HStack`, with `spacing` (a token or points) and `alignment`. |
+| Let a screen scroll | A `ScrollView` root (vertical by default). A horizontal `ScrollView` with an `HStack` or `LazyHStack` makes a carousel. |
+| Overlay views | `ZStack`, first child at the back, positioned by `alignment` (`"topTrailing"` for a badge on an image). |
+| Line content up in columns | `Grid` with `GridRow` children; cells line up across rows, a non-row child spans every column. |
+| Push siblings apart | `Spacer` in an `HStack` (a title leading, a badge trailing) or a `VStack`. |
+| Group related content | `Card`: stacked children on a `surface` background with padding and rounded corners. |
+| Hide details until asked | `DisclosureGroup`, optionally bound to state with `isExpanded`. |
+| Show many items | `List`, `LazyVStack`, `LazyHStack` or `LazyVGrid` with `repeat`; see [Lists and Repeat](/json-render-swift/screens/lists/). |
+| Collect input | A `Form` root with `Section`s, exactly like the forms catalog. |
+
+A few rules keep layouts predictable:
+
+- A `List` and a `Form` scroll by themselves. Use them as the root (or as a tab's or pushed screen's content), never inside a `ScrollView` or a stack.
+- A `VStack` is as wide as its widest child. To make one span the screen (for a background or a full-width card), give it `"frame": { "maxWidth": "fill", "alignment": "leading" }`.
+- Keep nesting shallow: 3 to 6 levels is typical. Every level counts against the [render limits](/json-render-swift/screens/hosting/#render-limits).
+- Put text in `Text`, `Label` or `Markdown`. A `Text`'s `style` picks the text style (`largeTitle`, `title`, `title2`, `headline`, `subheadline`, `body`, `callout`, `caption` or `footnote`) and `weight` its weight.
+
+[Screen Components](/json-render-swift/screens/components/) documents every container's props.
+
+## Tokens
+
+<StyleTable kind="tokens" />
+
+`primary` and `secondary` are text colours, `accent` is the app's tint, `success`, `warning` and `danger` mark status, and `background`, `surface` and `surfaceSecondary` are the page, card and inset backgrounds.
+
+## Modifier props
+
+<StyleTable />
+
+Modifier props sit in `props` next to the component's own props, and can be [dynamic values](/json-render-swift/data-binding/):
+
+```json
+{
+  "type": "VStack",
+  "props": {
+    "spacing": "sm",
+    "padding": { "horizontal": "lg", "vertical": "md" },
+    "frame": { "maxWidth": "fill", "alignment": "leading" },
+    "background": { "$cond": { "$state": "/order/late" }, "$then": "warning", "$else": "surface" },
+    "cornerRadius": "lg"
+  }
+}
+```
+
+### Order
+
+`ComponentRegistry.screen` applies the modifiers outside the component, always in this order:
+
+```mermaid
+flowchart LR
+  C[component] --> P[padding] --> F[frame] --> B[background] --> R[cornerRadius] --> FG[foreground] --> O[opacity] --> A[accessibility]
+```
+
+So `padding` is inside the `background`, a `frame` with `"maxWidth": "fill"` paints the background across the full width, and `cornerRadius` rounds the background and clips the content (an `Image`, for instance). `cornerRadius` `"full"` is a capsule.
+
+- `padding` is one token for every edge, or an object with `horizontal`, `vertical`, `top`, `bottom`, `leading` and `trailing`; a specific edge overrides its axis.
+- `frame` takes `minWidth`, `maxWidth`, `minHeight` and `maxHeight` in points, `"fill"` for a maximum that takes all the space offered, and an `alignment` for the content inside. Sizes are clamped to 0–10,000 points, and a maximum smaller than its minimum is raised to it. A frame without a valid size (`null`, an unset `$state`, `{ "alignment": "top" }` alone) is no frame. A `frame` inside 8 applied frames is ignored, and logged in DEBUG builds: every nested flexible frame multiplies layout work, so this keeps a spec that frames every level from stalling the screen. The number is `RenderLimits.maxNestedFrames`; see [Render limits](/json-render-swift/rendering/#render-limits).
+- `foreground` sets the foreground style for the element and everything inside it, e.g. all text in a stack. Without it, the element keeps exactly the foreground style it inherits: a host's colour, gradient or tint, or a hierarchical style such as `.secondary`.
+- `opacity` is clamped to 0–1.
+- `accessibilityLabel` replaces what VoiceOver reads; `accessibilityHidden: true` hides decorative elements (see [Accessibility](#accessibility)).
+
+Unknown tokens and malformed values are ignored when rendering, and reported by `validateSpec` with the screen catalog.
+
+Values entered in inputs never depend on the modifiers: bound values live in state, and unbound ones in the session (see [Values of unbound inputs](/json-render-swift/rendering/#values-of-unbound-inputs)). Adding or removing `padding`, `background`, `cornerRadius`, `opacity` or the accessibility props, by a streamed patch or a `$state` value, doesn't rebuild the element's content, so the inputs inside also keep their focus. `frame` and `foreground` have no neutral form (any frame changes layout, any foreground replaces the inherited style), so they are applied only while their value resolves; gaining or losing one rebuilds the element's content once, which keeps every value but resets focus and scroll position inside it.
+
+### Components that style themselves
+
+`Card` applies the modifiers itself, inside its tappable area, with defaults for `padding` (`"md"`), `background` (`"surface"`) and `cornerRadius` (`"lg"`); see [Card](/json-render-swift/screens/components/#card). `Badge` draws its own tinted capsule from `tone`.
+
+### Host components
+
+In `ComponentRegistry.screen` the modifiers apply to every element, including types the host registers:
+
+```swift
+JSONRenderView(session: session)
+    .jsonRenderRegistry(.screen.registering("Rating") { context in RatingView(context: context) })
+```
+
+A `Rating` element with `"padding": "md"` is padded without `RatingView` doing anything. `ComponentRegistry.appliesStyleModifiers` controls this: `true` for `.screen`, `false` for `.standard` and a new registry, so a forms registry ignores modifier props.
+
+## Themes
+
+`JSONRenderTheme` holds the value of every token. Change a copy and install it with `.jsonRenderTheme(_:)`:
+
+```swift
+var theme = JSONRenderTheme()
+theme.spacing[.lg] = 20
+theme.cornerRadius[.lg] = 16
+theme.colors[.accent] = .indigo
+theme.colors[.surface] = Color("CardBackground")
+
+JSONRenderView(session: session)
+    .jsonRenderRegistry(.screen)
+    .jsonRenderTheme(theme)
+```
+
+```swift
+public struct JSONRenderTheme: Sendable, Hashable {
+    public var spacing: TokenValues<SpacingToken, CGFloat>
+    public var cornerRadius: TokenValues<CornerRadiusToken, CGFloat>
+    public var colors: TokenValues<ColorToken, Color>
+    public init(spacing:cornerRadius:colors:)   // each defaults to the standard values
+    public static let standard: JSONRenderTheme
+}
+
+public struct TokenValues<Token, Value>: Sendable, Hashable {
+    public init(_ value: (Token) -> Value)
+    public subscript(token: Token) -> Value { get set }
+}
+```
+
+| Token set | Defaults |
+|---|---|
+| `spacing` | `none` 0, `xs` 4, `sm` 8, `md` 12, `lg` 16, `xl` 24 points |
+| `cornerRadius` | `none` 0, `sm` 4, `md` 8, `lg` 12, `xl` 20 points; `full` is always a capsule |
+| `colors` | `primary` and `secondary`: the label colours; `accent`: `Color.accentColor`; `success` green, `warning` orange, `danger` red; `background`, `surface`, `surfaceSecondary`: the system background, secondary and tertiary background colours (on macOS: window, control and under-page backgrounds) |
+
+The theme is read from the SwiftUI environment (`EnvironmentValues.jsonRenderTheme`), so a theme set on a parent view applies to every `JSONRenderView` inside it, and custom components can read it with `@Environment(\.jsonRenderTheme)`. `SpacingToken`, `CornerRadiusToken` and `ColorToken` are public enums whose raw values are the token names.
+
+<Aside type="tip">
+Colours from an asset catalog adapt to light and dark mode and to increased contrast, so they are a good fit for `surface` and `accent`.
+</Aside>
+
+## Accessibility
+
+Screen components are SwiftUI views, so they get Dynamic Type, VoiceOver, Dark Mode and increased contrast from the system: text styles scale with the user's text size, semantic colour tokens adapt to the appearance, and controls read as what they are. Two modifier props cover what the system can't infer:
+
+```json
+{
+  "type": "Image",
+  "props": {
+    "systemName": "chart.bar.xaxis",
+    "frame": { "maxWidth": 64, "maxHeight": 64 },
+    "accessibilityLabel": "Revenue up 12% this week"
+  },
+  "children": []
+}
+```
+
+- `accessibilityLabel` replaces what VoiceOver reads for the element. Give meaningful images and icon-only content one.
+- `accessibilityHidden: true` hides decorative elements, such as an icon next to a label that already says the same thing.
+
+The screen prompt tells the model to label meaningful images and hide decorative ones. Charts describe their data to VoiceOver themselves ([Charts](/json-render-swift/charts/#accessibility)), and a `List`'s swipe-to-delete and pull-to-refresh also appear as "Delete" and "Refresh" accessibility actions.
+
+## Next
+
+- [Screen Components](/json-render-swift/screens/components/)
+- [Lists and Repeat](/json-render-swift/screens/lists/)
+- [Generating Screens](/json-render-swift/guides/generating-screens/)

@@ -1,6 +1,17 @@
 ---
-/** Catalog actions and their params, generated from packages/swift/src/catalog.ts. */
-import { actions } from "../lib/catalog";
+/**
+ * Catalog actions and their params, generated from packages/swift/src/catalog.ts (the forms
+ * actions) or, with catalog="swiftui-screen", packages/swift/src/screen-navigation.ts (the actions
+ * only the screen catalog has, and its scoped submit).
+ */
+import { actions as formActions, screenActions } from "../lib/catalog";
+
+interface Props {
+  catalog?: "swiftui" | "swiftui-screen";
+}
+
+const { catalog = "swiftui" } = Astro.props;
+const actions = catalog === "swiftui-screen" ? screenActions : formActions;
 ---
 
 <table>

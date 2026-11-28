@@ -1,0 +1,89 @@
+<!doctype html>
+<!--
+  Source of header.png (2400 x 1200). Everything in it is a capture from this repository:
+  docs/screenshots (the demo app on a simulator, and a PDF page rendered by JSONRenderPDF) and the
+  first lines of fixtures/specs/registration.jsonl. Fonts are the docs site's (pnpm install).
+
+  Render it with headless Chrome, from the repository root:
+
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --hide-scrollbars \
+      --force-device-scale-factor=1 --window-size=2400,1200 --default-background-color=00000000 \
+      --allow-file-access-from-files --screenshot=assets/header.png "file://$PWD/assets/header.html"
+-->
+<html lang="en">
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: Geist; font-weight: 100 900;
+    src: url(../apps/docs/node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2) format("woff2"); }
+  @font-face { font-family: "Geist Mono"; font-weight: 100 900;
+    src: url(../apps/docs/node_modules/@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2) format("woff2"); }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 2400px; height: 1200px; background: transparent; }
+  body { font-family: Geist, -apple-system, sans-serif; color: #1c1c1e; }
+  .canvas { position: relative; width: 2400px; height: 1200px; border-radius: 56px; background: #f4f4f7; overflow: hidden; }
+  .label { font-size: 34px; font-weight: 650; color: #6e6e73; letter-spacing: -0.2px; }
+  .card { background: #fff; border-radius: 36px; box-shadow: 0 18px 44px rgba(20, 20, 40, .08), 0 2px 6px rgba(20, 20, 40, .04); }
+
+  .left { position: absolute; left: 110px; top: 0; width: 540px; height: 1200px; display: flex; flex-direction: column; justify-content: center; }
+  .prompt { margin: 24px 0 56px; padding: 36px 38px 34px; font-size: 33px; line-height: 1.42; position: relative; }
+  .prompt p { padding-right: 20px; }
+  .send { position: absolute; right: 22px; bottom: 22px; width: 64px; height: 64px; border-radius: 50%; background: #5856f5; }
+  .send svg { position: absolute; inset: 14px; }
+  .prompt .pad { height: 44px; }
+  .code { margin-top: 24px; padding: 34px 36px; font-family: "Geist Mono", ui-monospace, monospace; font-size: 23.5px; line-height: 1.8; white-space: nowrap; overflow: hidden; position: relative; }
+  .code b { color: #5856f5; font-weight: 600; }
+  .code i { color: #8e8e93; font-style: normal; }
+  .code::after { content: ""; position: absolute; top: 0; right: 0; bottom: 0; width: 70px; background: linear-gradient(90deg, rgba(255,255,255,0), #fff 70%); border-radius: 0 36px 36px 0; }
+  .code div:last-child { opacity: .45; }
+
+  .arrow { position: absolute; left: 668px; top: 584px; }
+
+  .item { position: absolute; top: 0; text-align: center; }
+  .item .label { position: absolute; top: 168px; left: 0; right: 0; }
+  .phone { position: absolute; top: 250px; left: 0; width: 350px; height: 760px; border-radius: 58px; background: #18181b; padding: 13px; box-shadow: 0 30px 60px rgba(20, 20, 40, .22), 0 4px 10px rgba(20, 20, 40, .12); }
+  .phone img { display: block; width: 324px; height: 704.4px; margin-top: 0; border-radius: 46px; object-fit: cover; object-position: top; }
+  .phone { height: 730.4px; }
+  .phone::before { content: ""; position: absolute; left: 50%; top: 25px; width: 96px; height: 28px; margin-left: -48px; border-radius: 14px; background: #000; }
+  .page { position: absolute; top: 300px; left: 0; width: 390px; box-shadow: 0 26px 56px rgba(20, 20, 40, .16), 0 2px 8px rgba(20, 20, 40, .08); transform: rotate(2.5deg); background: #fff; }
+  .page img { display: block; width: 100%; }
+</style>
+<div class="canvas">
+  <div class="left">
+    <div class="label">Prompt</div>
+    <div class="card prompt">
+      <p>A sign-up form: email, password with confirmation, full name, personal or business account, and agreeing to the terms</p>
+      <div class="pad"></div>
+      <div class="send"><svg viewBox="0 0 36 36" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 31V6M7 16 18 5l11 11"/></svg></div>
+    </div>
+    <div class="label">Streamed as JSONL patches</div>
+    <div class="card code">
+      <div><b>add</b> /root <i>"form"</i></div>
+      <div><b>add</b> /elements/form <i>{"type":"Form","props":{"title":"Create Account"</i></div>
+      <div><b>add</b> /elements/account <i>{"type":"Section","props":{"header":"Account"}</i></div>
+      <div><b>add</b> /elements/email <i>{"type":"TextField","props":{"label":"Email"</i></div>
+      <div><b>add</b> /state/form/email <i>""</i></div>
+      <div><b>add</b> /elements/password <i>{"type":"SecureField","props":{"label":"Password"</i></div>
+      <div><b>add</b> /state/form/password <i>""</i></div>
+    </div>
+  </div>
+
+  <svg class="arrow" width="60" height="32" viewBox="0 0 60 32" fill="none" stroke="#a1a1a8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M2 16h54M44 4l12 12-12 12"/></svg>
+
+  <div class="item" style="left: 746px; width: 350px;">
+    <div class="label">Forms</div>
+    <div class="phone"><img src="../docs/screenshots/02-registration.png" alt=""></div>
+  </div>
+  <div class="item" style="left: 1122px; width: 350px;">
+    <div class="label">Charts</div>
+    <div class="phone"><img src="../docs/screenshots/12-sales-review.png" alt=""></div>
+  </div>
+  <div class="item" style="left: 1498px; width: 350px;">
+    <div class="label">Screens</div>
+    <div class="phone"><img src="../docs/screenshots/screens/tabbed-app.png" alt=""></div>
+  </div>
+  <div class="item" style="left: 1890px; width: 390px;">
+    <div class="label">PDF</div>
+    <div class="page"><img src="../docs/screenshots/pdf/invoice-page1.png" alt=""></div>
+  </div>
+</div>
+</html>

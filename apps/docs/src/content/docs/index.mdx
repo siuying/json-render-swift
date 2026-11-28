@@ -1,24 +1,38 @@
 ---
 title: Introduction
-description: json-render for Swift renders LLM-generated specs natively on Apple platforms, as SwiftUI forms with two-way binding, validation and actions, or as paginated PDF documents.
+description: json-render for Swift renders LLM-generated JSON specs natively on Apple platforms - SwiftUI forms, charts, full app screens with lists and navigation, and paginated PDF documents - streamed while the model writes them.
 ---
 
 import { Card, CardGrid, LinkCard } from "@astrojs/starlight/components";
 import Screenshot from "../../components/Screenshot.astro";
 import Screenshots from "../../components/Screenshots.astro";
 
-json-render for Swift lets a language model generate **native iOS forms** and **PDF documents**. It has two renderers: SwiftUI for forms and PDF for documents. The model writes a [json-render](https://github.com/vercel-labs/json-render) spec against a catalog, and a Swift package renders it natively: `JSONRenderSwiftUI` draws forms with real SwiftUI controls, two-way state binding, validation, visibility rules and actions, and `JSONRenderPDF` lays out and paginates documents built from the PDF catalog.
+json-render for Swift lets a language model generate native user interfaces for Apple platforms. The model writes a [json-render](https://github.com/vercel-labs/json-render) spec, a JSON description of components, state and actions, using only the components of a catalog you choose. A Swift package renders the spec natively, and keeps rendering it while the model is still writing.
+
+It renders four kinds of output from the same spec format:
+
+| Output | What the model can build | Rendered by |
+|---|---|---|
+| [Forms](/json-render-swift/catalog/) | Sign-up, intake, survey and settings forms with SwiftUI inputs, two-way state binding, validation, conditional fields and actions. | `JSONRenderView` |
+| [Charts](/json-render-swift/charts/) | Bar, line, area and pie charts from inline or state data, inside forms, screens and PDFs. | `JSONRenderView`, `PDFRenderer` |
+| [Screens and apps](/json-render-swift/screens/) | Dashboards, detail pages, profiles, feeds, galleries, lists, settings and onboarding, and whole apps of them with tabs, stack navigation, a sidebar and sheets. | `JSONRenderView` with `ComponentRegistry.screen` |
+| [PDF documents](/json-render-swift/pdf/) | Invoices, reports, letters, statements and fillable PDF forms, laid out and paginated natively. | `PDFRenderer`, `JSONRenderPDFView` |
+
+<Screenshots>
+  <Screenshot name="02-registration.png" alt="A registration form with email, password and account type fields and a Create account button" caption="A form" width={200} />
+  <Screenshot name="screens/dashboard.png" alt="A dashboard titled Today: four stat cards in a 2 by 2 grid, a bar chart of revenue by region, and a recent activity list" caption="A screen with a chart" width={200} />
+  <Screenshot name="screens/tabbed-app.png" alt="An app with a Home, Library and Profile tab bar; the Home tab lists three articles with authors and reading times" caption="An app with tabs" width={200} />
+</Screenshots>
 
 ## Why
 
-Asking a model for SwiftUI code gives you code you have to compile, review and ship. Asking it for free-form JSON gives you a structure you have to invent and police. json-render sits in between: you publish a **catalog** of components and actions, the model emits a **spec** that can only use that catalog, and a renderer you control turns the spec into UI. No generated code runs.
+Asking a model for SwiftUI code gives you code you have to compile, review and ship. Asking it for free-form JSON gives you a structure you have to invent and police. json-render sits in between: you publish a **catalog** of components and actions, the model emits a **spec** that can only use that catalog, and a renderer you control turns the spec into UI. No generated code runs: what a spec can do is bounded by the catalog and by the action handlers your app registers ([trust model](/json-render-swift/screens/hosting/#trust-model)).
 
-json-render for Swift brings json-render to Apple platforms with two renderers, one for forms and one for documents:
+The project has three parts:
 
-- `@json-render/swift`, a TypeScript package that defines the SwiftUI form catalog and the PDF document catalog on top of `@json-render/core`, and bundles core's prompt builder, stream compiler and spec validator for JavaScriptCore.
-- `JSONRenderSwiftUI`, a Swift library that renders form specs natively and runs the form at runtime: state, expressions, visibility, validation and actions.
-- `JSONRenderPDF`, a Swift library in the same package that lays out, paginates and draws document specs to PDF with Core Text and Core Graphics. See [PDF Documents](/json-render-swift/pdf/).
-- **FormDemo**, an iOS app that streams forms and PDF documents from OpenAI or Claude and renders them while they arrive.
+- `@json-render/swift`, a TypeScript package that defines the three catalogs (forms, screens, PDF) on top of `@json-render/core`, and bundles core's prompt builder, stream compiler and spec validator for JavaScriptCore.
+- A Swift package with two libraries: `JSONRenderSwiftUI`, which renders forms, charts and screens natively and runs them (state, expressions, visibility, validation, actions, lists, navigation), and `JSONRenderPDF`, which lays out, paginates and draws documents with Core Text and Core Graphics.
+- **FormDemo**, an iOS app that streams forms, screens and PDF documents from OpenAI or Claude and renders them while they arrive ([Demo App](/json-render-swift/demo/)).
 
 ## How it works
 
@@ -47,11 +61,12 @@ Dashed boxes run the real `@json-render/core` code in JavaScriptCore; solid boxe
 
 ### 1. The catalog describes what the model may use
 
-For forms, `packages/swift/src/catalog.ts` defines 19 components (`Form`, `Section`, `TextField`, `Picker`, `DatePicker`, `Button`, `BarChart`, …) and 7 actions (`submit`, `resetForm`, `setState`, …) with Zod schemas. `catalog.prompt()` turns them into a system prompt. Documents use the [PDF catalog](/json-render-swift/pdf/catalog/) (`Document`, `Page`, `Row`, `Table`, `PageNumber`, …). Both catalogs have [charts](/json-render-swift/charts/). The Swift SDK ships both prompts inside its JavaScript bridge:
+A catalog lists components and actions with Zod schemas. The forms catalog has 19 components (`Form`, `Section`, `TextField`, `Picker`, `DatePicker`, `Button`, `BarChart`, …) and 7 actions (`submit`, `resetForm`, `setState`, …). The screen catalog adds layout, display, list and navigation components (`ScrollView`, `Grid`, `Card`, `List`, `NavigationStack`, `TabView`, `Sheet`, …) and navigation actions, 45 components and 13 actions in all. Documents use the PDF catalog (`Document`, `Page`, `Row`, `Table`, `PageNumber`, …). [Catalogs](/json-render-swift/catalogs/) lists all of them. `catalog.prompt()` turns a catalog into a system prompt, and the Swift SDK ships the prompts inside its JavaScript bridge:
 
 ```swift
 let bridge = try JSONRenderBridge()
 let formInstructions = try await bridge.systemPrompt()
+let screenInstructions = try await bridge.systemPrompt(catalog: .screen)
 let documentInstructions = try await bridge.systemPrompt(catalog: .pdf)
 ```
 
@@ -68,7 +83,7 @@ Given "a sign-up form with password confirmation", the model replies with JSONL,
 
 ### 3. Swift renders it natively
 
-Each chunk goes through core's stream compiler. Every time a patch lands, you assign the partial spec to a `FormSession`, and `JSONRenderView` draws whatever has arrived so far:
+Each chunk goes through core's stream compiler. Every time a patch lands, you assign the partial spec to a `FormSession`, and `JSONRenderView` draws whatever has arrived so far (with `.jsonRenderRegistry(.screen)` for screens):
 
 ```swift
 let update = try await compiler.push(chunk)
@@ -91,42 +106,49 @@ let pdf: Data = try await PDFRenderer().render(spec)
 
 <CardGrid>
   <Card title="Native SwiftUI" icon="laptop">
-    `Form`, `Section`, `TextField`, `SecureField`, `Toggle`, `Picker`, `DatePicker`, `Stepper`, `Slider`, `Button` and more, with keyboard types, content types and button styles.
+    Real `Form`, `TextField`, `Picker`, `DatePicker`, `List`, `NavigationStack`, `TabView` and sheets, with keyboard types, content types, Dynamic Type, Dark Mode and VoiceOver.
   </Card>
   <Card title="Two-way binding" icon="random">
     `$bindState` connects inputs to an observable state store addressed by JSON Pointers. Typing in one field re-renders only that field.
   </Card>
   <Card title="Streaming" icon="rocket">
-    Partial specs render without crashing. Streamed state merges with what the user has already typed instead of overwriting it.
+    Partial specs render as the model writes them. Streamed state merges with what the user has already typed; a list the stream changes takes the streamed version.
   </Card>
   <Card title="Validation" icon="approve-check">
-    All 14 of core's built-in checks, cross-field checks like `matches`, `validateOn` change/blur/submit, and a `submit` action that blocks until everything passes.
+    The 14 built-in checks, cross-field checks like `matches`, `validateOn` change/blur/submit, and a `submit` that validates only the screen it is on.
   </Card>
-  <Card title="Actions and visibility" icon="puzzle">
-    Built-in state actions, confirmation dialogs, `onSuccess`/`onError`, watchers, and core's visibility conditions, plus your own actions and components.
+  <Card title="Lists" icon="list-format">
+    `repeat` over state arrays with stable per-item identity, in `List`s, lazy stacks and grids, with selection, swipe to delete, pull to refresh and loading more.
+  </Card>
+  <Card title="Navigation as state" icon="seti:folder">
+    Tabs, stacks, a sidebar and sheets whose position lives in state, so it streams, binds, deep-links and restores like any other value.
+  </Card>
+  <Card title="Themeable styling" icon="pencil">
+    Spacing, corner radius and colour tokens the model picks from, mapped to your app's values with `JSONRenderTheme`.
   </Card>
   <Card title="PDF documents" icon="document">
-    Invoices, reports, statements: flex rows and columns, tables with repeated headers, page numbers, links and images, paginated natively. Data-driven with `state`, `repeat` and `$item`.
+    Flex rows and columns, tables with repeated headers, page numbers, links, images, charts and fillable form fields, paginated natively.
   </Card>
-  <Card title="Custom components and actions" icon="star">
-    Replace any SwiftUI renderer or add your own component types, and handle custom actions and validation checks in Swift.
+  <Card title="Bounded by design" icon="warning">
+    Render limits cap what a generated spec renders, a cascade budget stops watcher loops, and a URL policy filters the links it opens. The host still sizes untrusted input: see [Hosting Screens](/json-render-swift/screens/hosting/#resource-bounds).
   </Card>
 </CardGrid>
 
 ## Key concepts
 
 - [Specs](/json-render-swift/specs/): the flat element map and the JSONL patch stream that builds it.
-- [Catalog](/json-render-swift/catalog/): the components and actions the model can use.
-- [Data binding](/json-render-swift/data-binding/): `$state`, `$bindState`, `$cond` and `$template`.
+- [Catalogs](/json-render-swift/catalogs/): the components and actions the model can use, per catalog.
+- [Data binding](/json-render-swift/data-binding/): `$state`, `$bindState`, `$cond`, `$template` and `repeat`.
 - [Actions](/json-render-swift/actions/) and [watchers](/json-render-swift/watchers/): what happens on press, change and state changes.
-- [Validation](/json-render-swift/validation/) and [visibility](/json-render-swift/visibility/): checks and conditional fields.
+- [Validation](/json-render-swift/validation/) and [visibility](/json-render-swift/visibility/): checks and conditional elements.
 - [Streaming](/json-render-swift/streaming/): compiling the stream and merging state.
-- [PDF Documents](/json-render-swift/pdf/): the document catalog, layout and pagination.
+- [Navigation and Presentation](/json-render-swift/screens/navigation/): apps as state.
 
 ## Next
 
 <CardGrid>
-  <LinkCard title="Installation" href="/json-render-swift/installation/" description="Add the Swift package, and set up the TypeScript workspace if you want to change the catalog." />
-  <LinkCard title="Quick Start" href="/json-render-swift/quick-start/" description="Render a form from JSON, handle submit, add validation, then stream one from an LLM." />
+  <LinkCard title="Installation" href="/json-render-swift/installation/" description="Add the Swift package, and set up the TypeScript workspace if you want to change a catalog." />
+  <LinkCard title="Quick Start: a Form" href="/json-render-swift/quick-start/" description="Render a form from JSON, handle submit, add validation, then stream one from an LLM." />
+  <LinkCard title="Quick Start: a Screen" href="/json-render-swift/screens/first-screen/" description="Render a screen, handle an action, push a detail screen, then stream a screen from an LLM." />
   <LinkCard title="Generate Your First PDF" href="/json-render-swift/pdf/quick-start/" description="Render a document spec to PDF, preview it, drive it from data, and stream it from an LLM." />
 </CardGrid>

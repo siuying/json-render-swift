@@ -1,0 +1,79 @@
+{
+  "root": "screen",
+  "elements": {
+    "screen": { "type": "ScrollView", "props": {}, "children": ["content"] },
+    "content": {
+      "type": "VStack",
+      "props": { "spacing": "lg", "alignment": "leading", "padding": "lg" },
+      "children": ["header", "stats", "revenue-card", "activity"]
+    },
+    "header": {
+      "type": "VStack",
+      "props": { "spacing": "xs", "alignment": "leading" },
+      "children": ["title", "subtitle"]
+    },
+    "title": {
+      "type": "Text",
+      "props": { "content": "Today", "style": "largeTitle", "weight": "bold" },
+      "children": []
+    },
+    "subtitle": {
+      "type": "Text",
+      "props": { "content": { "$template": "Updated ${/stats/updatedAt}" }, "style": "subheadline", "foreground": "secondary" },
+      "children": []
+    },
+    "stats": {
+      "type": "Grid",
+      "props": { "horizontalSpacing": "md", "verticalSpacing": "md" },
+      "children": ["stats-row-1", "stats-row-2"]
+    },
+    "stats-row-1": { "type": "GridRow", "props": {}, "children": ["visits", "orders"] },
+    "stats-row-2": { "type": "GridRow", "props": {}, "children": ["conversion", "refunds"] },
+    "visits": { "type": "Card", "props": {}, "children": ["visits-label", "visits-value"] },
+    "visits-label": { "type": "Label", "props": { "title": "Visits", "systemImage": "eye", "style": "footnote", "foreground": "secondary" }, "children": [] },
+    "visits-value": { "type": "Text", "props": { "content": { "$template": "${/stats/visits}" }, "style": "title2", "weight": "semibold" }, "children": [] },
+    "orders": { "type": "Card", "props": {}, "children": ["orders-label", "orders-value"] },
+    "orders-label": { "type": "Label", "props": { "title": "Orders", "systemImage": "bag", "style": "footnote", "foreground": "secondary" }, "children": [] },
+    "orders-value": { "type": "Text", "props": { "content": { "$template": "${/stats/orders}" }, "style": "title2", "weight": "semibold" }, "children": [] },
+    "conversion": { "type": "Card", "props": {}, "children": ["conversion-label", "conversion-value"] },
+    "conversion-label": { "type": "Label", "props": { "title": "Conversion", "systemImage": "percent", "style": "footnote", "foreground": "secondary" }, "children": [] },
+    "conversion-value": { "type": "Text", "props": { "content": { "$template": "${/stats/conversion}%" }, "style": "title2", "weight": "semibold", "foreground": "success" }, "children": [] },
+    "refunds": {
+      "type": "Card",
+      "props": {},
+      "on": { "press": { "action": "showAlert", "params": { "title": "Refunds", "message": { "$template": "${/stats/refunds} refunds today" } } } },
+      "children": ["refunds-label", "refunds-value"]
+    },
+    "refunds-label": { "type": "Label", "props": { "title": "Refunds", "systemImage": "arrow.uturn.backward", "style": "footnote", "foreground": "secondary" }, "children": [] },
+    "refunds-value": { "type": "Text", "props": { "content": { "$template": "${/stats/refunds}" }, "style": "title2", "weight": "semibold", "foreground": "danger" }, "children": [] },
+    "revenue-card": { "type": "Card", "props": { "spacing": "md" }, "children": ["revenue-chart"] },
+    "revenue-chart": {
+      "type": "BarChart",
+      "props": { "title": "Revenue by region", "data": { "$state": "/sales" }, "xKey": "region", "yKey": "amount", "aggregate": "sum", "height": 220 },
+      "children": []
+    },
+    "activity": {
+      "type": "DisclosureGroup",
+      "props": { "label": "Recent activity", "isExpanded": { "$bindState": "/ui/activityExpanded" } },
+      "children": ["activity-list"]
+    },
+    "activity-list": {
+      "type": "VStack",
+      "props": { "spacing": "sm", "alignment": "leading", "padding": { "top": "sm" } },
+      "children": ["activity-1", "activity-divider", "activity-2"]
+    },
+    "activity-1": { "type": "LabeledContent", "props": { "label": "New order #1042", "value": "$84.00" }, "children": [] },
+    "activity-divider": { "type": "Divider", "props": {}, "children": [] },
+    "activity-2": { "type": "LabeledContent", "props": { "label": "Refund #1038", "value": "-$12.50", "foreground": "danger" }, "children": [] }
+  },
+  "state": {
+    "stats": { "updatedAt": "9:41", "visits": 1284, "orders": 37, "conversion": 2.9, "refunds": 2 },
+    "sales": [
+      { "region": "North", "amount": 1200 },
+      { "region": "South", "amount": 860 },
+      { "region": "North", "amount": 300 },
+      { "region": "West", "amount": 540 }
+    ],
+    "ui": { "activityExpanded": true }
+  }
+}

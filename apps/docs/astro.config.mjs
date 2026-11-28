@@ -8,6 +8,10 @@ export default defineConfig({
   // GitHub Pages: https://siuying.github.io/json-render-swift/
   site: "https://siuying.github.io",
   base: "/json-render-swift",
+  // Pages that moved keep their old URLs working.
+  redirects: {
+    "/guides/lists-and-repeat": "/json-render-swift/screens/lists/",
+  },
   integrations: [
     // Must come before Starlight so ```mermaid blocks aren't turned into code blocks.
     // Rendered client-side; autoTheme follows Starlight's data-theme (neutral / dark).
@@ -24,7 +28,7 @@ export default defineConfig({
     starlight({
       title: "json-render for Swift",
       description:
-        "Render LLM-generated json-render specs natively in Swift: SwiftUI forms with two-way binding, validation and actions, and paginated PDF documents.",
+        "Render LLM-generated json-render specs natively in Swift: SwiftUI forms, charts, full app screens with lists and navigation, and paginated PDF documents.",
       logo: {
         light: "./src/assets/logo-light.svg",
         dark: "./src/assets/logo-dark.svg",
@@ -70,25 +74,54 @@ export default defineConfig({
           items: [
             { label: "Introduction", slug: "index" },
             "installation",
-            "quick-start",
+            { label: "Quick Start: a Form", slug: "quick-start" },
+            { label: "Quick Start: a Screen", slug: "screens/first-screen" },
           ],
         },
         {
-          label: "Core",
+          label: "Concepts",
           items: [
             "specs",
-            "catalog",
-            "charts",
+            "catalogs",
             "data-binding",
             "visibility",
             "actions",
             "watchers",
             "validation",
+            "streaming",
+            "rendering",
           ],
         },
         {
-          label: "Rendering",
-          items: ["rendering", "streaming", "generation"],
+          label: "Forms",
+          items: [
+            { label: "Forms Catalog", slug: "catalog" },
+            {
+              label: "Examples",
+              items: [
+                { label: "All Form Examples", slug: "examples" },
+                "examples/registration",
+                "examples/event-rsvp",
+                "examples/feedback-survey",
+                "examples/shipping-address",
+              ],
+            },
+          ],
+        },
+        {
+          label: "Charts",
+          items: [{ label: "Charts", slug: "charts" }],
+        },
+        {
+          label: "Screens",
+          items: [
+            { label: "Overview", slug: "screens" },
+            "screens/styling",
+            "screens/lists",
+            "screens/navigation",
+            "screens/hosting",
+            "screens/components",
+          ],
         },
         {
           label: "PDF",
@@ -114,42 +147,30 @@ export default defineConfig({
           ],
         },
         {
-          label: "Examples",
-          items: [
-            { label: "All Examples", slug: "examples" },
-            "examples/registration",
-            "examples/event-rsvp",
-            "examples/feedback-survey",
-            "examples/shipping-address",
-          ],
+          label: "Generating with an LLM",
+          items: ["generation", "guides/generating-screens", "guides/openai"],
         },
         {
           label: "Guides",
           items: [
             "guides/custom-components",
             "guides/custom-actions-and-validators",
-            "guides/openai",
             "guides/extending-the-catalog",
+            "guides/upgrading",
             "guides/testing",
-          ],
-        },
-        {
-          label: "Demo App",
-          items: [
-            { label: "How the Demo Works", slug: "demo" },
-            "demo/prompt-lifecycle",
-            "demo/running",
           ],
         },
         {
           label: "API Reference",
           items: [
             {
-              label: "Swift",
+              label: "Swift: JSONRenderSwiftUI",
               items: [
                 "api/swift/form-session",
                 "api/swift/json-render-view",
                 "api/swift/component-registry",
+                "api/swift/theme",
+                "api/swift/navigation",
                 "api/swift/state-store",
                 "api/swift/action-dispatcher",
                 "api/swift/json-render-bridge",
@@ -173,6 +194,14 @@ export default defineConfig({
               label: "TypeScript",
               items: ["api/typescript/swift", "api/typescript/bridge"],
             },
+          ],
+        },
+        {
+          label: "Demo App",
+          items: [
+            { label: "How the Demo Works", slug: "demo" },
+            "demo/prompt-lifecycle",
+            "demo/running",
           ],
         },
       ],

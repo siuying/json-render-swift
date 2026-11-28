@@ -4,6 +4,12 @@ import SwiftUI
 struct ToggleComponent: View {
     let context: ComponentContext
 
+    nonisolated static let contract = ComponentContract(
+        props: ["label": [], "isOn": [], "disabled": []].merging(validationProps) { $1 },
+        events: ["change"],
+        bindable: ["isOn"]
+    )
+
     var body: some View {
         let value = context.binding("isOn", finishesEditing: true)
         FieldContainer(context: context) {
@@ -21,6 +27,15 @@ struct ToggleComponent: View {
 /// shows a "Select…" placeholder row in list-like styles.
 struct PickerComponent: View {
     let context: ComponentContext
+
+    nonisolated static let contract = ComponentContract(
+        props: [
+            "label": [], "selection": [], "options": [],
+            "style": ["menu", "segmented", "inline", "wheel", "navigationLink"], "disabled": [],
+        ].merging(validationProps) { $1 },
+        events: ["change"],
+        bindable: ["selection"]
+    )
 
     private struct Option {
         let label: String

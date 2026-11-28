@@ -17,8 +17,15 @@ enum ReplayStream {
         return chunks
     }
 
-    /// Yields `chunks` with `delay` between them. Stops early when cancelled.
-    static func stream(_ chunks: [String], delay: Duration) -> AsyncThrowingStream<TextStreamEvent, any Error> {
+    /// A replay's simulated failure (UI tests): the error a cut-off model response ends with.
+    struct Failure: LocalizedError {
+        let message: String
+        var errorDescription: String? { message }
+    }
+
+    /// Yields `chunks` with `delay` between them, then ends (with `failure`, if any). Stops early
+    /// when cancelled.
+    static func stream(_ chunks: [String], delay: Duration, failure: String? = nil) -> AsyncThrowingStream<TextStreamEvent, any Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
@@ -26,6 +33,7 @@ enum ReplayStream {
                         if delay > .zero { try await Task.sleep(for: delay) }
                         continuation.yield(.text(chunk))
                     }
+                    if let failure { throw Failure(message: failure) }
                     continuation.finish()
                 } catch {
                     continuation.finish(throwing: error)

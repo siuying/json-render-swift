@@ -47,9 +47,9 @@ View handlers reach the session when `JSONRenderView` evaluates its body, so the
 For each binding, the dispatcher resolves the action name in this order:
 
 1. **State built-ins**: `setState`, `pushState`, `removeState`, `resetForm`. These can't be overridden.
-2. **`submit`**: validates every visible field. Only when all pass does it call the host `submit` handler.
+2. **`submit`**: validates every visible field. Only when all pass does it call the host `submit` handler. (In a session with [screen semantics](/json-render-swift/api/swift/form-session/#screen-semantics), rendered with `ComponentRegistry.screen`, it validates the fields of the screen it runs on, or of its `scope` param.)
 3. **Host handlers**: a `.onJSONRenderAction` handler, else a `session.actions.register` handler. The view handler wins when both exist.
-4. **Platform built-ins**: `showAlert` and `openURL`, used only when no host handler has that name.
+4. **Platform built-ins**: `showAlert` and `openURL`, used only when no host handler has that name. In a session with screen semantics the navigation actions (`push`, `pop`, `popToRoot`, `selectTab`, `present`, `dismiss`) join them; otherwise those names are ordinary host actions.
 5. **Anything else**: logged with `os.Logger` (subsystem `JSONRenderSwiftUI`) and ignored. The chain continues.
 
 A `submit` with no host handler logs the same warning after validation passes.
@@ -137,7 +137,7 @@ A good custom rule for an action says:
 - when to use it and when not to ("only for secondary buttons"),
 - a complete binding as an example, using the expression syntax the prompt teaches (`{ "$state": "/form" }`).
 
-Custom rules are appended after the built-in rules, numbered from 12. See [Prompts and Generation](/json-render-swift/generation/#rules).
+Custom rules are appended after the built-in rules, numbered from 13 in the forms prompt and from 18 in the screen prompt. See [Prompts and Generation](/json-render-swift/generation/#rules).
 
 ## Override showAlert and openURL
 
@@ -160,6 +160,8 @@ By default `openURL` opens the `url` param with the environment's `openURL` acti
     _ = await UIApplication.shared.open(url)
 }
 ```
+
+In a session with screen semantics, a handler named `push`, `pop`, `popToRoot`, `selectTab`, `present` or `dismiss` intercepts that navigation action in the same way; [Navigation actions](/json-render-swift/actions/#navigation-actions) describes the params it gets and how to perform the navigation.
 
 The state built-ins and `submit` can't be replaced. `submit` always validates first; register a `submit` handler for what happens after.
 
@@ -218,16 +220,10 @@ The system prompt lists only the 14 built-in check types, and the catalog's `val
 
 2. `validateSpec` reports every custom check as a **warning**: `code: "unknown_check"`, path `/elements/<key>/props/checks/<index>/type`, message "…which is not built in; the host app must register a validator with that name or the check passes." `report.valid` stays `true`. The rest of the check is still type-checked as `{ type, args?, message }`: a missing `message` or a non-object `args` is a `props` error.
 
-The TypeScript validator takes a `hostValidators` option that suppresses these warnings, but the Swift `validateSpec` doesn't expose it. Drop them on the host, the same way `hostActions` drops `unknown_action` warnings:
+Pass the check types your app registers as `hostValidators` to remove these warnings, the same way `hostActions` removes `unknown_action` warnings:
 
 ```swift
-let customChecks: Set<String> = ["postcodeUK", "multipleOf"]
-var report = try await bridge.validateSpec(spec)
-report.issues.removeAll { issue in
-    guard issue.code == "unknown_check", let path = issue.path,
-          case .string(let type)? = spec.json.value(at: path) else { return false }
-    return customChecks.contains(type)
-}
+let report = try await bridge.validateSpec(spec, hostValidators: ["postcodeUK", "multipleOf"])
 ```
 
 Or extend the catalog so the check type is part of the contract: add a member to `validationCheckSchema` and a description to the catalog's `checkTypes`, then rebuild the bridge. The description then appears in the prompt's "Check types" list and `validateSpec` type-checks the check's `args` instead of warning. [Extending the Catalog](/json-render-swift/guides/extending-the-catalog/#add-a-check-type) has the steps.

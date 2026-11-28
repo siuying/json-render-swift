@@ -1,39 +1,98 @@
 import SwiftUI
 
-/// `Text` — `content`, `style`, `color`.
-struct TextComponent: View {
-    let context: ComponentContext
+/// Text styles (`Text.style`, and `Markdown`, `Label` and `Icon` sizes).
+enum TextStyleToken: String, CaseIterable {
+    case largeTitle, title, title2, headline, subheadline, body, callout, caption, footnote
 
-    var body: some View {
-        Text(context.props.string("content") ?? "")
-            .font(font)
-            .foregroundStyle(color)
-    }
-
-    private var font: Font? {
-        switch context.props.string("style") {
-        case "largeTitle": .largeTitle
-        case "title": .title
-        case "title2": .title2
-        case "headline": .headline
-        case "subheadline": .subheadline
-        case "body": .body
-        case "callout": .callout
-        case "caption": .caption
-        case "footnote": .footnote
-        default: nil
+    var font: Font {
+        switch self {
+        case .largeTitle: .largeTitle
+        case .title: .title
+        case .title2: .title2
+        case .headline: .headline
+        case .subheadline: .subheadline
+        case .body: .body
+        case .callout: .callout
+        case .caption: .caption
+        case .footnote: .footnote
         }
     }
+}
 
-    private var color: AnyShapeStyle {
-        switch context.props.string("color") {
-        case "secondary": AnyShapeStyle(.secondary)
-        case "accent": AnyShapeStyle(.tint)
-        case "red": AnyShapeStyle(.red)
-        case "orange": AnyShapeStyle(.orange)
-        case "green": AnyShapeStyle(.green)
-        case "blue": AnyShapeStyle(.blue)
-        default: AnyShapeStyle(.primary)
+/// Forms `Text.color` values.
+private enum TextColor: String, CaseIterable {
+    case primary, secondary, accent, red, orange, green, blue
+
+    var style: AnyShapeStyle {
+        switch self {
+        case .primary: AnyShapeStyle(.primary)
+        case .secondary: AnyShapeStyle(.secondary)
+        case .accent: AnyShapeStyle(.tint)
+        case .red: AnyShapeStyle(.red)
+        case .orange: AnyShapeStyle(.orange)
+        case .green: AnyShapeStyle(.green)
+        case .blue: AnyShapeStyle(.blue)
+        }
+    }
+}
+
+/// Screen `Text.weight` values.
+private enum FontWeightToken: String, CaseIterable {
+    case regular, medium, semibold, bold
+
+    var weight: Font.Weight {
+        switch self {
+        case .regular: .regular
+        case .medium: .medium
+        case .semibold: .semibold
+        case .bold: .bold
+        }
+    }
+}
+
+/// `Text` — `content`, `style`, plus `color` (forms; `.primary` when unset) or `weight`,
+/// `alignment`, `lineLimit` (screens, where the text inherits the foreground style, e.g. from a
+/// `foreground` modifier).
+struct TextComponent: View {
+    let context: ComponentContext
+    let variant: CatalogVariant
+
+    nonisolated static let formsContract = ComponentContract(props: [
+        "content": [], "style": TextStyleToken.names, "color": TextColor.names,
+    ])
+    nonisolated static let screenContract = formsContract.removing("color").adding([
+        "weight": FontWeightToken.names, "alignment": HorizontalAlignmentToken.names, "lineLimit": [],
+    ])
+
+    var body: some View {
+        let props = context.props
+        let text = Text(props.string("content") ?? "").font(props.enum("style", as: TextStyleToken.self)?.font)
+        switch variant {
+        case .forms:
+            text.foregroundStyle((props.enum("color", as: TextColor.self) ?? .primary).style)
+        case .screen:
+            text
+                .fontWeight(props.enum("weight", as: FontWeightToken.self)?.weight)
+                .modifier(TextLayout(
+                    alignment: props.enum("alignment", as: HorizontalAlignmentToken.self)?.textAlignment,
+                    lineLimit: props.int("lineLimit")
+                ))
+        }
+    }
+}
+
+/// Text alignment and line limit, applied only when set so inherited values are kept.
+private struct TextLayout: ViewModifier {
+    let alignment: TextAlignment?
+    let lineLimit: Int?
+
+    func body(content: Content) -> some View {
+        let lineLimit = lineLimit.flatMap { $0 > 0 ? $0 : nil }
+        switch (alignment, lineLimit) {
+        case let (alignment?, lineLimit?): content.multilineTextAlignment(alignment).lineLimit(lineLimit)
+        case let (alignment?, nil): content.multilineTextAlignment(alignment)
+        case let (nil, lineLimit?): content.lineLimit(lineLimit)
+        case (nil, nil): content
         }
     }
 }
@@ -42,15 +101,39 @@ struct TextComponent: View {
 struct LabeledContentComponent: View {
     let context: ComponentContext
 
+    nonisolated static let contract = ComponentContract(props: ["label": [], "value": []])
+
     var body: some View {
         LabeledContent(context.props.string("label") ?? "", value: context.props.string("value") ?? "")
     }
 }
 
-/// `Button` — `label`, `systemImage`, `role`, `style`, `disabled`; emits `press`.
-/// Disabled with a spinner while one of its `press` host actions is running.
+/// `Divider`.
+struct DividerComponent: View {
+    nonisolated static let contract = ComponentContract(props: [:])
+
+    var body: some View { Divider() }
+}
+
+/// `Button` — `label`, `systemImage`, `role`, `style`, `disabled`, plus `fullWidth` in screens;
+/// emits `press`. Disabled with a spinner while one of its `press` host actions is running.
 struct ButtonComponent: View {
     let context: ComponentContext
+    let variant: CatalogVariant
+
+    nonisolated static let formsContract = ComponentContract(
+        props: ["label": [], "systemImage": [], "role": Role.names, "style": Style.names, "disabled": []],
+        events: ["press"]
+    )
+    nonisolated static let screenContract = formsContract.adding(["fullWidth": []])
+
+    private enum Role: String, CaseIterable {
+        case cancel, destructive
+    }
+
+    enum Style: String, CaseIterable {
+        case automatic, borderedProminent, bordered, borderless, plain
+    }
 
     var body: some View {
         let props = context.props
@@ -58,7 +141,7 @@ struct ButtonComponent: View {
         Button(role: role) {
             context.emit("press")
         } label: {
-            HStack(spacing: 8) {
+            let content = HStack(spacing: 8) {
                 if isRunning { ProgressView() }
                 if let systemImage = props.string("systemImage") {
                     Label(label, systemImage: systemImage)
@@ -66,16 +149,20 @@ struct ButtonComponent: View {
                     Text(label)
                 }
             }
+            switch variant {
+            case .forms: content
+            case .screen: content.frame(maxWidth: props.bool("fullWidth") == true ? .infinity : nil)
+            }
         }
-        .modifier(ButtonStyleModifier(style: props.string("style")))
+        .modifier(ButtonStyleModifier(style: props.enum("style")))
         .disabled(props.bool("disabled") == true || isRunning)
     }
 
     private var role: ButtonRole? {
-        switch context.props.string("role") {
-        case "cancel": .cancel
-        case "destructive": .destructive
-        default: nil
+        switch context.props.enum("role", as: Role.self) {
+        case .cancel?: .cancel
+        case .destructive?: .destructive
+        case nil: nil
         }
     }
 
@@ -86,15 +173,15 @@ struct ButtonComponent: View {
 }
 
 private struct ButtonStyleModifier: ViewModifier {
-    let style: String?
+    let style: ButtonComponent.Style?
 
     func body(content: Content) -> some View {
         switch style {
-        case "borderedProminent": content.buttonStyle(.borderedProminent)
-        case "bordered": content.buttonStyle(.bordered)
-        case "borderless": content.buttonStyle(.borderless)
-        case "plain": content.buttonStyle(.plain)
-        default: content.buttonStyle(.automatic)
+        case .borderedProminent?: content.buttonStyle(.borderedProminent)
+        case .bordered?: content.buttonStyle(.bordered)
+        case .borderless?: content.buttonStyle(.borderless)
+        case .plain?: content.buttonStyle(.plain)
+        case .automatic?, nil: content.buttonStyle(.automatic)
         }
     }
 }

@@ -1,6 +1,6 @@
 ---
 title: Charts
-description: BarChart, LineChart, AreaChart and PieChart in the forms and PDF catalogs, how chart data is grouped and labelled, and how each renderer draws it.
+description: BarChart, LineChart, AreaChart and PieChart in the forms, screen and PDF catalogs, how chart data is grouped and labelled, and how each renderer draws it.
 ---
 
 import Screenshot from "../../components/Screenshot.astro";
@@ -8,7 +8,7 @@ import Screenshots from "../../components/Screenshots.astro";
 import ComponentTable from "../../components/ComponentTable.astro";
 import RepoFile from "../../components/RepoFile.astro";
 
-Four chart components plot an array of records: `BarChart` compares categories, `LineChart` shows a trend, `AreaChart` shows cumulative or volume trends, and `PieChart` shows the share of a whole. Both the forms catalog and the PDF catalog have them, with the same props. `JSONRenderSwiftUI` draws them with Swift Charts, and `JSONRenderPDF` draws them with Core Graphics and Core Text. Both renderers process the data the same way.
+Four chart components plot an array of records: `BarChart` compares categories, `LineChart` shows a trend, `AreaChart` shows cumulative or volume trends, and `PieChart` shows the share of a whole. The forms, screen and PDF catalogs all have them, with the same props (in PDFs they have no `press` event). `JSONRenderSwiftUI` draws them with Swift Charts, and `JSONRenderPDF` draws them with Core Graphics and Core Text. Both renderers process the data the same way.
 
 <Screenshots>
   <Screenshot name="pdf/sales-report-page1.png" alt="Sales report, page 1: a bar chart, then a line chart and a bar chart side by side" caption="sales-report.json, page 1" width={330} />

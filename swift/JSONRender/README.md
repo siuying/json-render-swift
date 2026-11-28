@@ -1,15 +1,17 @@
 # JSONRender
 
-The Swift package of json-render for Swift. It has two libraries:
+The Swift package of json-render for Swift. It renders [json-render](https://github.com/vercel-labs/json-render)
+specs, which an LLM generates against one of the `@json-render/swift` catalogs, natively:
 
-- `JSONRenderSwiftUI`: native SwiftUI renderer and runtime for [json-render](https://github.com/vercel-labs/json-render)
-  form specs. An LLM generates a spec against the `@json-render/swift` catalog; the library renders it with
-  real SwiftUI controls, two-way state binding, validation, visibility rules and actions.
-- `JSONRenderPDF`: lays out and paginates documents built from the PDF catalog
-  (see [PDF documents](#pdf-documents-jsonrenderpdf)).
+- `JSONRenderSwiftUI`: the SwiftUI renderer and runtime for **forms** (the `swiftui` catalog),
+  **charts**, and **screens and whole apps** (the `swiftui-screen` catalog: layout, lists, tabs, stack
+  navigation, a sidebar and sheets). Real SwiftUI controls, two-way state binding, validation,
+  visibility rules, actions, `repeat` lists and navigation kept in state.
+- `JSONRenderPDF`: lays out and paginates **PDF documents** built from the PDF catalog, including
+  fillable form fields and charts (see [PDF documents](#pdf-documents-jsonrenderpdf)).
 
 - **Native hot path**: state store, expressions, visibility, validation and action dispatch are Swift. They
-  match `@json-render/core` semantics, and the parity fixtures generated from core check that.
+  follow `@json-render/core` semantics, checked against fixtures generated from core (`fixtures/parity`).
 - **JavaScriptCore for the rest**: system prompt, user (edit) prompt, catalog manifest, spec validation and
   autofix, and the JSONL patch stream compiler come from the bundled `json-render-bridge.js`.
 
@@ -41,11 +43,41 @@ struct SignUpScreen: View {
 }
 ```
 
+A screen uses the screen components and the screen catalog:
+
+```swift
+struct OrderScreen: View {
+    @State private var session = FormSession(spec: try! Spec(jsonString: screenJSON))
+
+    var body: some View {
+        // A spec whose root is a NavigationStack, TabView or NavigationSplitView brings its own
+        // navigation: render it without this NavigationStack.
+        NavigationStack {
+            JSONRenderView(session: session)
+                .jsonRenderRegistry(.screen)              // screen components + style modifiers
+                .jsonRenderTheme(theme)                   // optional: token values
+                .onJSONRenderAction("contactSupport") { params, session in
+                    try await support.open(params["order"]?.stringValue ?? "")
+                }
+        }
+    }
+}
+```
+
+Four of the screen fixtures in `fixtures/screens` (`tabbed-app`, `master-detail`, `drilldown`, `feed`):
+
+<p>
+  <img src="../../docs/screenshots/screens/tabbed-app.png" width="190" alt="A tabbed app: a Today list of articles above a tab bar with Home, Library and Profile">
+  <img src="../../docs/screenshots/screens/master-detail.png" width="190" alt="A contacts list that opens a detail screen">
+  <img src="../../docs/screenshots/screens/drilldown.png" width="190" alt="A Tasks list with an add button in the toolbar">
+  <img src="../../docs/screenshots/screens/feed.png" width="190" alt="A team feed of posts with like buttons">
+</p>
+
 ## Streaming from an LLM
 
 ```swift
 let bridge = try JSONRenderBridge()                       // loads the bundled JS once; keep it around
-let system = try await bridge.systemPrompt()              // catalog.prompt()
+let system = try await bridge.systemPrompt()              // forms; `catalog: .screen` or `.pdf` for the others
 let user = try await bridge.buildUserPrompt(prompt, currentSpec: session.spec, state: session.store.state)
 
 let compiler = try await bridge.makeStreamCompiler()
@@ -73,6 +105,11 @@ values the user has already entered are kept:
 - Arrays merge by index for previously seeded positions. Newly streamed seed items (beyond the previously
   seeded length) are appended after the live items, so user-added and user-removed items are respected.
 - Any other value the user edited wins.
+- Lists (arrays a `repeat` expands) are never merged item by item: one whose streamed state is unchanged
+  stays exactly as the user left it; one whose streamed state changed is replaced by the streamed list, and
+  the unsaved edits, drafts, errors and running chains of its rows are reset. A list inside an array no
+  `repeat` expands (`/sections/0/rows`) is only known by position, so when it changes the whole outer array
+  takes the streamed version.
 
 Seeding and merging do not fire `watch` bindings or change-validation. After a same-root update,
 validated fields re-validate against their possibly changed checks. Fields no longer in the spec (removed
@@ -82,20 +119,25 @@ or rebound) lose their validation state; hidden-but-present fields keep it.
 
 | Type | Purpose |
 |---|---|
-| `FormSession` (`@Observable`, `@MainActor`) | Owns `store`, `validation`, `actions`. Holds `spec`, `initialState`, `alert`, `confirmation`, `runningActions`. Methods: `validateAll()`, `validate(_:)`, `visibleFields`, `fieldDidBlur(_:)`, `resetForm(statePath:value:)`, `emit(_:from:)`, `perform(_:params:)`, `resolveConfirmation(_:)`. `validators:` adds custom check types. |
+| `FormSession` (`@Observable`, `@MainActor`; also named `JSONRenderSession`) | Owns `store`, `validation`, `actions`. Holds `spec`, `initialState`, `alert`, `confirmation`, `runningActions`. Methods: `validateAll()`, `validate(_:)`, `visibleFields` (one field per repeat item inside a `repeat`), `isRenderTruncated`, `fieldDidBlur(_:)`, `resetForm(statePath:value:)`, `emit(_:from:)`, `perform(_:params:)`, `navigate(_:params:)` (performs a navigation action, for host handlers that intercept one), `resolveConfirmation(_:)`, `hasScreenSemantics`. `validators:` adds custom check types; `screenSemantics: true` gives screen semantics from the start (see below). |
+| `RenderLimits` (`session.renderLimits`) | `maxDepth` (16), `maxElements` (10,000), `maxNestedFrames` (8): what is past them isn't rendered, validated or watched; `isRenderTruncated` reports it, DEBUG builds draw a placeholder and every build logs a warning. `maxCascadeRuns` (1,000): watcher runs one change can set off in total. |
+| `JSONRenderTheme`, `TokenValues`, `SpacingToken`, `CornerRadiusToken`, `ColorToken` | The values of the screen style tokens; install with `.jsonRenderTheme(_:)`, read with `@Environment(\.jsonRenderTheme)`. |
+| `JSONRenderURLPolicy` | Decides what happens to links tapped in `Markdown` (default: `http`, `https`, `mailto` only); install with `.jsonRenderURLPolicy(_:)`. The `openURL` action itself is not filtered: override it with a handler. |
+| `.jsonRenderImageBundle(_:)` | The bundle `Image` looks up named images in (the main bundle by default). `Image` never loads URLs or files. |
+| `NavigationError` | Thrown by the navigation actions (`push`, `pop`, `popToRoot`, `selectTab`, `present`, `dismiss`) when they can't act: an unknown route or tab, no stack or sheet, a path at 64 entries. |
 | `JSONRenderView(session:)` | Renders the spec and presents `showAlert` and `confirm` dialogs. |
 | `.onJSONRenderAction(_:perform:)` | Host handler for an action name (`submit` or a custom action). Signature: `(params: [String: JSONValue], session: FormSession) async throws`. Environment handlers attach when the `JSONRenderView` first renders; for actions performed before that (e.g. `session.perform` in tests) register on the session with `session.actions.register`. |
 | `.jsonRenderComponent(_:content:)` / `.jsonRenderRegistry(_:)` | Override or add component renderers by type name. |
-| `ComponentRegistry` | `.standard`, `register(_:content:)`, `registering(_:content:)`, `renderer(for:)`. |
+| `ComponentRegistry` | `.standard`, `.screen`, `register(_:acceptsChildren:content:)`, `registering(_:acceptsChildren:content:)`, `renderer(for:)`, `rendersChildren(of:)`. |
 | `FieldContainer(context:control:)` / `FieldTitle(text:)` | The built-in field chrome (inline red error caption, caption-style title) for custom input components. |
 | `ComponentContext` | Passed to renderers: `props` (resolved, typed accessors), `binding(_:)`, `emit(_:)`, `children`, `errors`, `field`, `didFinishEditing()`, `session`, `element`. |
 | `ActionDispatcher` (`session.actions`) | `register(_:handler:)`, `unregister(_:)`, `dispatch(_:)`. |
 | `StateStore` (`session.store`) | `value(at:)` (observes one pointer), `peek(at:)`, `state` (observes everything), `set(_:at:)`, `update(_:)`, `replace(with:)`, `addObserver(_:)`. |
 | `Spec`, `Element`, `ActionBinding`, `ActionConfirm`, `JSONValue` | Tolerant models. `Spec(json:)` never fails, and `spec.json` keeps the raw document. `JSONValue.jsonString(prettyPrinted:)` writes sorted keys, JS-style numbers, and in pretty mode two-space indentation, `"key": value`, and `[]`/`{}` for empty containers. |
-| `Expressions`, `Visibility`, `Validation`, `JSONPointer` | Pure core-parity functions: `resolve`, `resolveProps`, `bindings`, `evaluate`, `run`, `runCheck`, `builtInFunctions`, `value(at:)`, `setting(_:at:)`. |
-| `ValidationConfig`, `ValidationCheck`, `ValidationResult`, `FieldValidation`, `FormField` | Validation types and per-field `touched`, `validated` and `result`. |
+| `Expressions`, `Visibility`, `Validation`, `JSONPointer` | Pure functions with core's semantics: `resolve`, `resolveProps`, `bindings`, `evaluate`, `run`, `runCheck`, `builtInFunctions`, `value(at:)`, `setting(_:at:)`. |
+| `ValidationConfig`, `ValidationCheck`, `ValidationResult`, `FieldValidation`, `FormField` | Validation types and per-field `touched`, `validated` and `result`; `session.validation.field(for:)` returns a field's state (per item inside a `repeat`). |
 | `JSONRenderBridge` (actor) | `init()` (bundled script) or `init(script:sourceURL:)` (an app's own bundle). `version()`, `systemPrompt(customRules:mode:catalog:)`, `buildUserPrompt(_:currentSpec:state:maxPromptLength:)`, `catalogManifest(catalog:)`, `jsonSchema(strict:catalog:)`, `validateSpec(_:hostActions:hostValidators:catalog:)`, `autoFixSpec(_:catalog:)`, `makeStreamCompiler(initial:)`. JS exceptions are thrown as `JSONRenderBridgeError.javaScript`. |
-| `JSONRenderBridge.Catalog` | The catalog a call targets, by name: `.swiftui` (the default) and `.pdf` are built in. An open `RawRepresentable` struct: apps add their own names with `Catalog("database")` or a string literal (see [Custom catalogs](#custom-catalogs)). `allCases` is the built-ins only; `init?(rawValue:)` never fails. A name the script doesn't know throws `.javaScript` (`Unknown catalog: …`). It used to be an enum, so an exhaustive `switch` over it now needs a `default` case. |
+| `JSONRenderBridge.Catalog` | The catalog a call targets, by name: `.swiftui` (the default), `.screen` (`swiftui-screen`) and `.pdf` are built in. An open `RawRepresentable` struct: apps add their own names with `Catalog("database")` or a string literal (see [Custom catalogs](#custom-catalogs)). `allCases` is the built-ins only; `init?(rawValue:)` never fails. A name the script doesn't know throws `.javaScript` (`Unknown catalog: …`). A `switch` over it needs a `default` case. |
 | `ChartData` | The processed series of a `BarChart`/`LineChart`/`AreaChart`: `ChartData(props:)` or `init(records:xKey:yKey:aggregate:)`, `points` (`id`, `label`, `value`), `valueKey`, `records(from:)`, `height(_:)`. See [Charts](#charts). |
 | `PieChartData`, `ChartColors` | The slices of a `PieChart` (`PieChartData(props:)`, `slices` with `label`, `value`, `fraction`, `percentText`; `donutRatio`) and the shared hex parser and default `palette`. |
 | `SpecStreamCompiler` | `push(_:) -> Update(spec, newPatches)`, `finish() -> Spec`, `dispose()` (free without flushing; idempotent). A compiler released without `finish`/`dispose` is disposed automatically. |
@@ -118,7 +160,7 @@ works.
 
 ### Custom catalogs
 
-The bundled `json-render-bridge.js` knows the `swiftui` and `pdf` catalogs. An app with catalogs of its own
+The bundled `json-render-bridge.js` knows the `swiftui`, `swiftui-screen` and `pdf` catalogs. An app with catalogs of its own
 (any `defineCatalog` catalog with a `{ root, elements, state? }` spec) builds its own bridge bundle from
 `@json-render/swift/bridge` and loads it instead. The entry file:
 
@@ -131,7 +173,7 @@ installBridge({ catalogs: { database: databaseCatalog } });
 ```
 
 `installBridge` adds the catalogs after the built-ins, installs `globalThis.JSONRenderBridge` and returns
-it. A name that is already built in (`swiftui`, `pdf`) throws. Importing the module installs nothing, so
+it. A name that is already built in (`swiftui`, `swiftui-screen`, `pdf`) throws. Importing the module installs nothing, so
 the entry decides. Bundle it with esbuild for a bare `JSContext`:
 
 ```js
@@ -156,9 +198,9 @@ await build({
 ```
 
 Code in the bundle must not use `fetch`, `URL`, `TextEncoder`, `structuredClone`, timers or `process`.
-The bundle is about 540 KB; the `zodEnglishOnly` plugin in `packages/swift/scripts/build-bridge.mjs`
-drops zod's non-English messages and brings it down to about 285 KB. Add the file to the app target and
-name the catalog in Swift:
+The `zodEnglishOnly` plugin in `packages/swift/scripts/build-bridge.mjs` drops zod's non-English messages
+to keep the bundle small (the bundled `json-render-bridge.js` is about 340 KB). Add the file to the app
+target and name the catalog in Swift:
 
 ```swift
 extension JSONRenderBridge.Catalog {
@@ -179,18 +221,26 @@ its component types with `.jsonRenderComponent` / `.jsonRenderRegistry`.
 
 | Action | Behavior |
 |---|---|
-| `setState` / `pushState` / `removeState` | Built in. `pushState` also supports `clearStatePath` and `"$id"` tokens, like RN. |
+| `setState` / `pushState` / `removeState` | Built in. `pushState` also supports `clearStatePath` and `"$id"` tokens. |
 | `resetForm` | With no params, restores `initialState` and clears validation. With `statePath`, writes `value` (or the initial value) at that path and clears validation under it. |
-| `submit` | Validates every visible field that has `checks`. If any fail, errors appear and dispatch stops. Otherwise the host `submit` handler runs with the resolved params. |
+| `submit` | Validates every visible field that has `checks`. With screen semantics, only those in its scope: the screen it runs from (the presented `Sheet`, pushed screen, `Tab` or split-view column it is in), else everything, so a spec without navigation validates every visible field (a `Form` is no scope of its own); never a field on another screen or in a tab that isn't shown; `scope` names an element (a `Form` included) instead. Without screen semantics `scope` is an ordinary param. If any fail, errors appear and dispatch stops. Otherwise the host `submit` handler runs with the resolved params. |
 | `showAlert` / `openURL` | Built in, and hosts can override them by registering a handler with the same name. |
+| `push` / `pop` / `popToRoot` / `selectTab` / `present` / `dismiss` | With screen semantics: validated writes to the navigation state (a stack's `path`, a tab view's `selection`, a sheet's `isPresented`/`item`). `push`, `pop`, `popToRoot` and `selectTab` act on the stack or tab view they name, else the nearest one; `present` names its sheet; `dismiss` closes the sheet it names, else the sheet or pushed screen the element is on. Hosts can intercept them by name and perform them with `session.navigate(_:params:)`. Without screen semantics they are ordinary host actions whose handlers get their params unchanged. See the docs' Navigation and Presentation page. |
 | anything else | Host handler if registered. Otherwise it is logged (`os.Logger`, subsystem `JSONRenderSwiftUI`) and ignored. |
+
+A session has screen semantics once a `JSONRenderView` renders it with `ComponentRegistry.screen`
+(any registry whose `hasScreenSemantics` is `true`), or from the start with
+`FormSession(spec:screenSemantics: true)`, and keeps them. A session rendered only with
+`ComponentRegistry.standard` treats the navigation names and `submit`'s `scope` as plain forms always
+have.
 
 `openURL` uses `session.urlOpener` if set, else the SwiftUI environment's `openURL` (once a
 `JSONRenderView` has rendered), else the system (`UIApplication` / `NSWorkspace`).
 `session.runningActions` lists an action until every concurrent run of it has finished.
 
 Params are resolved against live state, so in a binding array later actions see earlier writes. A chain
-stops when `submit` fails validation, a confirmation is cancelled, or a handler throws without `onError`.
+stops when `submit` fails validation, a confirmation is cancelled, a handler throws without `onError`, or
+(for a chain from a repeat item) the item was removed or replaced by anything but the chain's own action.
 `confirm`
 shows a confirmation alert (`variant: "danger"` makes the confirm button destructive). `onSuccess` and
 `onError` support `{ "set": {...} }` (including `"$error.message"`) and `{ "action", "params" }`.
@@ -211,8 +261,9 @@ Validation state is keyed by the bound pointer.
 
 ## PDF documents (`JSONRenderPDF`)
 
-A second product renders specs built from the `@json-render/react-pdf` standard catalog (Document,
-Page, View, Row, Column, Heading, Text, Image, Link, Table, List, Divider, Spacer, PageNumber), plus
+A second product renders specs built from the PDF catalog (Document, Page, View, Row, Column,
+Heading, Text, Image, Link, Table, List, Divider, Spacer, PageNumber, whose definitions come from
+`@json-render/react-pdf`'s standard catalog), plus
 fillable form fields and [charts](#charts), to PDF natively. It uses Core Text for measurement and drawing, a Core Graphics PDF context for output, and
 PDFKit for the preview. It runs on iOS 26 and macOS 26.
 
@@ -220,7 +271,7 @@ PDFKit for the preview. It runs on iOS 26 and macOS 26.
 import JSONRenderPDF
 
 let renderer = PDFRenderer(options: .init(
-    state: ["customer": "Ada"],          // shallowly overrides spec.state keys (react-pdf renderToBuffer)
+    state: ["customer": "Ada"],          // shallowly overrides spec.state keys
     imageLoader: .default,               // http(s) + data: only; failures draw a placeholder
     maxPages: 500                        // longer documents are truncated (see renderResult)
 ))
@@ -244,7 +295,7 @@ let report = try await bridge.validateSpec(spec, catalog: .pdf)
 | `PDFImageLoader` | `.default` (= `.http()`: streamed `http(s)` and `data:` URLs, 10 MB each), `.files(in: directory)` (opt-in local files inside one directory), `.placeholders` (no loading, deterministic), or `PDFImageLoader { source in Data }`. `loader.fallback(.default)` tries a custom loader first and falls back to another. The default never reads local files. A thrown error, undecodable bytes, a timeout or an exceeded budget draws a grey placeholder box; rendering never fails because of an image. Loaders should honour cancellation; the deadline does not wait for them. |
 | `PDFImageLimits` | Bytes per image (10 MB) and per document (50 MB), decoded pixels per image (40 MP), concurrent loads (4), and the longest side images are downsampled to before drawing (2048 px). |
 | `JSONRenderPDFView(spec:options:id:)` | SwiftUI preview. It keeps the last good document and the current page while a new render runs. It re-renders when the spec, `options.state`, timeout, limits or page cap change; pass `id` for changes it can't compare, such as a new loader. Debouncing streamed updates is up to the host. |
-| `JSONRenderBridge.Catalog` | `.swiftui` (default), `.pdf` or a [custom catalog](#custom-catalogs), accepted by `systemPrompt`, `catalogManifest`, `jsonSchema`, `validateSpec` and `autoFixSpec`. |
+| `JSONRenderBridge.Catalog` | `.swiftui` (default), `.screen`, `.pdf` or a [custom catalog](#custom-catalogs), accepted by `systemPrompt`, `catalogManifest`, `jsonSchema`, `validateSpec` and `autoFixSpec`. |
 
 Rendering checks for task cancellation between stages and pages and throws `CancellationError`.
 Numeric props are clamped to finite ranges (negative lengths become 0, and page margins leave at least
@@ -301,22 +352,21 @@ highlights only one selected row, so a multi-select list with several preselecte
 highlighted there; the PDF still carries every selection (`/V` array, `/I` indices and a highlighted
 appearance stream used by other viewers), and `PDFFormReader` returns them all.
 
-### Fidelity with react-pdf
+### Text layout
 
-The renderer reproduces react-pdf's own text model rather than Core Text's defaults:
+The renderer uses its own text model rather than Core Text's defaults:
 
-- **Metrics.** Glyph advances and pair kerning come from the Adobe Helvetica AFM files pdfkit uses
+- **Metrics.** Glyph advances and pair kerning come from the Adobe Helvetica AFM metrics
   (`Resources/helvetica-metrics.json`). The line box is 1.1 × font size (or `lineHeight` × size), with
-  the baseline at 0.9 × size, which is react-pdf's `StandardFont` ascent of 900 and descent of −200.
-- **Line breaking.** This is a port of textkit's: paragraphs split at newlines, words split into en-US
-  Liang syllables (`Resources/hyphenation-en-us.json`, the `@react-pdf/hyphenate` patterns), and
-  Knuth & Plass decides the breaks with textkit's glue, penalty and tolerance values. On the four
-  upstream examples, every line breaks and hyphenates exactly as in the reference renders, and line
-  positions match to about 0.01 pt.
-- **Component recipes.** Heading sizes and margins, table padding and colours, list markers, divider and
-  spacer defaults, `Link` styling and emoji stripping all match `components/standard.tsx`.
-- **`repeat`.** `repeat`, `$item`, `$index` and `$bindItem` resolve through the shared runtime and pass
-  the parity fixtures (`fixtures/parity/repeat.json`, including react-pdf's `renderToBuffer` element walk).
+  the baseline at 0.9 × size (an ascent of 900 and a descent of −200 units).
+- **Line breaking.** Paragraphs split at newlines, words split into en-US Liang syllables
+  (`Resources/hyphenation-en-us.json`), and Knuth & Plass decides the breaks. Tests check the line
+  breaks and hyphenation of the example documents against the reference renders in
+  `fixtures/pdf/reference`.
+- **Component styling.** Heading sizes and margins, table padding and colours, list markers, divider and
+  spacer defaults and `Link` styling follow the catalog's component definitions; emoji are stripped.
+- **`repeat`.** `repeat`, `$item`, `$index` and `$bindItem` resolve through the shared runtime and are
+  checked against fixtures generated from core (`fixtures/parity/repeat.json`).
 
 Pagination:
 
@@ -336,22 +386,16 @@ Pagination:
   margin is too small, the footer reserve grows so the number never overlaps content. Only the first
   `{pageNumber}` / `{totalPages}` is replaced, with real totals.
 
-Known differences from react-pdf:
+Other layout rules:
 
-- **Overflow compression.** When content overflows a page, yoga flex-shrinks it slightly before
-  react-pdf paginates (about 2% in the statement fixture). The native renderer keeps natural heights,
-  so a page break can land one row earlier: statement page 1 ends at "Mar 27", upstream at "Mar 28".
-- **Table headers.** Upstream neither repeats table headers nor keeps rows together.
-- **Keep-together threshold.** Upstream splits Views freely; small Views (up to a third of a page) move
-  whole here.
+- **Natural heights.** Content that overflows a page is never shrunk to fit; the page breaks before it.
 - **Narrow boxes.** Text in a box narrower than half a point is not drawn, and text is clipped to its
-  box, where upstream lets glyphs spill into the neighbouring column.
-- **Overflowing lines.** Knuth & Plass may pick a line up to its shrink limit. Native rendering narrows
-  that line's spaces evenly; textkit's justification engine can also tighten letter spacing.
-- **Fonts.** Core Text's Helvetica outlines are embedded as a subset, whereas react-pdf references the
-  non-embedded standard-14 Helvetica. Characters outside WinAnsi fall back to Core Text fonts instead
-  of rendering as missing glyphs.
-- **Long words.** A word wider than its box is cut to fit, where react-pdf lets it overflow.
+  box.
+- **Overflowing lines.** Knuth & Plass may pick a line up to its shrink limit; that line's spaces are
+  narrowed evenly.
+- **Fonts.** Core Text's Helvetica outlines are embedded as a subset. Characters outside WinAnsi fall
+  back to Core Text fonts instead of rendering as missing glyphs.
+- **Long words.** A word wider than its box is cut to fit.
 - **No orphan/widow control.** A paragraph may leave a single line at the bottom of a page.
 - **Images.** Images load through the injectable loader, and their natural pixel size is used as points.
 
@@ -365,7 +409,7 @@ Regenerate them with
 
 ## Charts
 
-`BarChart`, `LineChart` and `AreaChart` are in both catalogs with the same props: `data` (an array of
+`BarChart`, `LineChart` and `AreaChart` are in the forms, screen and PDF catalogs with the same props: `data` (an array of
 objects, usually `{ "$state": "/sales" }`, or an object with a `data` array), `xKey`, `yKey`,
 `aggregate` (`sum`, `count`, `avg`), `color` (hex), `height` (default 300, at least 200) and `title`.
 `PieChart` takes `data`, `nameKey`, `valueKey`, `aggregate`, `donut`, `colors` (hex list, used in
@@ -424,9 +468,12 @@ five-color palette, so both renderers color slices identically.
   occurrence.
 - Repeat scope: `Expressions.resolve(_:state:scope:)`, `Visibility.evaluate(_:state:scope:)`,
   `Expressions.bindings(in:scope:)` and `resolveActionParam(_:state:scope:)` take a `RepeatScope`
-  (item, index, base path). Elements expose `repeat` as a `RepeatConfig`. The SwiftUI form renderer
-  does not expand `repeat`; the PDF renderer does. Outside a scope, `$item`, `$index` and `$bindItem`
-  resolve to absent, as in core. `$computed` and `slots` are not supported.
+  (item, index, base path). Elements expose `repeat` as a `RepeatConfig`. Both renderers expand
+  `repeat`. `JSONRenderView` identifies each item by its `repeat.key` (or index), so rows, unbound
+  values, per-row validation, watchers and `$bindItem` bindings follow the item through inserts,
+  removals and reorders, and splits a repeat element's `visible` into a gate and an item filter
+  (core `splitRepeatVisibility`, checked against `fixtures/parity/repeat-ui.json`). Outside a
+  scope, `$item`, `$index` and `$bindItem` resolve to absent, as in core. `$computed` and `slots` are not supported.
 
 ## Tests
 
@@ -450,11 +497,11 @@ practice:
 The suites cover JS semantics, pointers and state, expressions, visibility, validation, actions and the
 submit flow, spec updates and streaming merges, fixture spec decoding, the JSC bridge (system prompt,
 manifest, user prompt, validate/autofix, error surfacing, a custom catalog from `fixtures/bridge`), and chunk-by-chunk JSONL streaming. `ChartData` and `PieChartData` are tested against `fixtures/charts`, and pies are rendered and checked pixel by pixel. There is
-also a render smoke test for every fixture and chart fixture, every streaming prefix and malformed specs, plus all parity
-cases in `fixtures/parity`. The PDF suites cover every fixture rendering inside page bounds, text
+also a render smoke test for every fixture and chart fixture, every streaming prefix and malformed specs, plus every
+case in `fixtures/parity`. The PDF suites cover every fixture rendering inside page bounds, text
 extraction through `PDFDocument.string`, page counts and page numbers, repeat rows, table header
-repetition, image loading and placeholders, link annotations, react-pdf line breaks and hyphenation,
-partial and streaming specs, charts (bars, points, area fills, pie slice angles, donuts and legends, labels, keeping a chart on one page, rows), the PDF catalog through the bridge, the preview view, and fillable forms (field parity with `fixtures/parity/pdf-form-fields.json`, AcroForm
+repetition, image loading and placeholders, link annotations, line breaks and hyphenation against reference renders,
+partial and streaming specs, charts (bars, points, area fills, pie slice angles, donuts and legends, labels, keeping a chart on one page, rows), the PDF catalog through the bridge, the preview view, and fillable forms (fields checked against `fixtures/parity/pdf-form-fields.json`, AcroForm
 dictionaries, `qpdf --check` on macOS when qpdf is installed, a PDFKit fill-and-save round trip through
 `PDFFormReader`, field pagination and duplicate names). Fixtures are
 read from the repo through `#filePath`.

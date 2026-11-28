@@ -38,7 +38,7 @@ public struct PDFRenderer: Sendable {
 | `render(_:)` | `async throws -> Data` | Renders `spec` and returns the PDF file bytes: `renderResult(spec).data`. |
 | `renderResult(_:)` | `async throws -> PDFRenderResult` | Renders `spec` and returns the bytes with the page count, the [warnings](/json-render-swift/api/swift/pdf-render-result/) and the fillable form fields. |
 | `document(for:)` | `async throws -> PDFDocument` | Calls `render(_:)` and wraps the bytes in a PDFKit `PDFDocument`. |
-| `componentTypes` | `Set<String>` | The 20 component types the renderer draws: the 14 document components `Document`, `Page`, `View`, `Row`, `Column`, `Heading`, `Text`, `Image`, `Link`, `Table`, `List`, `Divider`, `Spacer`, `PageNumber`, and the six [form components](/json-render-swift/pdf/forms/) `FieldSet`, `TextInput`, `Checkbox`, `RadioGroup`, `Select`, `ListBox`. |
+| `componentTypes` | `Set<String>` | The 24 component types the renderer draws: the 14 document components `Document`, `Page`, `View`, `Row`, `Column`, `Heading`, `Text`, `Image`, `Link`, `Table`, `List`, `Divider`, `Spacer`, `PageNumber`, the six [form components](/json-render-swift/pdf/forms/) `FieldSet`, `TextInput`, `Checkbox`, `RadioGroup`, `Select`, `ListBox`, and the [charts](/json-render-swift/charts/) `BarChart`, `LineChart`, `AreaChart`, `PieChart`. |
 
 The renderer holds no state between calls. Create one per configuration and call it as often as you like, from any task.
 

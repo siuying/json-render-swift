@@ -18,6 +18,7 @@ import {
   resolveRepeatItemStatePath,
   resolveRepeatStatePath,
   runValidation,
+  splitRepeatVisibility,
 } from "@json-render/core";
 import type {
   PropResolutionContext,
@@ -1902,6 +1903,326 @@ const pdfFormFields = {
 };
 
 // =============================================================================
+// SwiftUI repeat (@json-render/react renderer semantics)
+// =============================================================================
+
+const splitCases: { name: string; condition: unknown }[] = [
+  { name: "no condition", condition: undefined },
+  {
+    name: "state-only condition gates the container",
+    condition: { $state: "/show" },
+  },
+  {
+    name: "single $item condition filters items",
+    condition: { $item: "done" },
+  },
+  {
+    name: "$index condition filters items",
+    condition: { $index: true, gt: 0 },
+  },
+  {
+    name: "array partitions state and item conjuncts",
+    condition: [{ $state: "/show" }, { $item: "status", eq: "todo" }],
+  },
+  {
+    name: "$and partitions state and item conjuncts",
+    condition: { $and: [{ $item: "done", not: true }, { $state: "/show" }] },
+  },
+  {
+    name: "$or mixing scopes filters items entirely",
+    condition: { $or: [{ $state: "/all" }, { $item: "done" }] },
+  },
+  {
+    name: "nested $and inside $or reads the item",
+    condition: { $or: [{ $and: [{ $index: true, eq: 0 }] }, false] },
+  },
+  { name: "boolean condition", condition: false },
+  {
+    name: "array of state conditions only",
+    condition: [{ $state: "/a" }, { $state: "/b" }],
+  },
+];
+
+/** A SwiftUI node: the @json-render/react element walk, as data. */
+interface UINode {
+  key: string;
+  type: string;
+  props: Record<string, unknown>;
+  bindings: Record<string, string>;
+  scope?: { index: number; basePath: string };
+  /** React key of a repeated child: String(item[repeat.key] ?? index), or String(index). */
+  itemKey?: string;
+  children: UINode[];
+}
+
+/**
+ * Mirrors @json-render/react's Renderer (ReactiveElementRenderer + RepeatChildren): a repeat
+ * element outside a repeat scope splits its `visible` into a container gate and an item filter
+ * (splitRepeatVisibility); items render with { item, index, basePath } in array order.
+ */
+function renderUITree(spec: Spec): UINode | null {
+  const state = { ...spec.state };
+  const visit = (
+    key: string,
+    scope: Scope,
+    itemKey?: string,
+  ): UINode | null => {
+    const element: UIElement | undefined = spec.elements[key];
+    if (!element) return null;
+    const ctx: PropResolutionContext = {
+      stateModel: state,
+      repeatItem: scope.item,
+      repeatIndex: scope.index,
+      repeatBasePath: scope.basePath,
+    };
+    const inRepeat = scope.basePath !== undefined;
+    const split =
+      element.repeat !== undefined && !inRepeat
+        ? splitRepeatVisibility(element.visible)
+        : { container: element.visible, itemFilter: undefined };
+    if (
+      split.container !== undefined &&
+      !evaluateVisibility(split.container, ctx)
+    ) {
+      return null;
+    }
+    const raw = (element.props ?? {}) as Record<string, unknown>;
+    const node: UINode = {
+      key,
+      type: element.type,
+      props: resolveElementProps(raw, ctx),
+      bindings: resolveBindings(raw, ctx) ?? {},
+      ...(inRepeat
+        ? {
+            scope: {
+              index: scope.index as number,
+              basePath: scope.basePath as string,
+            },
+          }
+        : {}),
+      ...(itemKey !== undefined ? { itemKey } : {}),
+      children: [],
+    };
+    const add = (child: UINode | null) => {
+      if (child) node.children.push(child);
+    };
+    if (element.repeat) {
+      const statePath = resolveRepeatStatePath(
+        element.repeat.statePath,
+        scope.basePath,
+      );
+      if (statePath === undefined) return node;
+      const items =
+        (getByPath(state, statePath) as unknown[] | undefined) ?? [];
+      items.forEach((item, index) => {
+        if (
+          split.itemFilter !== undefined &&
+          !evaluateVisibility(split.itemFilter, {
+            ...ctx,
+            repeatItem: item,
+            repeatIndex: index,
+          })
+        ) {
+          return;
+        }
+        const repeatKey = element.repeat?.key;
+        const reactKey =
+          repeatKey && typeof item === "object" && item !== null
+            ? String((item as Record<string, unknown>)[repeatKey] ?? index)
+            : String(index);
+        const basePath = resolveRepeatItemStatePath(statePath, index);
+        element.children?.forEach((child) =>
+          add(visit(child, { item, index, basePath }, reactKey)),
+        );
+      });
+    } else {
+      element.children?.forEach((child) => add(visit(child, scope)));
+    }
+    return node;
+  };
+  return visit(spec.root, {});
+}
+
+const uiText = (content: unknown, extra: object = {}) => ({
+  type: "Text",
+  props: { content },
+  children: [],
+  ...extra,
+});
+
+const uiTreeCases: { name: string; spec: Spec }[] = [
+  {
+    name: "a filtered list renders the matching items with their original indices",
+    spec: {
+      root: "board",
+      elements: {
+        board: { type: "VStack", props: {}, children: ["todo"] },
+        todo: {
+          type: "VStack",
+          props: {},
+          repeat: { statePath: "/tasks", key: "id" },
+          visible: [{ $state: "/show" }, { $item: "status", eq: "todo" }],
+          children: ["title", "index"],
+        },
+        title: uiText({ $item: "title" }),
+        index: uiText({ $template: "#${id} at ${/label}" }),
+      },
+      state: {
+        show: true,
+        label: "board",
+        tasks: [
+          { id: "a", title: "Write", status: "todo" },
+          { id: "b", title: "Ship", status: "done" },
+          { id: "c", title: "Test", status: "todo" },
+        ],
+      },
+    },
+  },
+  {
+    name: "a state conjunct on a repeat element hides the element itself",
+    spec: {
+      root: "page",
+      elements: {
+        page: { type: "VStack", props: {}, children: ["list", "after"] },
+        list: {
+          type: "VStack",
+          props: {},
+          repeat: { statePath: "/tasks" },
+          visible: { $and: [{ $state: "/show" }, { $item: "done" }] },
+          children: ["t"],
+        },
+        t: uiText({ $item: "title" }),
+        after: uiText("after"),
+      },
+      state: { show: false, tasks: [{ title: "A", done: true }] },
+    },
+  },
+  {
+    name: "an $or mixing scopes filters items; nested repeats evaluate visible in the item scope",
+    spec: {
+      root: "groups",
+      elements: {
+        groups: {
+          type: "VStack",
+          props: {},
+          repeat: { statePath: "/groups", key: "name" },
+          visible: { $or: [{ $state: "/all" }, { $item: "pinned" }] },
+          children: ["name", "items"],
+        },
+        name: uiText({ $item: "name" }),
+        items: {
+          type: "VStack",
+          props: { spacing: { $index: true } },
+          repeat: { statePath: { $item: "items" }, key: "id" },
+          visible: { $item: "pinned" },
+          children: ["label"],
+        },
+        label: uiText({ $template: "${label} (${/owner})" }),
+      },
+      state: {
+        all: false,
+        owner: "Ada",
+        groups: [
+          {
+            name: "Fruit",
+            pinned: true,
+            items: [
+              { id: 1, label: "Apple" },
+              { id: 2, label: "Pear" },
+            ],
+          },
+          { name: "Veg", pinned: false, items: [{ id: 3, label: "Kale" }] },
+          { name: "Nuts", pinned: true, items: [] },
+        ],
+      },
+    },
+  },
+  {
+    name: "items bind with $bindItem; keys fall back to the index when missing or null",
+    spec: {
+      root: "list",
+      elements: {
+        list: {
+          type: "VStack",
+          props: {},
+          repeat: { statePath: "/rows", key: "id" },
+          children: ["field", "toggle"],
+        },
+        field: {
+          type: "TextField",
+          props: {
+            label: {
+              $cond: { $index: true, eq: 0 },
+              $then: "First",
+              $else: { $item: "name" },
+            },
+            value: { $bindItem: "name" },
+          },
+          children: [],
+        },
+        toggle: {
+          type: "Toggle",
+          props: { label: "Done", isOn: { $bindItem: "done" } },
+          visible: { $item: "visible", not: true },
+          children: [],
+        },
+      },
+      state: {
+        rows: [
+          { id: 7, name: "Seven", done: true },
+          { name: "No id", done: false, visible: true },
+          { id: null, name: "Null id", done: false },
+          { id: "x", name: "Ex" },
+        ],
+      },
+    },
+  },
+  {
+    name: "repeat on the root element over primitive items",
+    spec: {
+      root: "root",
+      elements: {
+        root: {
+          type: "VStack",
+          props: {},
+          repeat: { statePath: "/words" },
+          children: ["w"],
+        },
+        w: uiText({ $item: "" }),
+      },
+      state: { words: ["alpha", "beta"] },
+    },
+  },
+];
+
+const repeatUI = {
+  description: [
+    "SwiftUI repeat parity cases generated by @json-render/core with @json-render/react's renderer semantics.",
+    'fn "splitRepeatVisibility": { condition? } -> expected { container?, itemFilter? } (a missing key is undefined).',
+    'fn "renderUITree": { spec } -> expected tree mirroring @json-render/react Renderer: node = { key, type, props (resolved), bindings (resolveBindings: prop -> state path), scope? { index, basePath } (inside a repeat), itemKey? (the React key of a repeated child: String(item[repeat.key] ?? index) for object items, String(index) otherwise), children }. A repeat element outside a repeat scope splits its visible with splitRepeatVisibility: the container part gates the element, the item part filters items (original indices kept); elsewhere visible is evaluated in the current scope. A repeat whose statePath is undefined renders no children; missing child keys are skipped. Every type renders (no catalog filter).',
+    UNDEFINED_NOTE,
+  ].join(" "),
+  cases: [
+    ...splitCases.map(({ name, condition }) => ({
+      name,
+      fn: "splitRepeatVisibility",
+      ...(condition !== undefined ? { condition } : {}),
+      expected: JSON.parse(
+        JSON.stringify(
+          splitRepeatVisibility(condition as VisibilityCondition | undefined),
+        ),
+      ),
+    })),
+    ...uiTreeCases.map(({ name, spec }) => ({
+      name,
+      fn: "renderUITree",
+      spec,
+      expected: JSON.parse(JSON.stringify(renderUITree(spec))),
+    })),
+  ],
+};
+
+// =============================================================================
 
 await mkdir(outDir, { recursive: true });
 for (const [file, data] of Object.entries({
@@ -1909,6 +2230,7 @@ for (const [file, data] of Object.entries({
   visibility,
   validation,
   repeat,
+  "repeat-ui": repeatUI,
   "pdf-form-fields": pdfFormFields,
 })) {
   await writeFile(

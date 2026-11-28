@@ -42,14 +42,25 @@ public enum JSONPointer {
         return current
     }
 
+    /// How far past an array's end a write may land: the gap is padded with `null`s, so a write
+    /// further out (a hostile index such as `/items/4294967294`) is refused rather than padding
+    /// the array with millions of them.
+    static let maxPadding = 10_000
+
     /// `immutableSetByPath`: returns `root` with `value` written at `pointer`,
     /// creating intermediate containers (arrays when the next token is numeric).
-    /// Passing `nil` stores `null`-free absence: the member is removed.
+    /// Passing `nil` stores `null`-free absence: the member is removed. A write more than
+    /// ``maxPadding`` items past an array's end, or at a negative index, changes nothing.
     public static func setting(_ value: JSONValue?, at pointer: String, in root: JSONValue) -> JSONValue {
-        let tokens = segments(pointer)
-        guard !tokens.isEmpty else { return root }
+        updating(value, at: pointer, in: root) ?? root
+    }
+
+    /// ``setting(_:at:in:)``, or `nil` when the write is refused (the root itself, a write past
+    /// ``maxPadding``, a negative or non-canonical intermediate index).
+    static func updating(_ value: JSONValue?, at pointer: String, in root: JSONValue) -> JSONValue? {
+        guard !pointer.isEmpty, pointer != "/" else { return nil }
         let base: JSONValue = root.objectValue != nil ? root : .object([:])
-        return write(value, tokens: tokens[...], into: base) ?? root
+        return write(value, tokens: segments(pointer)[...], into: base)
     }
 
     private static func write(_ value: JSONValue?, tokens: ArraySlice<String>, into container: JSONValue) -> JSONValue? {
@@ -70,13 +81,13 @@ public enum JSONPointer {
                 if token == "-" {
                     items.append(value ?? .null)
                 } else {
-                    guard let index = JS.parseInt(token), index >= 0 else { return nil }
+                    guard let index = JS.parseInt(token), index >= 0, index - items.count <= maxPadding else { return nil }
                     while items.count <= index { items.append(.null) }
                     items[index] = value ?? .null
                 }
             } else {
                 // Intermediate array access only works for canonical indices ("0", "12").
-                guard let index = Int(token), String(index) == token, index >= 0 else { return nil }
+                guard let index = Int(token), String(index) == token, index >= 0, index - items.count <= maxPadding else { return nil }
                 while items.count <= index { items.append(.null) }
                 let child = intermediate(items[index], nextToken: rest.first!)
                 guard let updated = write(value, tokens: rest, into: child) else { return nil }
@@ -114,6 +125,35 @@ public enum JSONPointer {
             }
         }
         return canonical
+    }
+
+    /// The pointer of the location `pointer` reads in `state`, as far as `state` goes: an array
+    /// token becomes the index `getByPath` reads (`/a/01`, `/a/1foo` → `/a/1`); object keys and
+    /// tokens past the end of the document are kept as written. Two pointers with the same
+    /// canonical form read the same location.
+    static func canonical(_ pointer: String, in state: JSONValue) -> String {
+        if pointer.isEmpty || pointer == "/" { return "" }
+        var current: JSONValue? = state
+        var tokens: [String] = []
+        for token in segments(pointer) {
+            switch current {
+            case .array(let items)?:
+                guard let index = JS.parseInt(token), index >= 0 else {
+                    tokens.append(token)
+                    current = nil
+                    continue
+                }
+                tokens.append(String(index))
+                current = items.indices.contains(index) ? items[index] : nil
+            case .object(let members)?:
+                tokens.append(token)
+                current = members[token]
+            default:
+                tokens.append(token)
+                current = nil
+            }
+        }
+        return self.pointer(tokens)
     }
 
     /// Whether two pointers read the same container from `state` (core reference equality).

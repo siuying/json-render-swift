@@ -9,6 +9,7 @@ import {
   catalog,
   pdfCatalog,
   pdfSchema,
+  screenCatalog,
   validateSpecForCatalog,
 } from "../src/index";
 import { installBridge } from "../src/bridge";
@@ -72,7 +73,7 @@ describe("bridge bundle in a bare JS context", () => {
 
   it("installs only the built-in catalogs", () => {
     expect(() => bridge.catalogManifest({ catalog: "test" })).toThrow(
-      "Unknown catalog: test (expected swiftui | pdf)",
+      "Unknown catalog: test (expected swiftui | pdf | swiftui-screen)",
     );
   });
 
@@ -405,6 +406,48 @@ describe("bridge bundle in a bare JS context", () => {
     });
   });
 
+  describe("catalog option (screen)", () => {
+    const screen = { catalog: "swiftui-screen" as const };
+    const dashboard = readJSON<Spec>(
+      join(repoDir, "fixtures/screens/dashboard.json"),
+    );
+
+    it("systemPrompt(), catalogManifest() and jsonSchema() select the screen catalog", () => {
+      expect(bridge.systemPrompt(screen)).toBe(screenCatalog.prompt());
+      expect(
+        bridge.systemPrompt({ ...screen, customRules: ["Add a title."], mode: "inline" }),
+      ).toBe(screenCatalog.prompt({ customRules: ["Add a title."], mode: "inline" }));
+      expect(plain(bridge.catalogManifest(screen))).toEqual({
+        components: screenCatalog.componentNames,
+        actions: screenCatalog.actionNames,
+      });
+      expect(plain(bridge.jsonSchema(screen))).toEqual(
+        plain(screenCatalog.jsonSchema()),
+      );
+    });
+
+    it("validateSpec() and autoFixSpec() use the screen components and modifiers", () => {
+      expect(plain(bridge.validateSpec(dashboard, screen))).toEqual({
+        valid: true,
+        issues: [],
+      });
+      // The forms catalog stays the default and knows neither the components nor the modifiers.
+      const forms = plain(bridge.validateSpec(dashboard)) as { valid: boolean };
+      expect(forms.valid).toBe(false);
+      const bad = {
+        root: "t",
+        elements: { t: { type: "Text", props: { content: "x", background: "#fff" }, children: [] } },
+      };
+      expect(plain(bridge.validateSpec(bad, screen)).valid).toBe(false);
+      const misplaced = {
+        root: "t",
+        elements: { t: { type: "Badge", props: { label: "x", visible: false }, children: [] } },
+      };
+      const fixed = plain(bridge.autoFixSpec(misplaced, screen)) as Spec;
+      expect(fixed.elements.t!.visible).toBe(false);
+    });
+  });
+
   describe("catalog option (PDF)", () => {
     const statement = readJSON<Spec>(
       join(repoDir, "fixtures/pdf/statement.json"),
@@ -598,11 +641,11 @@ describe("installBridge()", () => {
   });
 
   it("rejects a custom catalog named like a built-in", () => {
-    for (const name of ["swiftui", "pdf"]) {
+    for (const name of ["swiftui", "pdf", "swiftui-screen"]) {
       expect(() =>
         installBridge({ catalogs: { [name]: testCatalog } }),
       ).toThrow(
-        `Catalog name "${name}" is built in and cannot be replaced; choose another name (built-in catalogs: swiftui, pdf)`,
+        `Catalog name "${name}" is built in and cannot be replaced; choose another name (built-in catalogs: swiftui, pdf, swiftui-screen)`,
       );
     }
     expect("JSONRenderBridge" in globalThis).toBe(false);
@@ -617,7 +660,7 @@ describe("installBridge()", () => {
   it("unknown catalog names list every available catalog", () => {
     const api = installBridge({ catalogs: { test: testCatalog } });
     expect(() => api.catalogManifest({ catalog: "nope" })).toThrow(
-      "Unknown catalog: nope (expected swiftui | pdf | test)",
+      "Unknown catalog: nope (expected swiftui | pdf | swiftui-screen | test)",
     );
     for (const name of ["toString", "__proto__", "constructor"]) {
       const viaInvoke = JSON.parse(

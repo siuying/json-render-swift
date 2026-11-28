@@ -20,9 +20,13 @@ The catalog in `packages/swift` defines what the model can generate: it produces
     - validate.ts `validateSpecForCatalog`, `autoFixSpecForCatalog` and the forms aliases
     - bridge.ts `installBridge`: the `globalThis.JSONRenderBridge` API for Swift and its catalog registry
     - bridge-entry.ts the shipped bundle's entry: `installBridge()` with the built-in catalogs
+    - screen-catalog.ts, screen-style.ts, screen-schema.ts the `swiftui-screen` catalog, its tokens and modifiers, and its prompt
+    - prompt-sections.ts prompt sections shared by the forms and screen templates
+    - contract.ts, contract-swift.ts the native renderer contract, written as Swift for the Swift tests
   - scripts/
     - build-bridge.mjs bundles bridge-entry.ts for JavaScriptCore
-    - gen-system-prompt.ts writes docs/system-prompt.sample.txt and docs/system-prompt-pdf.sample.txt
+    - gen-system-prompt.ts writes the docs/system-prompt*.sample.txt files (forms, screen, PDF)
+    - gen-swift-contract.ts writes the generated Swift contract (`--check` verifies it)
     - gen-pdf-stream.ts writes fixtures/pdf/statement.jsonl
     - other scripts: internal test-fixture tooling
   - test/ vitest suites
@@ -30,6 +34,7 @@ The catalog in `packages/swift` defines what the model can generate: it produces
   - JSONRenderSwiftUI/
     - Resources/json-render-bridge.js the built bundle (generated, do not edit)
     - Components/StandardComponents.swift `ComponentRegistry.standard`
+    - Components/ScreenComponents.swift `ComponentRegistry.screen`
     - Bridge/JSONRenderBridge.swift the `Catalog` type
   - JSONRenderPDF/ the PDF renderer
 </FileTree>
@@ -131,14 +136,15 @@ This walk-through adds the `Rating` input from [Custom Components](/json-render-
    pnpm test
    ```
 
-   It first checks that the checked-in bundle and test fixture match a fresh build (`pnpm check:bridge`), then the vitest suites in `packages/swift/test` check:
+   It first checks that the checked-in bundle and test fixture match a fresh build (`pnpm check:bridge`) and that the generated Swift contract is current (`pnpm check:contract`), then the vitest suites in `packages/swift/test` check:
 
    | Suite | Checks |
    |---|---|
    | `catalog.test.ts` | The component and action names match the expected lists. `builtInCheckTypes` and `checkTypeDescriptions` list the 14 built-in check types. Every component has a description and its `example` validates with no issues. The prompt's example form and every `fixtures/specs/*.json` validate with no issues, and `catalog.validate` keeps their `state`, `on` and `visible`. `validateSwiftUISpec` accepts expressions and `null`, reports bad props, check types, unknown components, structural problems, unknown props/events/actions, and ignores `repeat`/`slots`. |
    | `prompt.test.ts` | The prompt lists every component, action and check type; asks for JSONL; never mentions `repeat` or `$item`; numbers built-in rules before custom rules; offers `validateOn` only on components that have it; supports inline mode; and matches `docs/system-prompt.sample.txt`. |
-   | `bridge.test.ts` | The built bundle runs in a bare `node:vm` context with no `fetch`, `structuredClone`, `TextEncoder`, `setTimeout` or `process`; is identical to the copy in the Swift package; and every bridge method behaves for both catalogs (prompts, manifest, JSON Schema, validate, auto-fix, stream compiler handles, `invoke` error envelopes, unknown catalog names). |
+   | `bridge.test.ts` | The built bundle runs in a bare `node:vm` context with no `fetch`, `structuredClone`, `TextEncoder`, `setTimeout` or `process`; is identical to the copy in the Swift package; and every bridge method behaves for each built-in catalog (prompts, manifest, JSON Schema, validate, auto-fix, stream compiler handles, `invoke` error envelopes, unknown catalog names). |
    | `stream.test.ts` | `registration.jsonl` compiles to `registration.json` at several chunk sizes, a trailing line without a newline is flushed, and partial specs only have `missing_child` issues. |
+   | `screen.test.ts` | The screen catalog holds every forms component plus the screen components, keeps the forms props apart from documented screen additions, gives every component every style modifier, rejects free-form style values, validates its fixtures and prompt example, and matches `docs/system-prompt-screen.sample.txt`. |
    | `pdf.test.ts` | The PDF catalog keeps `state` and `repeat` through `catalog.validate`; every `fixtures/pdf/*.json` validates; `statement.jsonl` compiles to `statement.json`; repeat-scope expressions and malformed `repeat` are validated; the PDF prompt lists every component and document rule, doesn't teach interactive features, has a valid example and matches `docs/system-prompt-pdf.sample.txt`. |
 
    `bridge.test.ts` loads `dist/json-render-bridge.js`, so build the bridge before running the tests.
@@ -178,11 +184,35 @@ This walk-through adds the `Rating` input from [Custom Components](/json-render-
    }
    ```
 
-   ```swift title="Components/StandardComponents.swift" ins={3}
-   registry.register("Slider") { SliderComponent(context: $0) }
-   registry.register("Button") { ButtonComponent(context: $0) }
-   registry.register("Rating") { RatingComponent(context: $0) }
+   Built-in renderers declare their catalog contract next to the implementation: the prop keys they read (with the string values of enum props), their events, whether they take children and their bindable props. Register the renderer with it:
+
+   ```swift title="Components/RatingComponent.swift"
+   extension RatingComponent {
+       nonisolated static let contract = ComponentContract(
+           props: ["label": [], "value": [], "maximum": [], "disabled": []].merging(validationProps) { $1 },
+           events: ["change"],
+           bindable: ["value"]
+       )
+   }
    ```
+
+   ```swift title="Components/StandardComponents.swift" ins={3}
+   registry.register("Slider", contract: SliderComponent.contract) { SliderComponent(context: $0) }
+   registry.register("Button", contract: ButtonComponent.formsContract) { ButtonComponent(context: $0, variant: .forms) }
+   registry.register("Rating", contract: RatingComponent.contract) { RatingComponent(context: $0) }
+   ```
+
+   List `Rating: ["value"]` in `bindableProps` in `catalog.ts` too (the screen catalog's `screenBindableProps` includes every forms entry).
+
+   A renderer shared by both registries whose props differ between the catalogs (`Text`, `VStack`, `HStack`, `Button`) takes a `CatalogVariant` at registration and reads only that catalog's props, so `ComponentRegistry.standard` renders exactly the forms catalog.
+
+8. ### Regenerate the Swift contract
+
+   ```bash
+   pnpm gen:contract
+   ```
+
+   This writes `swift/JSONRender/Tests/JSONRenderSwiftUITests/Generated/CatalogContract.generated.swift` from the TypeScript catalogs: for each component of the forms and screen catalogs, its prop keys, enum values, events, children and bindable props, plus the screen style modifiers and tokens. `pnpm test` runs `pnpm check:contract` and fails while the checked-in file is stale.
 
    Then run the Swift tests:
 
@@ -190,9 +220,11 @@ This walk-through adds the `Rating` input from [Custom Components](/json-render-
    cd swift/JSONRender && xcrun swift test
    ```
 
-   `SpecAndBridgeTests` loads the new bundle and fails if `catalogManifest().components` and `ComponentRegistry.standard.types` differ.
+   `SpecAndBridgeTests` loads the new bundle and fails if `catalogManifest().components` and `ComponentRegistry.standard.types` differ. `ContractTests` compares every registered renderer's declared contract with the generated one, so a prop, enum value, event or binding added on only one side fails. In DEBUG builds it also renders every component of each registry with a sample of every prop of that registry's catalog and records the keys it reads through `Props`: reading a key the catalog doesn't declare, or never reading one it does, fails. `InteractionContractTests` (macOS) hosts every component that declares events or bindable props, drives its real control (pressing, toggling, typing, stepping) and fails unless each declared event dispatches its action and each bindable prop writes its `$bindState` path. Add a driver for `Rating` there; a component with events or bindable props and no driver fails.
 
-8. ### Add fixtures (optional)
+   The screen catalog (`screen-catalog.ts`) picks the forms components it includes by name, so `test/screen.test.ts` fails until you add `Rating` there as well (or decide it stays forms-only and update the test's expected list); register it in `ComponentRegistry.screen` the same way.
+
+9. ### Add fixtures (optional)
 
    To cover the component in the fixture-based tests, add it to a spec in `fixtures/specs/`. Every fixture must validate with no issues (vitest) and render (Swift `RenderingTests`), and `registration.jsonl` must still compile to `registration.json`.
 
@@ -203,7 +235,7 @@ Hosts can still override the new renderer per screen with `.jsonRenderComponent(
 
 ## Add an action
 
-Add an entry to `actionDefinitions` in `catalog.ts` with a Zod `params` schema and a `description` that shows the params. The prompt's `ACTIONS` section lists it, `validateSpec` type-checks its params instead of warning `unknown_action`, and `catalogManifest().actions` includes it. Add the name to `ARCHITECTURE_ACTIONS` in `test/catalog.test.ts`.
+Add an entry to `actionDefinitions` in `catalog.ts` (or, for an action only screens have, `screenActionDefinitions` in `screen-navigation.ts`) with a Zod `params` schema and a `description` that shows the params. The prompt's `ACTIONS` section lists it, `validateSpec` type-checks its params instead of warning `unknown_action`, and `catalogManifest().actions` includes it. Add the name to `ARCHITECTURE_ACTIONS` in `test/catalog.test.ts`.
 
 The Swift runtime still needs something to run. Either register a host handler (`.onJSONRenderAction` or `session.actions.register`), or implement it as a built-in in `ActionDispatcher` inside the SDK. An action the model can use but no app handles is logged and ignored at runtime.
 
@@ -211,7 +243,7 @@ If only your app handles the action, you don't need a catalog change: announce i
 
 ## Add a rule
 
-Rules in `swiftUIFormRules` (`schema.ts`) apply to every app that uses the bundle. Change them, rebuild the bridge and regenerate the prompt sample.
+Rules in `swiftUIFormRules` (`schema.ts`, the forms prompt) and `swiftUIScreenRules` (`screen-schema.ts`, the screen prompt) apply to every app that uses the bundle. Change them, rebuild the bridge and regenerate the prompt sample.
 
 For app-specific guidance, pass `customRules` to `systemPrompt(customRules:)` instead. Custom rules need no rebuild and are numbered after the built-in ones.
 
@@ -248,7 +280,7 @@ The prompt lists the check types in the catalog's `checkTypes`, and `validateSpe
 
 ## The PDF catalog
 
-`pdf.ts` defines the second catalog: the 14 document components (`pdfComponentDefinitions`) plus the fillable form-field components from `pdf-forms.ts` (`pdfFormComponentDefinitions`) and the charts from `charts.ts` (`pdfChartComponentDefinitions`), the prompt rules (`pdfDocumentRules`, `pdfNativeRules`, `pdfFormRules`), a spec schema with `state`, and a document prompt template (`pdfDocumentPrompt`). It declares no actions. All of its components are drawn natively by `JSONRenderPDF`, and `PDFBridgeTests` fails if `catalogManifest(catalog: .pdf).components` differs from `PDFRenderer.componentTypes`.
+`pdf.ts` defines the PDF catalog: the 14 document components (`pdfComponentDefinitions`) plus the fillable form-field components from `pdf-forms.ts` (`pdfFormComponentDefinitions`) and the charts from `charts.ts` (`pdfChartComponentDefinitions`), the prompt rules (`pdfDocumentRules`, `pdfNativeRules`, `pdfFormRules`), a spec schema with `state`, and a document prompt template (`pdfDocumentPrompt`). It declares no actions. All of its components are drawn natively by `JSONRenderPDF`, and `PDFBridgeTests` fails if `catalogManifest(catalog: .pdf).components` differs from `PDFRenderer.componentTypes`.
 
 To change the PDF prompt, edit `pdfDocumentPrompt` or pass `customRules`, then run `gen:prompt` and review `docs/system-prompt-pdf.sample.txt`. `pnpm --filter @json-render/swift gen:pdf-stream` rewrites `fixtures/pdf/statement.jsonl`, the statement example as a model would stream it.
 
@@ -305,7 +337,7 @@ An app doesn't need to fork the package to add catalogs, for example a dashboard
    let report = try await bridge.validateSpec(spec, catalog: .dashboard)
    ```
 
-   `JSONRenderBridge.Catalog` is an open struct, so the name is all Swift needs. The initializer throws `JSONRenderBridgeError.javaScript` if evaluating the script throws (including the built-in name error), and `.bridgeUnavailable` if the global is missing. A catalog name the script doesn't have throws `.javaScript` with `Unknown catalog: <name> (expected swiftui | pdf | dashboard)`.
+   `JSONRenderBridge.Catalog` is an open struct, so the name is all Swift needs. The initializer throws `JSONRenderBridgeError.javaScript` if evaluating the script throws (including the built-in name error), and `.bridgeUnavailable` if the global is missing. A catalog name the script doesn't have throws `.javaScript` with `Unknown catalog: <name> (expected swiftui | pdf | swiftui-screen | dashboard)`.
 
 4. ### Render it
 

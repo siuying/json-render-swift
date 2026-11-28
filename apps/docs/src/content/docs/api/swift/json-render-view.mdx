@@ -34,9 +34,13 @@ What it renders and presents:
 | An element's key is missing, its `visible` condition is false, or it would create a cycle | Nothing for that element. Partial specs render whatever has arrived. |
 | An element's `type` has no renderer | A small "Unknown component" label in DEBUG builds; nothing in release builds. |
 | `session.alert` is set | An alert with the request's title, optional message and an OK button. Dismissing it sets `session.alert` to `nil`. |
-| `session.confirmation` is set | An alert with the title, message, a confirm button (destructive role when `isDestructive`) and a cancel button. The buttons call `session.resolveConfirmation(_:)`; dismissing the alert resolves it as cancelled. |
+| `session.confirmation` is set | An alert with the title, message, a confirm button (destructive role when `isDestructive`) and a cancel button. The buttons answer the request; dismissing the alert resolves it as cancelled. |
 
-The view puts the session into the environment, so any descendant view can read it with `@Environment(FormSession.self)`. The `Form` component sets its `title` as the navigation title, so place the view inside a `NavigationStack`.
+Each `JSONRenderView` and the content of each `Sheet` presented from it are places that can present the session's dialogs. A dialog is presented by the topmost of them in the view it was asked for from: the view whose button, row or link ran the action (for `session.alert` set by your code, or `session.perform(_:params:)`, the view shown last). That is the view itself, or the sheet presented over it, or the sheet over that one, however deep: a full-screen cover over a sheet shows the dialogs, though the sheet under it is off screen. Only that topmost place has to be ready: one that is still presenting (or closing) isn't, and the dialog waits for it, so a button that presents a sheet and then asks for a confirmation gets the confirmation over the sheet. The place that shows a dialog keeps it until it is answered, and only that place's dismissal resolves it. With two windows on one session, a dialog appears in the window whose button asked for it.
+
+The view puts the session into the environment, so any descendant view can read it with `@Environment(FormSession.self)`. The `Form` component sets its `title` as the navigation title, so place a forms spec inside a `NavigationStack`. A `swiftui-screen` spec whose root is a `NavigationStack`, `TabView` or `NavigationSplitView` brings its own navigation; don't wrap it in another stack.
+
+A view given another session (its `session` argument changes while SwiftUI keeps the view) presents the new session's dialogs and stops presenting the old one's. While it is shown, the view tells its session which component types its registry renders the children of, and, for a registry with [`hasScreenSemantics`](/json-render-swift/api/swift/component-registry/#componentregistry), gives the session [screen semantics](/json-render-swift/api/swift/form-session/#screen-semantics), so the session validates and watches exactly what can render (see [Which children take part](/json-render-swift/api/swift/form-session/#which-children-take-part)).
 
 Each time its body is evaluated, the view hands two things from its environment to the session: the handlers installed with [`onJSONRenderAction(_:perform:)`](#onjsonrenderaction) and SwiftUI's `openURL` action, which the built-in `openURL` action uses.
 
@@ -60,8 +64,8 @@ extension View {
 Installs a host handler for an action name in the environment. [`ActionHandler`](/json-render-swift/api/swift/action-dispatcher/#actionhandler) is `@MainActor @Sendable (_ params: [String: JSONValue], _ session: FormSession) async throws -> Void`, and `params` arrive fully resolved.
 
 - A handler installed this way takes precedence over one registered with `session.actions.register(_:handler:)` for the same name.
-- A `submit` handler runs only after every visible field passes validation.
-- A handler named `showAlert` or `openURL` replaces the built-in behaviour. Handlers named `setState`, `pushState`, `removeState` or `resetForm` are never called.
+- A `submit` handler runs only after the fields `submit` covers pass validation: every visible field, or, in a session with [screen semantics](/json-render-swift/api/swift/form-session/#screen-semantics), the fields of the screen the element that ran it is on or of its `scope` param (see [Submitting from a screen](/json-render-swift/api/swift/navigation/#submitting-from-a-screen)).
+- A handler named `showAlert` or `openURL` replaces the built-in behaviour. In a session with screen semantics, a handler named `push`, `pop`, `popToRoot`, `selectTab`, `present` or `dismiss` intercepts that navigation action and gets the resolved target as `$target` ([Intercepting navigation](/json-render-swift/api/swift/navigation/#intercepting-navigation)); without them it is an ordinary handler that gets its params unchanged. Handlers named `setState`, `pushState`, `removeState` or `resetForm` are never called.
 - While the handler runs, its action name is in `session.runningActions`.
 - If the handler throws, the binding's `onError` runs; without one, the error is logged and the rest of the chain is skipped.
 
@@ -81,12 +85,13 @@ JSONRenderView(session: session)
 extension View {
     public func jsonRenderComponent<Content: View>(
         _ type: String,
+        acceptsChildren: Bool = true,
         @ViewBuilder content: @escaping @MainActor @Sendable (ComponentContext) -> Content
     ) -> some View
 }
 ```
 
-Adds or replaces the renderer for one component type in the environment's registry. The closure receives a [`ComponentContext`](/json-render-swift/api/swift/component-registry/#componentcontext).
+Adds or replaces the renderer for one component type in the environment's registry, with [`register(_:acceptsChildren:content:)`](/json-render-swift/api/swift/component-registry/#acceptschildren). Pass `acceptsChildren: false` for a component that never renders its element's `children`. The closure receives a [`ComponentContext`](/json-render-swift/api/swift/component-registry/#componentcontext).
 
 ```swift
 JSONRenderView(session: session)
@@ -123,7 +128,104 @@ extension EnvironmentValues {
 }
 ```
 
-The registry `JSONRenderView` renders with. It defaults to [`ComponentRegistry.standard`](/json-render-swift/api/swift/component-registry/#componentregistry). Read it from your own views with `@Environment(\.jsonRenderRegistry)`, or set it with `.environment(\.jsonRenderRegistry, registry)`, which is what `jsonRenderRegistry(_:)` does.
+The registry `JSONRenderView` renders with. It defaults to [`ComponentRegistry.standard`](/json-render-swift/api/swift/component-registry/#componentregistry); use `.jsonRenderRegistry(.screen)` for `swiftui-screen` specs. Read it from your own views with `@Environment(\.jsonRenderRegistry)`, or set it with `.environment(\.jsonRenderRegistry, registry)`, which is what `jsonRenderRegistry(_:)` does.
+
+## Screen environment values
+
+```swift
+extension EnvironmentValues {
+    @Entry public var jsonRenderTheme: JSONRenderTheme = .standard
+    @Entry public var jsonRenderURLPolicy: JSONRenderURLPolicy = .standard
+    @Entry public var jsonRenderImageBundle: Bundle = .main
+}
+
+extension View {
+    public func jsonRenderTheme(_ theme: JSONRenderTheme) -> some View
+    public func jsonRenderURLPolicy(_ policy: JSONRenderURLPolicy) -> some View
+    public func jsonRenderImageBundle(_ bundle: Bundle) -> some View
+}
+```
+
+| Value | Description |
+|---|---|
+| `jsonRenderTheme` | The values behind the screen style tokens: spacing, corner radii and colours. See [JSONRenderTheme](/json-render-swift/api/swift/theme/). |
+| `jsonRenderURLPolicy` | Which URLs from the spec are used, e.g. tapped `Markdown` links (`http`, `https` and `mailto` by default). See [JSONRenderURLPolicy](#jsonrenderurlpolicy). |
+| `jsonRenderImageBundle` | The bundle the screen `Image` component loads its `name` from (default `Bundle.main`), for assets in a framework or package. Names that look like paths or URLs are refused; remote images are not supported. |
+
+## JSONRenderURLPolicy
+
+```swift
+public struct JSONRenderURLPolicy: Sendable {
+    public struct Source: RawRepresentable, Hashable, Sendable, ExpressibleByStringLiteral, CustomStringConvertible {
+        public let rawValue: String
+        public init(rawValue: String)
+        public init(stringLiteral value: String)
+        public var description: String { get }   // rawValue
+        public static let markdownLink: Self
+    }
+    public enum Decision: Sendable, Hashable { case allow, reject, handled }
+    public typealias Decide = @MainActor @Sendable (_ url: URL, _ source: Source) -> Decision
+
+    public let allowedSchemes: Set<String>
+    public init(allowedSchemes: Set<String> = ["http", "https", "mailto"])
+    public init(_ decide: @escaping Decide)
+    public static let standard: JSONRenderURLPolicy
+    @MainActor public func decision(for url: URL, from source: Source) -> Decision
+}
+```
+
+Specs are usually generated, so the URLs in them are untrusted. Before a component acts on one, it asks the environment's policy:
+
+| Decision | Effect |
+|---|---|
+| `allow` | The URL is used. For a `Markdown` link, the `openURL` action runs with it. |
+| `reject` | Nothing happens. A warning with the URL's scheme is logged under the `JSONRenderSwiftUI` subsystem. |
+| `handled` | The policy dealt with the URL itself, for example by routing it inside the app. Nothing else happens. |
+
+`JSONRenderURLPolicy.standard` allows `http`, `https` and `mailto` (case-insensitive) and rejects everything else, including `javascript:`, `file:`, `tel:`, app schemes and relative links. Widen or narrow the schemes, or decide each URL yourself:
+
+```swift
+JSONRenderView(session: session)
+    .jsonRenderURLPolicy(JSONRenderURLPolicy(allowedSchemes: ["https", "myapp"]))
+
+JSONRenderView(session: session)
+    .jsonRenderURLPolicy(JSONRenderURLPolicy { url, source in
+        if url.scheme == "myapp" {
+            router.open(url)
+            return .handled
+        }
+        return JSONRenderURLPolicy.standard.decision(for: url, from: source)
+    })
+```
+
+`allowedSchemes` holds the lowercased schemes of a scheme-based policy, and is empty for a policy made with a closure. `Source` tells the policy where the URL came from; `markdownLink` is a link tapped in `Markdown` content, which runs the spec's `openURL` action when allowed. More sources may be added, so `switch` over them with a `default`. The explicit `openURL` action is not filtered by the policy: a host `openURL` handler or [`FormSession.urlOpener`](/json-render-swift/api/swift/form-session/#properties) decides what it opens. [Hosting screens](/json-render-swift/screens/hosting/) puts the policy together with the other controls a host has over a generated spec.
+
+## RenderLimits
+
+```swift
+public struct RenderLimits: Sendable, Hashable {
+    public var maxDepth: Int         // levels that render, root included; default 16
+    public var maxElements: Int      // rendered element instances (and skipped child references); default 10,000
+    public var maxNestedFrames: Int  // applied `frame` modifiers along one path (screens); default 8
+    public var maxCascadeRuns: Int   // watcher runs one change can set off in total; default 1,000
+    public init(maxDepth: Int = 16, maxElements: Int = 10_000, maxNestedFrames: Int = 8, maxCascadeRuns: Int = 1_000)
+    public static let standard: RenderLimits
+}
+```
+
+Bounds on how much of a spec a session renders and runs: how many element instances render, how deep they nest, and how many watcher runs one change sets off. A hostile or runaway spec (deep nesting, huge child lists, keys shared by many parents) can't exhaust the stack or make that work grow past them. The limits cap counts and depth, not time: laying out what renders, a `pattern` check or a watcher's handler can still take long. [Resource bounds](/json-render-swift/screens/hosting/#resource-bounds) lists what the library bounds and what it doesn't.
+
+| Member | Default | Description |
+|---|---|---|
+| `maxDepth` | 16 | How many levels render, the root's included. |
+| `maxElements` | 10,000 | Element instances that render, counting an element once per place it appears (each `repeat` row, each pushed screen). The same number separately bounds child references that render nothing: a key repeated in one `children` list, a missing key, a reference cycle. |
+| `maxNestedFrames` | 8 | How many `frame` style modifiers apply along one path from the root (screen registry). A frame inside this many applied frames is ignored, and logged in DEBUG builds. Only frames that apply count: an unset expression, `null` or a value without a valid size is no frame. |
+| `maxCascadeRuns` | 1,000 | How many `watch` runs one cascade may start in total. A cascade is everything one change from outside the watchers (user input, a host write, a stream update, an event's chain) sets off: the watchers it triggers, the watchers their changes trigger, and so on, across awaits. Past it no watcher starts in that cascade and a warning is logged once; the next change from outside starts a new cascade. A cascade follows its chain's task as a task-local value: a change a handler makes from `Task.detached`, a dispatch queue, a completion handler or a timer starts a new cascade with a fresh budget. See [Watchers](/json-render-swift/watchers/#cascades). |
+| `standard` | | `RenderLimits()`: the defaults above. |
+
+Elements are counted in render order (depth first, children in order) from the root, hidden ones included. Past a limit the renderer stops descending and draws a placeholder in place of the cut-off children (a caption in DEBUG builds, nothing in release builds), and [`session.isRenderTruncated`](/json-render-swift/api/swift/form-session/#properties) is `true`. Cut-off elements take no part in validation, `submit` or `watch`. Children of a component that doesn't render them don't count.
+
+`maxDepth`, `maxElements` and `maxCascadeRuns` below 1 become 1, and `maxNestedFrames` below 0 becomes 0, in the initializer and when set later, so the limits can't be switched off; raise them for trusted specs that nest deeper. Set on the session with [`FormSession(renderLimits:)`](/json-render-swift/api/swift/form-session/#initspecvalidatorsrenderlimitsscreensemantics) or `session.renderLimits`, so rendering, validation and watchers always agree. See [Render limits](/json-render-swift/rendering/#render-limits).
 
 ## AlertRequest
 
@@ -156,10 +258,18 @@ public struct ConfirmationRequest: Identifiable, Sendable {
     public var confirmLabel: String
     public var cancelLabel: String
     public var isDestructive: Bool
+
+    public init(
+        title: String,
+        message: String,
+        confirmLabel: String = "Confirm",
+        cancelLabel: String = "Cancel",
+        isDestructive: Bool = false
+    )
 }
 ```
 
-A pending confirmation created by the action dispatcher when a binding has `confirm`. It has no public initializer. Read it from `session.confirmation` and complete it with `session.resolveConfirmation(_:)`.
+A pending confirmation created by the action dispatcher when a binding has `confirm`. Read it from `session.confirmation` and complete it with `session.resolveConfirmation(_:)`. The public initializer makes a standalone request, for previews or tests of your own dialog views: it belongs to no action, so answering it runs nothing, and it can't be assigned to `session.confirmation`.
 
 | Member | Type | Description |
 |---|---|---|
@@ -169,6 +279,7 @@ A pending confirmation created by the action dispatcher when a binding has `conf
 | `confirmLabel` | `String` | `confirm.confirmLabel`, or `"Confirm"`. |
 | `cancelLabel` | `String` | `confirm.cancelLabel`, or `"Cancel"`. |
 | `isDestructive` | `Bool` | `true` when `confirm.variant` is `"danger"`. |
+| `init(title:message:confirmLabel:cancelLabel:isDestructive:)` | | Creates a standalone request that no action waits for. |
 
 ## ElementChildren
 

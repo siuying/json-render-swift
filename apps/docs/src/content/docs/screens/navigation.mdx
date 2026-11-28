@@ -1,0 +1,209 @@
+---
+title: Navigation and Presentation
+description: Build whole apps from one spec - stack navigation, tabs, a sidebar, sheets and toolbars - with navigation kept in state, deep links by writing state, scoped submits and streaming that never yanks the user away.
+---
+
+import { Aside } from "@astrojs/starlight/components";
+import ActionTable from "../../../components/ActionTable.astro";
+import RepoFile from "../../../components/RepoFile.astro";
+import Screenshot from "../../../components/Screenshot.astro";
+import Screenshots from "../../../components/Screenshots.astro";
+
+The `swiftui-screen` catalog builds whole apps, not only single screens: a `TabView` with a tab per section, a `NavigationStack` per tab that drills down from a list to a detail, a `NavigationSplitView` with a sidebar on iPad and Mac, and `Sheet`s for self-contained tasks. One spec declares every screen, and one `FormSession` renders it.
+
+<Screenshots>
+  <Screenshot name="screens/tabbed-app-dark.png" alt="In dark mode, an app with a Home, Library and Profile tab bar; the Home tab lists three articles with a compose button in the toolbar" caption="fixtures/screens/tabbed-app.json" width={220} />
+  <Screenshot name="screens/drilldown.png" alt="A Tasks list with Book flights and Renew passport rows with disclosure chevrons, and an add button in the toolbar" caption="fixtures/screens/drilldown.json" width={220} />
+  <Screenshot name="screens/settings-flow.png" alt="A Settings screen with Notifications and Account rows that push screens, a Sign out button and a menu button in the toolbar" caption="fixtures/screens/settings-flow.json" width={220} />
+</Screenshots>
+
+## Navigation is state
+
+Where the user is lives in the spec's state, at pointers the spec binds:
+
+| Navigation | State | Example |
+|---|---|---|
+| A stack's screens | an array of entries `{ "id", "route", "params"? }` bound to the stack's `path` | `"/nav/homePath": [{ "id": "a1", "route": "article", "params": { "title": "Hello" } }]` |
+| The selected tab | the selected `Tab`'s `value`, bound to the `TabView`'s `selection` | `"/nav/tab": "library"` |
+| A presented sheet | `true` (or an object) bound to the `Sheet`'s `isPresented` (or `item`) | `"/ui/showCompose": true` |
+| The sidebar selection | the selected row's value, bound to the sidebar `List`'s `selection` | `"/ui/selectedId": "c2"` |
+
+So navigation streams, binds, resets and is observed like any other state. The navigation actions (`push`, `pop`, `popToRoot`, `selectTab`, `present`, `dismiss`) are validated writes to it. The system's back button and swipe, a tab tap, and swiping a sheet away write the same state. Your app deep-links by writing it.
+
+```mermaid
+flowchart LR
+  subgraph Writes
+    A[actions: push, pop, selectTab, present, dismiss]
+    U[system: back, tab tap, swipe to dismiss]
+    H[host code and streamed state]
+  end
+  A --> S
+  U --> S
+  H --> S
+  S["state: /nav/path, /nav/tab, /ui/showEdit"] --> P[render plan]
+  P --> E["one screen per path entry, identified by its id"]
+  P --> T[every tab, shown or not]
+  P --> C[sheet content, only while presented]
+  E --> V[SwiftUI views]
+  T --> V
+  C --> V
+```
+
+What a screen holds (typed text in unbound fields, validation errors, actions still running) belongs to that screen. It stays while the screen is on the stack, in a tab that isn't shown, or in a sidebar column that is hidden. Views appearing and disappearing never drop it. Only state ends it: popping the screen, dismissing the sheet, removing the tab from the spec, or a streamed update that replaces the stack's path.
+
+| The user or the app | What the screen held |
+|---|---|
+| Switches to another tab and back | Kept: typed text, errors and running actions of every tab. `watch` bindings in hidden tabs keep running. |
+| Pushes another screen on top | Kept on the screen underneath. |
+| Pops a screen (back, swipe, `pop`, `popToRoot`) | Dropped for the popped screens; actions still running from them stop. |
+| Dismisses a sheet (swipe, Escape, `dismiss`) | Dropped; presenting it again starts afresh. |
+| Collapses or hides a split view column | Kept. |
+| Streams a spec without that tab or column | Dropped; actions still running from it stop. |
+| Edits a path entry's `params` | Kept: same `id` and `route`, same screen. |
+| Changes a path entry's `route` | Dropped: it is a new screen. |
+| Streams a spec that changes the stack's seed path | Dropped for the replaced screens ([Streaming](#streaming)). |
+
+Values bound to state with `$bindState` live in state, not in the screen, so popping, dismissing, switching tabs or collapsing a column leaves them as they are; only what is not bound (unbound inputs, errors, running chains) belongs to a screen. A streamed update can still replace bound values: when it changes the seed of the stack's path or of a list, the streamed array replaces the live one, and a value bound inside it (a pushed screen's `params` bound with `$bindItem`, a field of a list item) takes the streamed value ([Streaming](#streaming)).
+
+## Stacks
+
+A `NavigationStack` binds `path` to a state array seeded with `[]`. Its children are the root screen, plus one `NavigationDestination` per route:
+
+<RepoFile path="fixtures/screens/drilldown.json" elements={["stack", "task-list", "task-row", "task"]} />
+
+Pushing a route appends an entry, and the stack shows the `NavigationDestination` whose `route` matches. Inside the pushed screen, `{ "$item": "params/title" }` reads the params it was pushed with, `{ "$item": "params" }` is all of them, and `${params/title}` works in a `$template`. Pass what the screen shows as params.
+
+Push with a `NavigationLink` (usually a `List` row; it shows a disclosure chevron on iOS) or the `push` action:
+
+```json
+{ "action": "push", "params": { "route": "task", "params": { "id": { "$item": "id" } } } }
+```
+
+Go back with the system back button or swipe, `pop` (`count` screens, a whole number of at least 1; more than the path holds pops it all), `popToRoot`, or `dismiss` on a pushed screen. Each push is its own screen: two pushes of one route with different params are two screens, each with its own typed text and errors. Popping a screen drops what it held, and an action still running from it stops.
+
+A path entry is identified by its `id` and its `route`. Editing an entry's `params` keeps its screen; changing its `route` (same `id`) replaces the screen with the new route's, and what the old one held is dropped.
+
+The system's back writes the path only when it was made on the path that is shown: each back carries the revision of the path the stack showed, and if the stream, your app or an action changed the path since, the late back writes nothing and the stack shows the new path. Backs made one after the other all apply. When the path changes while a back is still animating, the stack shows the new path once the animation is over.
+
+## Deep links
+
+Write the state to deep-link: the stack shows the path, the tab view the selected tab, and the sheet appears.
+
+```swift
+// Open the Library tab, push a task, and present the edit sheet, in one change.
+session.store.update([
+    ("/nav/tab", "library"),
+    ("/nav/path", [["id": "t1", "route": "task", "params": ["title": "Book flights"]]]),
+    ("/ui/showEdit", true),
+])
+```
+
+The pointers are whatever the spec binds (`path`, `selection`, `isPresented`); read them from the spec or agree on them in a [custom rule](/json-render-swift/guides/generating-screens/) ("Bind the stack path to /nav/path"). Because deep links are state writes, the same code restores navigation after relaunch: save the navigation pointers and write them back.
+
+<Aside>
+A path entry needs a unique `id`; `push` generates one. An entry whose route no destination declares (yet, while the spec streams) shows an empty screen. `push` refuses an unknown route, a duplicate `id`, and a path that already has 64 entries.
+</Aside>
+
+## Tabs
+
+A `TabView` binds `selection` to the selected tab's `value` and lists `Tab` children, each usually holding a `NavigationStack` with its own path:
+
+<RepoFile path="fixtures/screens/tabbed-app.json" elements={["app", "home-tab", "library-tab", "profile-tab"]} />
+
+Every tab stays rendered as far as the session is concerned: switching tabs keeps each tab's typed text, errors and running actions, and `watch` bindings in a tab that isn't shown still run. A streamed update that removes a tab drops what it held, and actions still running from it stop. `selectTab` switches tabs (`{ "action": "selectTab", "params": { "tab": "home" } }`) and refuses a tab no `Tab` has. A `TabView` whose `selection` binds nothing keeps the selection itself.
+
+The tab shown is the visible `Tab` whose `value` the selection names, else the first visible tab (a selection naming a hidden tab shows the first visible one). Submitting validates that same tab.
+
+## Sidebar
+
+A `NavigationSplitView` puts its first child in a sidebar and its last in the detail column (with three children, the middle one is a content column). A `List` in the sidebar with a bound `selection` selects rows natively: the platform highlights the row, selecting one stores its value and dispatches the list's `press`, and on an iPhone the split view collapses into a stack that shows the detail when a row is selected. Rows directly in the list and rows in its `Section`s select alike, and of two rows with the same value the one selected stays selected.
+
+<RepoFile path="fixtures/screens/master-detail.json" elements={["split", "sidebar", "detail-cards"]} />
+
+The detail shows what the selection names. A `repeat` over the items, filtered by `{ "$item": "id", "eq": { "$state": "/ui/selectedId" } }`, renders the selected one and binds its fields with `$bindItem`.
+
+## Sheets
+
+A `Sheet` is a child of the screen that presents it, but it is not laid out there. It shows its children as a screen of their own, with its `title` and its `ToolbarItem`s, while `isPresented` is `true` (or while `item` is not `null`):
+
+<RepoFile path="fixtures/screens/drilldown.json" elements={["edit", "edit-sheet", "edit-cancel", "edit-save"]} />
+
+Open it with `present` and close it with `dismiss` (from inside the sheet, or naming it with `sheet`; a name no `Sheet` has is refused). Dismissing, by `dismiss`, a swipe down or the Escape key, clears every binding that keeps the sheet up in one change: a bound `isPresented` becomes `false` and a bound `item` `null`. What the sheet held is dropped when it closes: typed text, errors (a sheet's fields have their own, which a closed sheet never shows again), and actions still running from it, unless the action closed the sheet itself (`[dismiss, save]` saves). Presenting it again starts afresh.
+
+A confirmation or alert appears over the topmost sheet presented from the `JSONRenderView` whose button asked for it, however the sheets are nested (a full-screen cover over a sheet included), once that topmost sheet has finished presenting; with no sheet presented, the view itself shows it. A button that presents a sheet and then asks for a confirmation gets it over the new sheet; confirming runs the action with the sheet still open.
+
+`style` is `"sheet"` (the default), `"fullScreenCover"` (iOS; a sheet elsewhere) or `"popover"`. `detents` `["medium", "large"]` make a half-height sheet on iPhone.
+
+## Navigation actions
+
+<ActionTable catalog="swiftui-screen" />
+
+`push`, `pop` and `popToRoot` act on the stack named by `stack`, else the stack nearest to the element that ran them; `selectTab` on the tab view named by `tabView`, else the nearest. `present` needs the `sheet` to present. `dismiss` closes the sheet named by `sheet`, else the sheet the element is in, else the pushed screen it is on. Each is a write to navigation state, so the result is the same as writing the state yourself, and the system's back button and swipe write the same state. An action whose route, tab or sheet the spec doesn't declare throws a `NavigationError` when it runs. `bridge.validateSpec` reports such actions too (code `navigation`), when your app calls it: as an error when the action names a literal stack without that literal route, or a literal tab view without that literal tab, and as a warning otherwise. Validation doesn't gate rendering: a streamed spec renders patch by patch before your app validates the finished one, and the runtime refusal is what stops the action.
+
+These actions are built in for a session with screen semantics: one a `JSONRenderView` has rendered with `ComponentRegistry.screen`, or one created with `FormSession(screenSemantics: true)`. In any other session their names are ordinary host actions, and `submit` validates every visible field.
+
+## Titles, toolbars and menus
+
+`title` names a screen: the `NavigationStack`'s root screen, a `NavigationDestination` or a `Sheet`. A `Form`'s own `title` also works, and a `Form` without one leaves the screen's title as it is. `titleDisplayMode` (`"inline"`, `"large"`) applies on iOS.
+
+A `ToolbarItem` puts its child, a `Button` or a `Menu`, in the toolbar of the screen it is a child of, at `placement`: `"leading"`, `"trailing"`, `"principal"`, `"bottom"`, or `"cancellation"` and `"confirmation"` for a sheet's Cancel and Save. A `Menu` shows its child `Button`s and `Divider`s as a menu.
+
+## Submitting one screen
+
+`submit` validates the fields of the screen it is on, not the whole app. Its scope is the screen that encloses the element whose event (or `watch` binding) ran it, the nearest of:
+
+- the presented `Sheet` it is in,
+- the pushed screen (`NavigationDestination`) it is on,
+- the `Tab` it is in,
+- the `NavigationSplitView` column it is in,
+
+else the whole spec. A `Form` is not a scope of its own, so a spec without navigation validates every visible field, as forms always have.
+
+Inside the scope it validates every visible field with `checks`, except fields on another screen (in a `Sheet` or pushed screen nested inside the scope) and fields in a `Tab` that isn't the one shown. A field the user can't see never blocks a submit. Name an element (a `Form` included) with `scope` to validate its fields instead. When one screen has two groups of fields with their own submit buttons, give each submit its group's `scope`:
+
+```json
+{ "action": "submit", "params": { "data": { "$state": "/edit" }, "scope": "edit-sheet" } }
+```
+
+`FormSession.validateAll()` still validates every visible field.
+
+## Streaming
+
+A stack's path is a list like any [repeated list](/json-render-swift/screens/lists/#streaming): while the stream leaves its seed alone, the user's screens stay exactly as they are. When a streamed update changes the seed path, the stream wins: its screens replace the user's, and what the replaced screens held is dropped. A tab's `selection` and a sheet's `isPresented` merge like other values: a streamed change applies while the value is still the one last seeded, and once the user or an action changed it, the user's choice is kept.
+
+Partial specs render: a `NavigationLink` whose destination hasn't streamed in is refused when tapped, a path entry without its destination shows an empty screen, and a tab whose content is missing is empty.
+
+## Intercepting navigation
+
+Register a handler under a navigation action's name to intercept it. It takes precedence over the built-in, and gets the params with the target the built-in resolved: `$target`, a token for that exact stack, tab view, sheet or pushed screen, and its element key as `stack`, `tabView` or `sheet`. Return to veto, or pass the params on unchanged to `FormSession.navigate(_:params:)`, which performs exactly that navigation (even after your handler awaited, and from the second of two stacks built from one element), or throws once that target is gone. When the built-in found no target (the stack is in a closed sheet, or the screen that ran the action is gone), `$target` says so, and passing the params on throws as the built-in would have, even if a target appears while your handler awaits:
+
+```swift
+JSONRenderView(session: session)
+    .jsonRenderRegistry(.screen)
+    .onJSONRenderAction("present") { params, session in
+        analytics.log("present", params["sheet"]?.stringValue ?? "")
+        // Don't stack a sheet over the onboarding the user is in.
+        if onboarding.isActive { return }
+        try session.navigate("present", params: params)
+    }
+```
+
+A handler sees only navigation that runs as an action. A spec can also write navigation state directly (its seeded `state`, `setState`, a streamed update), so interception is not access control: check permissions where the data and operations are, in your handlers and on your server ([Hosting Screens](/json-render-swift/screens/hosting/#intercepting-navigation)).
+
+A navigation built-in that can't act throws a `NavigationError`: the binding's `onError` runs, or the chain stops.
+
+## Choosing a structure
+
+| The app has | Use |
+|---|---|
+| One screen | no navigation: a `ScrollView`, `List` or `Form` root |
+| A list that drills down into details | a `NavigationStack` with a `NavigationDestination` per screen |
+| 2–5 top-level sections | a `TabView` root, a `NavigationStack` in each `Tab` |
+| A collection browsed on iPad or Mac | a `NavigationSplitView` with a sidebar `List` |
+| An add, edit, compose or filter task | a `Sheet` with a `Form` and Cancel / Save toolbar items |
+
+Don't nest a `NavigationStack` inside another stack, a `List` or a pushed screen. A `Sheet` that needs to push screens can hold its own `NavigationStack`.
+
+## Limits
+
+Every pushed screen, tab and presented sheet counts against the [render limits](/json-render-swift/rendering/#render-limits) like any other element: each path entry costs at least one element, its screen or the empty screen of an unknown route, so a path of a million entries renders what the budget allows, and the stack shows only those. Sheets nested in sheets stop at `maxDepth`, and a destination that contains its own stack renders nothing there. `push` stops at 64 entries per path, so an action that pushes in a loop ends, and [watchers](/json-render-swift/watchers/#cascades) that present and dismiss a sheet in turn stop too.

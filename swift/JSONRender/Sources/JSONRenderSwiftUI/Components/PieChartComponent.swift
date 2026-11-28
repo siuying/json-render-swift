@@ -7,6 +7,16 @@ import SwiftUI
 /// out the middle half. Below it, a legend row per slice: swatch, name and percentage.
 struct PieChartComponent: View {
     let context: ComponentContext
+
+    nonisolated static let contract = ComponentContract(
+        props: [
+            "title": [], "accessibilitySummary": [], "data": [], "displayKey": [], "otherKey": [],
+            "nameKey": [], "valueKey": [], "valueFormat": [], "valueLabelColor": [], "valueLabelBackground": [],
+            "otherColor": [], "aggregate": ChartData.Aggregate.names, "maxCategories": [], "otherLabel": [],
+            "donut": [], "colors": [], "legend": [], "height": [],
+        ],
+        events: ["press"]
+    )
     @ScaledMetric(relativeTo: .footnote) private var swatchSize = 10.0
 
     var body: some View {
