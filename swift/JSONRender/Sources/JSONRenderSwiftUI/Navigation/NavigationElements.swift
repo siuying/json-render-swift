@@ -115,6 +115,8 @@ enum NavigationElements {
 /// Why a navigation action did nothing. Thrown by the navigation built-ins, so a chain with
 /// `onError` runs it, and one without stops.
 public struct NavigationError: Error, LocalizedError, Hashable, Sendable {
+    /// What stopped the action, e.g. `push: unknown route "detail"`. Also the error's
+    /// `localizedDescription`.
     public var message: String
 
     public init(_ message: String) {

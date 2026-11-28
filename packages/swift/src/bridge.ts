@@ -56,7 +56,7 @@ export type Catalog = CoreCatalog<any, any>;
 
 /**
  * Catalogs every bridge has: "swiftui" (forms, the default), "pdf" (documents) and
- * "swiftui-screen" (general screens).
+ * "swiftui-screen" (app screens with lists and navigation).
  */
 export type BuiltInCatalogName = "swiftui" | "pdf" | "swiftui-screen";
 

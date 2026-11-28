@@ -15,7 +15,9 @@ extension FormSession {
 
     /// Performs a navigation action the way the built-in does: `push`, `pop`, `popToRoot`,
     /// `selectTab`, `present` or `dismiss`, each a write to the navigation state the spec declares
-    /// (a stack's `path`, a tab view's `selection`, a sheet's `isPresented` or `item`).
+    /// (a stack's `path`, a tab view's `selection`, a sheet's `isPresented` or `item`). The stack
+    /// actions need a session with screen semantics (``hasScreenSemantics``): without them a
+    /// `NavigationStack`'s path is not planned as navigation and they throw.
     ///
     /// For host handlers that intercept a navigation action (registered under its name, they take
     /// precedence over the built-in): the params they get carry the target the built-in resolved
@@ -29,8 +31,9 @@ extension FormSession {
     /// from the params alone: the named element's first planned instance, else the first planned
     /// stack, tab view or sheet.
     /// - Throws: ``NavigationError`` when the action can't be performed (an unknown route or tab,
-    ///   no stack or sheet to act on, a target that is gone, a path at its maximum length, an
-    ///   invalid `count`).
+    ///   no stack or sheet to act on, a target that is gone, a path at its maximum length, a
+    ///   `push` whose `id` is already on the path, an invalid `count`, a stack path or sheet that
+    ///   binds no state).
     public func navigate(_ action: String, params: [String: JSONValue]) throws {
         var params = params
         var pinned: InstanceLifetime?

@@ -55,13 +55,15 @@ public final class ValidationStore {
 
     init() {}
 
-    /// The state of the fields bound to `path` outside a repeat (created on first access).
+    /// The state of the fields bound to `path` outside a repeat and outside a `Sheet` (created
+    /// on first access).
     public func field(_ path: String) -> FieldValidation {
         state(for: .pointer(path), path: path)
     }
 
-    /// The state of `field`: shared by every field bound to its pointer outside a repeat, its
-    /// own inside one (created on first access).
+    /// The state of `field`: shared by every field bound to its pointer outside a repeat and
+    /// outside a `Sheet`, its instance's own inside one (created on first access; see
+    /// ``FormField``).
     public func field(for field: FormField) -> FieldValidation {
         let state = state(for: field.validationKey, path: field.path)
         if state.path != field.path { state.path = field.path }

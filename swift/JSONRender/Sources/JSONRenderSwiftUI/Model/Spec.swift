@@ -5,7 +5,7 @@ import Foundation
 /// `Spec` is a tolerant, parsed view over the raw JSON document so that partially
 /// streamed specs (missing root, half-filled elements, dangling children) decode
 /// without failing. The raw document is preserved in ``json`` for round-tripping
-/// (fields the SDK does not model, such as `repeat` or `slots`, survive).
+/// (fields the SDK does not model, such as `slots`, survive).
 public struct Spec: Sendable, Hashable {
     /// The raw spec document.
     public let json: JSONValue

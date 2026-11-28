@@ -31,7 +31,7 @@ export {
   type ActionName,
 } from "./catalog";
 
-// Screen catalog (opt-in `swiftui-screen`): layout, display, style tokens and modifiers
+// Screen catalog (opt-in `swiftui-screen`): layout, display, lists, navigation, style tokens and modifiers
 export {
   screenSchema,
   swiftUIScreenRules,
@@ -106,9 +106,10 @@ export const catalog = defineCatalog(schema, {
 export type SwiftUICatalog = typeof catalog;
 
 /**
- * The SwiftUI screen catalog (`swiftui-screen` in the bridge): general screens built from layout,
- * display and action components plus every forms and chart component, styled with tokens and
- * modifier props. Opt-in; `catalog` (forms) stays the default.
+ * The SwiftUI screen catalog (`swiftui-screen` in the bridge): app screens built from layout,
+ * display, list and navigation components (stacks, tabs, a sidebar, sheets, toolbars) plus every
+ * forms and chart component, styled with tokens and modifier props, with the navigation actions
+ * and a screen-scoped `submit`. Opt-in; `catalog` (forms) stays the default.
  */
 export const screenCatalog = withRepeatJsonSchema(
   defineCatalog(screenSchema, {

@@ -56,6 +56,7 @@ public struct JSONRenderURLPolicy: Sendable {
         case handled
     }
 
+    /// A custom decision: called on the main actor for each URL with where it comes from.
     public typealias Decide = @MainActor @Sendable (_ url: URL, _ source: Source) -> Decision
 
     /// Schemes (lowercase) the scheme-based policy allows.
