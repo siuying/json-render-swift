@@ -190,7 +190,7 @@ await build({
 
 Code in the bundle must not use `fetch`, `URL`, `TextEncoder`, `structuredClone`, timers or `process`.
 The `zodEnglishOnly` plugin in `packages/swift/scripts/build-bridge.mjs` drops zod's non-English messages
-to keep the bundle small (the bundled `json-render-bridge.js` is about 330 KB). Add the file to the app
+to keep the bundle small (the bundled `json-render-bridge.js` is about 340 KB). Add the file to the app
 target and name the catalog in Swift:
 
 ```swift
