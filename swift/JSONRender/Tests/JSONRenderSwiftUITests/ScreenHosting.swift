@@ -208,6 +208,25 @@ func screenSpec(_ elements: [String: JSONValue], root: String = "root", state: J
     Spec(json: ["root": .string(root), "elements": .object(elements), "state": state])
 }
 
+/// Waits until no watcher chain of `session` runs any more, by awaiting the chains themselves: no
+/// deadline and no polling, so a main actor that other suites hold for a long time only makes it
+/// slower. A chain that commits starts the next run before it ends, so the session has a running
+/// chain until its cascade is over. `bound` is checked before each wait (a count of commits or
+/// runs the test allows): once it fails, as with a broken cascade limit, the cascade is ended (a
+/// new root cancels every chain) and the result is `false`, so a runaway loop fails the test
+/// instead of hanging it. Returns whether the cascade ended within `bound`.
+@MainActor
+func watchersSettle(_ session: FormSession, within bound: () -> Bool = { true }) async -> Bool {
+    while let chain = session.watchTasks.values.first {
+        guard bound() else {
+            session.spec = nil
+            return false
+        }
+        await chain.task.value
+    }
+    return bound()
+}
+
 /// Waits until `condition` holds, yielding and then sleeping briefly between checks, for at most
 /// `timeout`. Returns whether it held, so a dropped watcher or action fails instead of hanging.
 @MainActor

@@ -7,13 +7,16 @@ import Testing
 @Suite("Watcher cascades: the run limit")
 @MainActor
 struct CascadeLimitTests {
-    /// Counts the runs of the `tick` host action until no watcher chain runs any more. Each run is a
-    /// main-actor task, and in a full run every other suite shares the main actor, so the loops
-    /// below run against a configured limit of a few dozen runs; the default is checked directly.
-    private static func runsUntilQuiet(_ session: FormSession, ticks: () -> Int, _ start: () -> Void) async -> (runs: Int, settled: Bool) {
+    /// Counts the runs of the `tick` host action until no watcher chain runs any more
+    /// (``watchersSettle(_:within:)``: no deadline, so independent of how busy the main actor is),
+    /// and whether that happened within `limit` runs (past them the cascade is ended and this
+    /// fails, so a broken limit fails instead of hanging). Each run is a main-actor task, and in a
+    /// full run every other suite shares the main actor, so the loops below run against a
+    /// configured limit of a few dozen runs; the default is checked directly.
+    private static func runsUntilQuiet(_ session: FormSession, limit: Int, ticks: () -> Int, _ start: () -> Void) async -> (runs: Int, settled: Bool) {
         let before = ticks()
         start()
-        let settled = await eventually(timeout: .seconds(300)) { session.watchTasks.isEmpty }
+        let settled = await watchersSettle(session) { ticks() - before <= limit }
         return (ticks() - before, settled)
     }
 
@@ -46,7 +49,7 @@ struct CascadeLimitTests {
         let session = FormSession(spec: Self.churnSpec(), renderLimits: RenderLimits(maxCascadeRuns: 60), screenSemantics: true)
         var ticks = 0
         session.actions.register("tick") { _, _ in ticks += 1 }
-        let (runs, settled) = await Self.runsUntilQuiet(session, ticks: { ticks }) {
+        let (runs, settled) = await Self.runsUntilQuiet(session, limit: 60, ticks: { ticks }) {
             session.store.set([["id": "first", "route": "again"]], at: "/nav/path")
         }
         #expect(settled)
@@ -70,11 +73,11 @@ struct CascadeLimitTests {
         ], state: ["a": false, "b": false]), renderLimits: RenderLimits(maxCascadeRuns: 50), screenSemantics: true)
         var ticks = 0
         session.actions.register("tick") { _, _ in ticks += 1 }
-        let (runs, settled) = await Self.runsUntilQuiet(session, ticks: { ticks }) { session.store.set(true, at: "/a") }
+        let (runs, settled) = await Self.runsUntilQuiet(session, limit: 50, ticks: { ticks }) { session.store.set(true, at: "/a") }
         #expect(settled)
         #expect(runs == 50, "\(runs)")
         // The session stays usable: user input starts a new cascade with its own budget.
-        let (more, settledAgain) = await Self.runsUntilQuiet(session, ticks: { ticks }) { session.store.set(.string("typed"), at: "/a") }
+        let (more, settledAgain) = await Self.runsUntilQuiet(session, limit: 50, ticks: { ticks }) { session.store.set(.string("typed"), at: "/a") }
         #expect(settledAgain)
         #expect(more == 50, "\(more)")
         #if DEBUG
@@ -101,7 +104,8 @@ struct CascadeLimitTests {
             if count < Double(steps) { session.store.set(.number(count + 1), at: "/counter") }
         }
         session.store.set(1, at: "/counter")
-        let reached = await eventually(timeout: .seconds(300)) { session.store.peek(at: "/counter") == .number(Double(steps)) }
+        #expect(await watchersSettle(session))
+        let reached = session.store.peek(at: "/counter") == .number(Double(steps))
         #expect(reached, "stopped at \(String(describing: session.store.peek(at: "/counter")))")
         #if DEBUG
         #expect(session.exhaustedCascades == 0)
@@ -126,7 +130,7 @@ struct CascadeLimitTests {
         #if DEBUG
         #expect(session.planBuilds == builds, "the plan doesn't depend on the cascade limit")
         #endif
-        let (runs, settled) = await Self.runsUntilQuiet(session, ticks: { ticks }) {
+        let (runs, settled) = await Self.runsUntilQuiet(session, limit: 7, ticks: { ticks }) {
             session.store.set([["id": "first", "route": "again"]], at: "/nav/path")
         }
         #expect(settled)
@@ -151,8 +155,9 @@ struct CascadeLimitTests {
         var seenAt: Double?
         session.store.set(1, at: "/counter")
         DispatchQueue.main.async { seenAt = session.store.peek(at: "/counter")?.doubleValue }
-        // Other suites share the main actor in a full run (some hold it for many seconds).
-        #expect(await eventually(timeout: .seconds(300)) { session.store.peek(at: "/counter") == 150 })
+        // Other suites share the main actor in a full run (some hold it for many seconds): no deadline.
+        #expect(await watchersSettle(session))
+        #expect(session.store.peek(at: "/counter") == 150)
         #expect((seenAt ?? 150) < 150, "the main queue ran at \(String(describing: seenAt))")
     }
 }

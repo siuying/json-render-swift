@@ -205,15 +205,15 @@ struct NavigationRoundOneTests {
 
     // MARK: 7. Watcher cascades
 
-    /// The number of commits after `start` once no watcher chain runs any more (a chain that
-    /// commits starts the next one before it ends, so the session has a running chain until the
-    /// cascade is over), and whether that happened. Independent of how busy the main actor is.
-    private static func commitsUntilQuiet(_ session: FormSession, _ start: () -> Void) async -> (commits: Int, settled: Bool) {
+    /// The number of commits after `start` once no watcher chain runs any more
+    /// (``watchersSettle(_:within:)``: no deadline, so independent of how busy the main actor is),
+    /// and whether the cascade ended within `limit` commits (past them, it is ended and this fails).
+    private static func commitsUntilQuiet(_ session: FormSession, limit: Int = .max, _ start: () -> Void) async -> (commits: Int, settled: Bool) {
         var commits = 0
         let observer = session.store.addObserver { _ in commits += 1 }
         defer { session.store.removeObserver(observer) }
         start()
-        let settled = await eventually(timeout: .seconds(120)) { session.watchTasks.isEmpty }
+        let settled = await watchersSettle(session) { commits <= limit }
         return (commits, settled)
     }
 
@@ -230,7 +230,7 @@ struct NavigationRoundOneTests {
             "sheet": ["type": "Sheet", "props": ["isPresented": ["$bindState": "/ui/sheet"]], "children": ["t"]],
             "t": ["type": "Text", "props": ["content": "t"]],
         ], state: ["ui": ["sheet": false]]), renderLimits: RenderLimits(maxCascadeRuns: 32), screenSemantics: true)
-        let (commits, settled) = await Self.commitsUntilQuiet(session) { session.store.set(true, at: "/ui/sheet") }
+        let (commits, settled) = await Self.commitsUntilQuiet(session, limit: 1 + 32) { session.store.set(true, at: "/ui/sheet") }
         #expect(settled)
         #expect(commits <= 1 + 32, "\(commits)")
     }
@@ -243,11 +243,12 @@ struct NavigationRoundOneTests {
             "a": ["type": "Text", "props": ["content": "a"], "watch": ["/a": ["action": "setState", "params": ["statePath": "/b", "value": toggle("/b")]]]],
             "b": ["type": "Text", "props": ["content": "b"], "watch": ["/b": ["action": "setState", "params": ["statePath": "/a", "value": toggle("/a")]]]],
         ], state: ["a": false, "b": false]), renderLimits: RenderLimits(maxCascadeRuns: 32), screenSemantics: true)
-        let (commits, settled) = await Self.commitsUntilQuiet(session) { session.store.set(true, at: "/a") }
+        let (commits, settled) = await Self.commitsUntilQuiet(session, limit: 1 + 32) { session.store.set(true, at: "/a") }
         #expect(settled)
         #expect(commits <= 1 + 32, "\(commits)")
         // A new external change starts a new cascade.
-        let (more, _) = await Self.commitsUntilQuiet(session) { session.store.set(.string("x"), at: "/a") }
+        let (more, settledAgain) = await Self.commitsUntilQuiet(session, limit: 1 + 32) { session.store.set(.string("x"), at: "/a") }
+        #expect(settledAgain)
         #expect(more > 1)
     }
 
@@ -272,7 +273,9 @@ struct NavigationRoundOneTests {
             if ticks == 1 { session.store.set(1, at: "/s0") }
         }
         session.store.set(true, at: "/go")
-        let reached = await eventually(timeout: .seconds(120)) { session.store.peek(at: "/s\(length)") == 1 }
+        // Every run of the cascade is a watcher chain: once none runs, it is over.
+        #expect(await watchersSettle(session))
+        let reached = session.store.peek(at: "/s\(length)") == 1
         let last = (0...length).last { session.store.peek(at: "/s\($0)") == 1 }
         #expect(reached, "reached /s\(String(describing: last)), ticks \(ticks)")
         #expect(ticks == 200)

@@ -89,10 +89,13 @@ struct NavigationStreamingTests {
             "again": ["type": "Text", "props": ["content": "again"], "watch": ["/nav/path": ["action": "push", "params": ["route": "detail"]]]],
         ]), screenSemantics: true)
         await session.perform("push", params: ["route": "detail"])
-        // One push per scheduling round of the main actor, which other suites share in a full run.
-        #expect(await eventually(timeout: .seconds(120)) { session.store.peek(at: "/nav/path")?.arrayValue?.count == NavigationElements.maxPathLength })
+        // One push per run; the loop ends once no watcher chain runs (``watchersSettle(_:within:)``:
+        // no deadline, so a main actor other suites hold only makes it slower). A path past its
+        // maximum length ends the wait at once, and fails.
+        let length = { session.store.peek(at: "/nav/path")?.arrayValue?.count ?? 0 }
+        #expect(await watchersSettle(session) { length() <= NavigationElements.maxPathLength })
         for _ in 0..<50 { await Task.yield() }
-        #expect(session.store.peek(at: "/nav/path")?.arrayValue?.count == NavigationElements.maxPathLength)
+        #expect(length() == NavigationElements.maxPathLength)
     }
 
     /// Sheets presenting sheets, stacks in stacks, tabs in tabs: depth is bounded by the limits,
