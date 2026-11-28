@@ -1,8 +1,11 @@
 import SwiftUI
 
-/// Bounds on how much of a spec a ``FormSession`` renders and runs, so a hostile or runaway
-/// spec (deep nesting, huge child lists, or keys shared by many parents that multiply into huge
-/// trees) cannot exhaust the stack or stall layout, validation or watchers.
+/// Bounds on how much of a spec a ``FormSession`` renders and runs: how many element instances
+/// render, how deep they nest, and how many watcher runs one change sets off, so a hostile or
+/// runaway spec (deep nesting, huge child lists, or keys shared by many parents that multiply
+/// into huge trees) cannot exhaust the stack or make that work grow past them. They cap counts
+/// and depth, not time: laying out what renders, a validation check or a watcher's handler can
+/// still take long.
 ///
 /// The limits are traversal ceilings: they decide which elements render, not how long layout
 /// takes. Deep nesting of alternating `HStack`/`VStack` can still lay out slowly within them

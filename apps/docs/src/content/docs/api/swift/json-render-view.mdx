@@ -213,7 +213,7 @@ public struct RenderLimits: Sendable, Hashable {
 }
 ```
 
-Bounds on how much of a spec a session renders and runs, so a hostile or runaway spec (deep nesting, huge child lists, keys shared by many parents) can't exhaust the stack or stall layout, validation or watchers.
+Bounds on how much of a spec a session renders and runs: how many element instances render, how deep they nest, and how many watcher runs one change sets off. A hostile or runaway spec (deep nesting, huge child lists, keys shared by many parents) can't exhaust the stack or make that work grow past them. The limits cap counts and depth, not time: laying out what renders, a `pattern` check or a watcher's handler can still take long. [Resource bounds](/json-render-swift/screens/hosting/#resource-bounds) lists what the library bounds and what it doesn't.
 
 | Member | Default | Description |
 |---|---|---|
