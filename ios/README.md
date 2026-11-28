@@ -14,10 +14,12 @@ An iOS 26 SwiftUI app with three modes, switched with the tab bar:
 In every mode, follow-up prompts edit the current spec. Offline examples and recorded streams work
 without an API key.
 
-![Registration](../docs/screenshots/02-registration.png)
-![Invoice](../docs/screenshots/document-invoice.png)
-![Dashboard screen](../docs/screenshots/screens-mode-dashboard.png)
-![Tabbed app running full screen](../docs/screenshots/screens-mode-app.png)
+<p>
+  <img src="../docs/screenshots/02-registration.png" width="190" alt="Form mode: the registration form">
+  <img src="../docs/screenshots/document-invoice.png" width="190" alt="Document mode: the invoice as a PDF page">
+  <img src="../docs/screenshots/screens-mode-dashboard.png" width="190" alt="Screens mode: the dashboard screen in the workspace">
+  <img src="../docs/screenshots/screens-mode-app.png" width="190" alt="Screens mode: the tabbed app running full screen">
+</p>
 
 ## Run
 
@@ -270,9 +272,12 @@ derived data folder, installs it, overrides the status bar (9:41) and takes:
 `WAIT` (seconds, default 3) is how long each launch renders before the screenshot.
 
 `scripts/mode-screenshots.sh <simulator-udid> [form|document|all]` does the same for the Form and Document
-modes and Settings: `docs/screenshots/01-empty.png` to `11-feedback.png`, `form-export-*.png` and
+modes and Settings: `docs/screenshots/01-empty.png` to `12-sales-review.png`, `form-export-*.png` and
 `document-*.png`, at full resolution, each from the launch arguments listed in the script. The two
 mid-stream shots are timed with `FORM_STREAM_WAIT` and `DOCUMENT_STREAM_WAIT` (seconds after launch).
+
+The repository README's header, `assets/header.png`, is composed from these screenshots by
+`assets/header.html`; the command that renders it is at the top of that file.
 
 ### Scripted demo (screen recordings)
 

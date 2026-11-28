@@ -64,6 +64,15 @@ struct OrderScreen: View {
 }
 ```
 
+Four of the screen fixtures in `fixtures/screens` (`tabbed-app`, `master-detail`, `drilldown`, `feed`):
+
+<p>
+  <img src="../../docs/screenshots/screens/tabbed-app.png" width="190" alt="A tabbed app: a Today list of articles above a tab bar with Home, Library and Profile">
+  <img src="../../docs/screenshots/screens/master-detail.png" width="190" alt="A contacts list that opens a detail screen">
+  <img src="../../docs/screenshots/screens/drilldown.png" width="190" alt="A Tasks list with an add button in the toolbar">
+  <img src="../../docs/screenshots/screens/feed.png" width="190" alt="A team feed of posts with like buttons">
+</p>
+
 ## Streaming from an LLM
 
 ```swift
