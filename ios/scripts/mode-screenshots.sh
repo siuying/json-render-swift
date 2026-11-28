@@ -3,7 +3,7 @@
 #
 #   ios/scripts/mode-screenshots.sh <simulator-udid> [form|document|all]
 #
-# - form: docs/screenshots/01-empty.png … 11-feedback.png and form-export-*.png.
+# - form: docs/screenshots/01-empty.png … 12-sales-review.png and form-export-*.png.
 # - document: docs/screenshots/document-*.png.
 #
 # Every shot is a launch of the app with the arguments listed next to it below (see
@@ -82,6 +82,8 @@ if [[ "$WHAT" == form || "$WHAT" == all ]]; then
   shoot 09-settings-claude.png "$WAIT" -settings -provider anthropic
   shoot 10-shipping.png "$WAIT" -example shipping-address
   shoot 11-feedback.png "$WAIT" -example feedback-survey
+  # Used by assets/header.html.
+  shoot 12-sales-review.png "$WAIT" -example sales-review
   shoot form-export-pdf.png "$WAIT" -example event-rsvp -submit-pdf
   shoot form-export-fillable.png "$WAIT" -example event-rsvp -submit-fillable
 fi
