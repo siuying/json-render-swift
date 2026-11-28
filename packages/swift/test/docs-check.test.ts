@@ -121,6 +121,35 @@ describe("docs example checker: formerly missed examples fail", () => {
   it("(h) unparseable JSON in a skipped block", () => {
     expect(check('"rating": { "type": "Rating", "props": { "label": "Overall" }, }', "swiftui", "skip (a host component)")[0]).toMatch(/^not JSON/);
   });
+
+  it("(i) a replace at a non-canonical array index, even when the item already holds the value", () => {
+    const base = { root: "t", elements: { t: text("Hi") }, state: { rows: ["same", "other"] } };
+    for (const path of ["/state/rows/0x", "/state/rows/01", "/state/rows/-"]) {
+      const { diagnostics } = applyPatches([{ op: "replace", path, value: "same" }], base);
+      expect(diagnostics.join("\n"), path).toContain(`line 1: replace: "${path.split("/").at(-1)}" in ${path} is not an array index (the parent is an array)`);
+    }
+    expect(applyPatches([{ op: "replace", path: "/state/rows/0", value: "same" }], base).diagnostics).toEqual([]);
+    expect(applyPatches([{ op: "add", path: "/state/rows/-", value: "new" }], base).diagnostics).toEqual([]);
+  });
+
+  it("(j) a write to an object key named - passes", () => {
+    const base = { root: "t", elements: { t: text("Hi") }, state: { flags: {} } };
+    expect(applyPatches([{ op: "add", path: "/state/flags/-", value: true }], base).diagnostics).toEqual([]);
+    const withKey = { ...base, state: { flags: { "-": false } } };
+    expect(applyPatches([{ op: "replace", path: "/state/flags/-", value: true }], withKey).diagnostics).toEqual([]);
+  });
+
+  it("(k) a malformed escaped one-line Spec(jsonString:) literal", () => {
+    const swift = 'let spec = try Spec(jsonString: "{\\"root\\": \\"form\\", \\"elements\\": [] }")';
+    const [literal] = swiftJsonLiterals(swift);
+    expect(literal?.directive.kind).toBe("snapshot");
+    expect(literal?.code).toBe('{"root": "form", "elements": [] }');
+    const failures = checkExample({ source: "test", code: literal!.code, catalog: "swiftui", directive: literal!.directive });
+    expect(failures.length).toBeGreaterThan(0);
+    const valid = 'let spec = try Spec(jsonString: "{\\"root\\":\\"t\\",\\"elements\\":{\\"t\\":{\\"type\\":\\"Text\\",\\"props\\":{\\"content\\":\\"Hi\\"},\\"children\\":[]}}}")';
+    const [ok] = swiftJsonLiterals(valid);
+    expect(checkExample({ source: "test", code: ok!.code, catalog: "swiftui", directive: ok!.directive })).toEqual([]);
+  });
 });
 
 describe("docs example checker: kinds", () => {

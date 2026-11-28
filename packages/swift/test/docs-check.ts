@@ -65,7 +65,7 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { createSpecStreamCompiler, getByPath, parseSpecStreamLine } from "@json-render/core";
+import { createSpecStreamCompiler, parseSpecStreamLine } from "@json-render/core";
 import { catalog, pdfCatalog, screenCatalog, validateSpecForCatalog } from "../src/index";
 import { navigationIssues } from "../src/navigation-validate";
 import { navigationComponentDefinitions, navigationPathEntry } from "../src/screen-navigation";
@@ -625,13 +625,64 @@ function deepEqual(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-/** The value at `path` after a write there (`-` reads the last array item). */
-function written(doc: unknown, path: string): unknown {
-  if (path.endsWith("/-")) {
-    const array = getByPath(doc, path.slice(0, -2));
-    return Array.isArray(array) ? array[array.length - 1] : undefined;
+/** A JSON Pointer's reference tokens, unescaped. */
+function pointerTokens(path: string): string[] {
+  return path === "" ? [] : path.slice(1).split("/").map((t) => t.replace(/~1/g, "/").replace(/~0/g, "~"));
+}
+
+/** An array index token as RFC 6901 writes it: no sign, no leading zero, nothing after the digits. */
+const ARRAY_INDEX = /^(0|[1-9][0-9]*)$/;
+
+/**
+ * The value at `path`, read by the actual type of each parent: an array item only by a canonical
+ * index token (`0x` and `01` name no item), an object member by its exact key (`-` included).
+ */
+function lookup(doc: unknown, path: string): { found: boolean; value?: unknown } {
+  let current = doc;
+  for (const token of pointerTokens(path)) {
+    if (Array.isArray(current)) {
+      if (!ARRAY_INDEX.test(token) || Number(token) >= current.length) return { found: false };
+      current = current[Number(token)];
+    } else if (isRecord(current) && Object.hasOwn(current, token)) {
+      current = current[token];
+    } else {
+      return { found: false };
+    }
   }
-  return getByPath(doc, path);
+  return { found: true, value: current };
+}
+
+/**
+ * Why `path` names no location `op` can write in `doc`, if it doesn't: a token below an array
+ * that isn't a canonical index (`-` only as the last token of an `add`, an append). Below an
+ * object any token is a key, `-` included.
+ */
+function arrayTokenIssue(doc: unknown, path: string, op: string): string | undefined {
+  const tokens = pointerTokens(path);
+  let current = doc;
+  for (const [index, token] of tokens.entries()) {
+    const last = index === tokens.length - 1;
+    if (Array.isArray(current)) {
+      if (last && token === "-" && op === "add") return undefined;
+      if (!ARRAY_INDEX.test(token)) return `"${token}" in ${path} is not an array index (the parent is an array)`;
+      current = current[Number(token)];
+    } else if (isRecord(current)) {
+      current = current[token];
+    } else {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+/** The value at `path` after a write there (`-` below an array reads its last item). */
+function written(doc: unknown, path: string): unknown {
+  const tokens = pointerTokens(path);
+  if (tokens.at(-1) === "-") {
+    const parent = lookup(doc, path.slice(0, -2)).value;
+    if (Array.isArray(parent)) return parent[parent.length - 1];
+  }
+  return lookup(doc, path).value;
 }
 
 /** Applies patch lines with core's stream compiler; returns the result and each line's diagnostics. */
@@ -649,9 +700,11 @@ export function applyPatches(lines: unknown[], base: Record_ = {}): { spec: Reco
     if (["add", "replace", "test"].includes(op) && !("value" in patch)) return diagnostics.push(`${at}: ${op} needs a value`);
     if (["move", "copy"].includes(op) && (typeof from !== "string" || !from.startsWith("/"))) return diagnostics.push(`${at}: ${op} needs a "from" pointer`);
     const before = structuredClone(compiler.getResult());
-    if (["replace", "remove"].includes(op) && getByPath(before, path) === undefined) return diagnostics.push(`${at}: ${op} of ${path}, which doesn't exist`);
-    if (["move", "copy"].includes(op) && getByPath(before, from as string) === undefined) return diagnostics.push(`${at}: ${op} from ${String(from)}, which doesn't exist`);
-    const expected = op === "move" || op === "copy" ? getByPath(before, from as string) : patch.value;
+    const tokenIssue = arrayTokenIssue(before, path, op) ?? (["move", "copy"].includes(op) ? arrayTokenIssue(before, from as string, "from") : undefined);
+    if (tokenIssue) return diagnostics.push(`${at}: ${op}: ${tokenIssue}`);
+    if (["replace", "remove"].includes(op) && !lookup(before, path).found) return diagnostics.push(`${at}: ${op} of ${path}, which doesn't exist`);
+    if (["move", "copy"].includes(op) && !lookup(before, from as string).found) return diagnostics.push(`${at}: ${op} from ${String(from)}, which doesn't exist`);
+    const expected = op === "move" || op === "copy" ? lookup(before, from as string).value : patch.value;
     try {
       compiler.push(`${text}\n`);
     } catch (error) {
@@ -802,24 +855,36 @@ export interface SwiftJsonLiteral {
   directive: Directive;
 }
 
+/** The content of an ordinary (escaped) Swift string literal, its escapes resolved. */
+function unescapeSwift(content: string): string {
+  const simple: Record<string, string> = { "0": "\0", "\\": "\\", t: "\t", n: "\n", r: "\r", '"': '"', "'": "'" };
+  return content.replace(/\\(u\{([0-9a-fA-F]{1,8})\}|.)/g, (all, escape: string, hex?: string) =>
+    hex !== undefined ? String.fromCodePoint(Number.parseInt(hex, 16)) : (simple[escape] ?? all),
+  );
+}
+
 /**
  * JSON literals in Swift code: string literals whose content starts with `{` or `[` — raw
- * `#"…"#` strings, and multi-line `"""…"""` strings (raw or without interpolation). A literal
- * passed to `Spec(jsonString:)` is a spec, one in `withArguments:` bridge-call data; any other is
+ * `#"…"#` strings, multi-line `"""…"""` strings (raw or without interpolation), and ordinary
+ * one-line `"…"` strings without interpolation (escapes resolved) that are passed to one of the
+ * calls below or hold an escaped quote. A literal passed to
+ * `Spec(jsonString:)` is a spec, one in `withArguments:` bridge-call data; any other is
  * classified like a fenced block.
  */
 export function swiftJsonLiterals(code: string): SwiftJsonLiteral[] {
   const literals: SwiftJsonLiteral[] = [];
   const lineAt = (index: number) => code.slice(0, index).split("\n").length;
-  const add = (content: string, start: number, raw: boolean) => {
+  const add = (content: string, start: number, raw: boolean, escaped = false) => {
     if (!/^\s*[[{]/.test(content)) return;
     if (!raw && content.includes("\\(")) return; // interpolated: not a literal
-    const json = raw ? content : content.replace(/\\(["\\])/g, "$1");
+    const json = raw ? content : escaped ? unescapeSwift(content) : content.replace(/\\(["\\])/g, "$1");
     // The code before the literal on its line decides what it is passed to.
     const before = code.slice(code.lastIndexOf("\n", start - 1) + 1, start);
     let kind: Kind | undefined;
     if (/Spec\(\s*jsonString:\s*$/.test(before)) kind = "snapshot";
     else if (/withArguments:/.test(before)) kind = "data";
+    // An ordinary string passed elsewhere is JSON only when it quotes something (`"[DONE]"` isn't).
+    if (escaped && !kind && !content.includes('\\"')) return;
     literals.push({ line: lineAt(start), code: json.trim(), directive: { ...noDirective, kind } });
   };
   const multi = /(#?)"""\n([\s\S]*?)\n[ \t]*"""\1/g;
@@ -832,7 +897,14 @@ export function swiftJsonLiterals(code: string): SwiftJsonLiteral[] {
   for (let m = single.exec(code); m; m = single.exec(code)) {
     if (taken.some(([s, e]) => m!.index >= s && m!.index < e)) continue;
     add(m[1] ?? "", m.index, true);
+    taken.push([m.index, m.index + m[0].length]);
   }
+  // Ordinary strings, in the code left once the raw and multi-line literals are blanked out (same
+  // length, so offsets and lines stay put).
+  let rest = code;
+  for (const [s, e] of taken) rest = rest.slice(0, s) + rest.slice(s, e).replace(/[^\n]/g, " ") + rest.slice(e);
+  const escaped = /"((?:[^"\\\n]|\\.)*)"/g;
+  for (let m = escaped.exec(rest); m; m = escaped.exec(rest)) add(m[1] ?? "", m.index, false, true);
   return literals;
 }
 
