@@ -102,7 +102,7 @@ share when the button is drawn; text is capped at 4,000 Unicode scalars. A share
 off). Each one has its own non-persistent data store; fixed HTML loads nothing over `http(s)` or `ws(s)` (a WebKit content
 rule list), and `allowedHosts` also blocks subresources from other hosts. A tapped link goes through the current
 `JSONRenderURLPolicy` (source `.webView`) and the `openURL` action instead of navigating, after the user confirms it
-when JavaScript is on.
+when the page runs JavaScript (only `url` pages can; fixed HTML never runs scripts).
 
 `Map` (`latitude`, `longitude`, `span`, `markers`, `interactive`, `style`, `height`, default 220 points) shows Apple Maps
 around a place with up to 100 markers, usually bound to state. It is a still preview unless `interactive`, `on.press`

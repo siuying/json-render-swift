@@ -314,9 +314,9 @@ What it may show is decided by the host's `JSONRenderWebViewPolicy` (see [Hostin
 
 - `url`: by default an `https` page with a host, from any host. Each redirect and frame is checked too.
 - `html`: at most 100,000 bytes. It loads with an `about:blank` base URL, so it can't reach files or app resources, and a content rule list blocks every `http`, `https`, `ws` and `wss` load: no images, styles, scripts, fonts, prefetches or remote frames. No frame of it goes anywhere but `about:blank` or `about:srcdoc`.
-- `url` with a host policy (`allowedHosts`): subresources from other hosts are blocked too.
-- JavaScript is off unless the host allows it.
-- A link tapped inside it doesn't navigate the web view. It goes through the host's current URL policy with the source `.webView`, and an allowed URL runs the `openURL` action (at most once a second, and only while the element is in the spec). With JavaScript on, the user confirms each link first.
+- `url` with a host policy (`allowedHosts`): subresources from other hosts are blocked too, matching the whole host (and port), and URLs with credentials are blocked.
+- Scripts in `html` never run. A `url` page runs JavaScript only when the host allows it.
+- A link tapped inside it doesn't navigate the web view. It goes through the host's current URL policy with the source `.webView`, and an allowed URL runs the `openURL` action (at most once a second, and only while the element is in the spec). When a page runs JavaScript, the user confirms each link first; a page whose link the user cancelled asks no more.
 - Its cookies, storage and cache are its own, in a non-persistent store; it never sees the app's.
 - It shows no link previews, popups, dialogs or file pickers, starts no downloads, and gets no camera, microphone, motion or location access.
 

@@ -1241,18 +1241,25 @@ source and about a literal `url` that is not `https`.
 `WebView` (`url` or `html`, `height`) wraps WebKit's SwiftUI `WebView(page)` around a `WebPage` built per element
 (`WebPageFactory`), rebuilt when the content or the policy's id changes. `JSONRenderWebViewPolicy`
 (`.jsonRenderWebViewPolicy(_:)`) decides which pages load: `https` with a host by default, `allowedHosts`, a closure, or
-`.disabled` (a placeholder, no `WebPage` at all); `allowsHTML` and `allowsJavaScript` opt in or out.
+`.disabled` (a placeholder, no `WebPage` at all); `allowsHTML` and `allowsJavaScript` opt in or out. JavaScript runs only on
+`url` pages (`WebViewComponent.runsJavaScript`): fixed `html` never runs scripts, since WebRTC and other script APIs can
+open connections a content rule list doesn't see.
 
 The page's configuration is fixed: `WKWebsiteDataStore.nonPersistent()` per page, `deviceSensorAuthorization` denying
-everything, `allowsContentJavaScript` from the policy (with JavaScript on, a document-start user script replaces
+everything, `allowsContentJavaScript` from `runsJavaScript` (with it on, a document-start user script replaces
 `navigator.geolocation` and makes `getUserMedia` / `getDisplayMedia` reject), and for `html` no subresource loads and an
 `about:blank` base URL. `WebContentRules` adds a content rule list, compiled once per rule set (identified by an FNV-1a
-hash of its JSON) and awaited before the `WebPage` exists, so nothing loads unprotected; a compile error is the failure
+hash of its JSON, concurrent first requests waiting on the one compile in flight) and awaited before the `WebPage` exists, so nothing loads unprotected; a compile error is the failure
 state. Fixed `html` blocks `^https?://` and `^wss?://`; a `url` page under `allowedHosts` blocks the same and then
-`ignore-previous-rules` for each host and its subdomains; other pages get none. Tapped links go to a `WebLinkRouter`
-the element updates on each render (context, current `JSONRenderURLPolicy`, whether JavaScript is on): it drops links
-once the element's lifetime ended or its key left the spec, throttles to one a second, asks the session's
-confirmation first when JavaScript is on, then the URL policy (`.webView`) and `openURL`. A `SilentDialogs` presenter
+`ignore-previous-rules` for each host and its subdomains, matching the whole authority (`host/` or `host:<digits>/`,
+subdomain labels without `/:@?#`), then blocks any URL with `@` in its authority again; other pages get none. The
+navigation policy refuses URLs with credentials too. Tapped links go to the page's `WebPageLinks`, created with each
+`WebPage` and invalidated when the page is replaced or its view disappears (withdrawing its pending confirmation with
+`FormSession.cancelConfirmation(_:)`). It reads the element's `WebLinkRouter`, updated on each render (context, current
+`JSONRenderURLPolicy`): it drops links once the page is invalid, the element's lifetime ended or its key left the spec,
+throttles to one a second, and when the page runs JavaScript asks `requestConfirmationIfIdle` (which never replaces a
+pending confirmation; the link is dropped then). A cancelled confirmation mutes the page for its lifetime. Then the URL
+policy (`.webView`) and `openURL`. A `SilentDialogs` presenter
 drops alerts and cancels confirms, prompts and file pickers; the SwiftUI view turns off link previews, back/forward
 gestures and element fullscreen.
 
@@ -1261,7 +1268,7 @@ flowchart TD
     action["navigation action"] --> dl{"download, or no URL?"}
     dl -- yes --> cancel["cancel"]
     dl -- no --> link{"link activated?"}
-    link -- yes --> open["cancel; router: live element,<br/>≤ 1 per second, confirm if JS,<br/>current URL policy (.webView), openURL"]
+    link -- yes --> open["cancel; page links: live page and element,<br/>≤ 1 per second, confirm if JS (never replacing one),<br/>current URL policy (.webView), openURL"]
     link -- no --> win{"new window or form?"}
     win -- yes --> cancel
     win -- no --> blank{"about:blank / about:srcdoc?"}
