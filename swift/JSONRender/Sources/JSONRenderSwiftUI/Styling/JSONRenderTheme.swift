@@ -5,8 +5,8 @@ import UIKit
 import AppKit
 #endif
 
-/// The values behind the `swiftui-screen` style tokens: spacing in points, corner radii and
-/// semantic colours. Install a custom theme with ``SwiftUI/View/jsonRenderTheme(_:)``:
+/// The values behind the `swiftui-screen` style tokens: spacing in points, corner radii, border
+/// widths, shadows and semantic colours. Install a custom theme with ``SwiftUI/View/jsonRenderTheme(_:)``:
 ///
 /// ```swift
 /// var theme = JSONRenderTheme()
@@ -25,16 +25,43 @@ public struct JSONRenderTheme: Sendable, Hashable {
     /// Colour per token. Defaults: the primary/secondary label colours, the accent colour,
     /// green/orange/red for success/warning/danger, and the system background levels.
     public var colors: TokenValues<ColorToken, Color>
+    /// Border width per token, in points. Defaults: thin 1, regular 2, thick 4.
+    public var borderWidth: TokenValues<BorderWidthToken, CGFloat>
+    /// Shadow per token. Defaults: none draws nothing; sm, md and lg are black at 10%, 14% and
+    /// 18% opacity with blur radii 2, 6 and 12 and downward offsets 1, 3 and 6.
+    public var shadows: TokenValues<ShadowToken, Shadow>
 
     /// A theme; each token set defaults to the standard values.
     public init(
         spacing: TokenValues<SpacingToken, CGFloat> = Self.defaultSpacing,
         cornerRadius: TokenValues<CornerRadiusToken, CGFloat> = Self.defaultCornerRadius,
-        colors: TokenValues<ColorToken, Color> = Self.defaultColors
+        colors: TokenValues<ColorToken, Color> = Self.defaultColors,
+        borderWidth: TokenValues<BorderWidthToken, CGFloat> = Self.defaultBorderWidth,
+        shadows: TokenValues<ShadowToken, Shadow> = Self.defaultShadows
     ) {
         self.spacing = spacing
         self.cornerRadius = cornerRadius
         self.colors = colors
+        self.borderWidth = borderWidth
+        self.shadows = shadows
+    }
+
+    /// A drop shadow: colour, blur radius and offset in points (positive `y` is downward).
+    public struct Shadow: Sendable, Hashable {
+        public var color: Color
+        public var radius: CGFloat
+        public var x: CGFloat
+        public var y: CGFloat
+
+        public init(color: Color, radius: CGFloat, x: CGFloat = 0, y: CGFloat = 0) {
+            self.color = color
+            self.radius = radius
+            self.x = x
+            self.y = y
+        }
+
+        /// No shadow.
+        public static let none = Shadow(color: .clear, radius: 0)
     }
 
     /// The default theme.
@@ -79,11 +106,57 @@ public struct JSONRenderTheme: Sendable, Hashable {
         }
     }
 
+    /// The default border widths.
+    public static let defaultBorderWidth = TokenValues<BorderWidthToken, CGFloat> { token in
+        switch token {
+        case .thin: 1
+        case .regular: 2
+        case .thick: 4
+        }
+    }
+
+    /// The default shadows.
+    public static let defaultShadows = TokenValues<ShadowToken, Shadow> { token in
+        switch token {
+        case .none: .none
+        case .sm: Shadow(color: .black.opacity(0.10), radius: 2, y: 1)
+        case .md: Shadow(color: .black.opacity(0.14), radius: 6, y: 3)
+        case .lg: Shadow(color: .black.opacity(0.18), radius: 12, y: 6)
+        }
+    }
+
     /// The shape a corner radius token rounds to.
-    func shape(_ token: CornerRadiusToken) -> AnyShape {
-        token == .full
-            ? AnyShape(Capsule())
-            : AnyShape(RoundedRectangle(cornerRadius: max(0, cornerRadius[token]), style: .continuous))
+    func shape(_ token: CornerRadiusToken) -> ElementShape {
+        token == .full ? .capsule : .rounded(cornerRadius[token])
+    }
+}
+
+/// The shape an element's corner radius gives its background, border and clip: a rounded
+/// rectangle (radius 0 is a plain rectangle) or a capsule. Insettable, so a border stroke stays
+/// inside the element's bounds.
+struct ElementShape: InsettableShape {
+    /// The corner radius in points; `nil` for a capsule.
+    var radius: CGFloat?
+    var inset: CGFloat = 0
+
+    static let capsule = ElementShape(radius: nil)
+    static let rectangle = ElementShape(radius: 0)
+    static func rounded(_ radius: CGFloat) -> ElementShape {
+        ElementShape(radius: radius.isFinite ? max(0, radius) : nil)
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let rect = rect.insetBy(dx: inset, dy: inset)
+        guard rect.width > 0, rect.height > 0 else { return Path() }
+        guard let radius else { return Capsule().path(in: rect) }
+        if radius <= inset { return Path(rect) }
+        return RoundedRectangle(cornerRadius: radius - inset, style: .continuous).path(in: rect)
+    }
+
+    func inset(by amount: CGFloat) -> ElementShape {
+        var shape = self
+        shape.inset += amount
+        return shape
     }
 }
 

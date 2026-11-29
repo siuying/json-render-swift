@@ -354,11 +354,62 @@ describe("style modifiers", () => {
       { foreground: "red" },
       { cornerRadius: 8 },
       { frame: { maxWidth: "infinity" } },
-      { frame: { width: 100 } },
+      { frame: { width: "fill" } },
       { opacity: 2 },
     ]) {
       const result = text(props);
       expect(result.issues.length, JSON.stringify(props)).toBeGreaterThan(0);
+    }
+  });
+
+  it("accept borders, shadows, fixed sizes, aspect ratios and offsets", () => {
+    for (const props of [
+      { border: "secondary" },
+      { border: { color: "accent", width: "thick" } },
+      { border: { width: 1.5 } },
+      { border: { color: "danger" }, cornerRadius: "full" },
+      { shadow: "none" },
+      { shadow: "md", cornerRadius: "lg", background: "surface" },
+      { frame: { width: 64, height: 64 } },
+      { frame: { width: 0, minHeight: 20, maxHeight: "fill" } },
+      { aspectRatio: 1 },
+      { aspectRatio: 1.78 },
+      { aspectRatio: { ratio: 0.75, contentMode: "fill" } },
+      { offset: { x: 4, y: -8 } },
+      { offset: { y: "sm" } },
+      { border: null, shadow: null, aspectRatio: null, offset: null },
+      { shadow: { $cond: { $state: "/raised" }, $then: "lg", $else: "none" } },
+    ]) {
+      expect(text(props).issues, JSON.stringify(props)).toEqual([]);
+    }
+  });
+
+  it("reject unknown border, shadow and ratio values and out-of-range sizes", () => {
+    for (const props of [
+      { border: "red" },
+      { border: "#ccc" },
+      { border: { color: "grey" } },
+      { border: { width: "hairline" } },
+      { border: { width: 21 } },
+      { border: { width: -1 } },
+      { border: { color: "accent", style: "dashed" } },
+      { border: 1 },
+      { shadow: "xl" },
+      { shadow: true },
+      { shadow: { radius: 4 } },
+      { frame: { width: -1 } },
+      { frame: { height: 10_001 } },
+      { aspectRatio: 0 },
+      { aspectRatio: 20 },
+      { aspectRatio: "16:9" },
+      { aspectRatio: { contentMode: "fill" } },
+      { aspectRatio: { ratio: 1, contentMode: "stretch" } },
+      { offset: 4 },
+      { offset: { x: 5000 } },
+      { offset: { x: "huge" } },
+      { offset: { z: 1 } },
+    ]) {
+      expect(text(props).valid, JSON.stringify(props)).toBe(false);
     }
   });
 

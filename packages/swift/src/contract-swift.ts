@@ -13,8 +13,14 @@ import {
   alignmentTokens,
   animationDurationRange,
   animationTokens,
+  aspectRatioRange,
+  borderWidthRange,
+  borderWidthTokens,
   colorTokens,
   cornerRadiusTokens,
+  frameSizeRange,
+  offsetRange,
+  shadowTokens,
   spacingTokens,
   styleModifierNames,
   styleModifierProps,
@@ -109,6 +115,16 @@ enum GeneratedContract {
     static let alignmentTokens: [String] = ${list(alignmentTokens)}
     static let animationTokens: [String] = ${list(animationTokens)}
     static let transitionTokens: [String] = ${list(transitionTokens)}
+    static let borderWidthTokens: [String] = ${list(borderWidthTokens)}
+    static let shadowTokens: [String] = ${list(shadowTokens)}
+    /// Bounds of a frame's fixed \`width\` and \`height\`, in points.
+    static let frameSize: ClosedRange<Double> = ${frameSizeRange.min}...${frameSizeRange.max}
+    /// Bounds of a border width in points.
+    static let borderWidth: ClosedRange<Double> = ${borderWidthRange.min}...${borderWidthRange.max}
+    /// Bounds of an aspect ratio.
+    static let aspectRatio: ClosedRange<Double> = ${aspectRatioRange.min}...${aspectRatioRange.max}
+    /// Bounds of an offset along each axis, in points.
+    static let offset: ClosedRange<Double> = ${offsetRange.min}...${offsetRange.max}
     /// Bounds of an \`animation\` duration, in seconds.
     static let animationDuration: ClosedRange<Double> = ${animationDurationRange.min}...${animationDurationRange.max}
 

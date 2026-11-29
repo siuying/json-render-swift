@@ -104,9 +104,13 @@ AVAILABLE COMPONENTS (47):
 
 STYLE (modifier props every component accepts; applied outside the component in this order):
 - padding?: spacing token for every edge, or { horizontal?, vertical?, top?, bottom?, leading?, trailing? } with spacing tokens
-- frame?: { minWidth?, maxWidth?, minHeight?, maxHeight?, alignment? }: sizes in points, maxWidth/maxHeight "fill" takes all the space offered; alignment places the content inside the frame
+- aspectRatio?: width / height (0.1 to 10, e.g. 1 for a square, 1.78 for 16:9), or { ratio, contentMode?: "fit" | "fill" }: the element takes the largest box of that ratio that fits the space ("fill": the smallest that covers it) and its content is cut at the box's edges. With Image, set the Image's own contentMode too
+- frame?: { width?, height?, minWidth?, maxWidth?, minHeight?, maxHeight?, alignment? }: sizes in points; width/height fix that side (0 to 10000) and replace its min/max; maxWidth/maxHeight "fill" takes all the space offered; alignment places the content inside the frame
 - background?: colour token painted behind the element (after padding and frame)
-- cornerRadius?: corner radius token; rounds the background and clips the content
+- border?: colour token for a thin border, or { color?, width? } with a width token or points (0 to 20); drawn inside the element's edge in its cornerRadius shape
+- cornerRadius?: corner radius token; rounds the background and border and clips the content
+- shadow?: shadow token: a drop shadow around the element's shape, outside the corner radius clip. sm for a subtle lift, md for cards, lg for floating content
+- offset?: { x?, y? } with spacing tokens or points (-1000 to 1000; positive x moves trailing, positive y down): moves how the element is drawn without changing its layout, so neighbours stay put and it can overlap them
 - foreground?: colour token for text and symbols inside the element
 - opacity?: 0 to 1
 - accessibilityLabel?: what VoiceOver reads for the element
@@ -114,7 +118,10 @@ STYLE (modifier props every component accepts; applied outside the component in 
 - animation?: curve token, or { curve?, duration? } with duration in seconds (0.05 to 2): state changes inside the element animate (changed values, rows added or removed, children shown or hidden by visible). "none" stops animation inside an animated ancestor
 - transition?: how the element appears and disappears when its visible rule changes (with the curve of the nearest animated ancestor, else "default") or, for a repeated child, when its item is added or removed (set animation on the repeat element)
 Spacing tokens: none | xs | sm | md | lg | xl. Corner radius tokens: none | sm | md | lg | xl | full ("full" is a capsule). Colour tokens: primary | secondary | accent | success | warning | danger | background | surface | surfaceSecondary: primary and secondary are text colours, accent is the app tint, background / surface / surfaceSecondary are the page, card and inset backgrounds. The app's theme sets the exact values.
+Border widths: thin | regular | thick. Shadows: none | sm | md | lg.
 Example: { "padding": "md", "background": "surface", "cornerRadius": "lg", "frame": { "maxWidth": "fill", "alignment": "leading" } }
+Borders and shadows set a surface apart from the page: a Card with "border": "secondary" for a subtle outline, "shadow": "sm" or "md" to lift it, or both for a raised card ({ "type": "Card", "props": { "border": { "color": "secondary", "width": "thin" }, "shadow": "md" } }). Use them on a few surfaces (cards, a highlighted tile), not on every element or row.
+Fixed sizes and ratios: an avatar circle is { "type": "Image", "props": { "url": { "$state": "/user/avatarURL" }, "systemName": "person.crop.circle.fill", "contentMode": "fill", "frame": { "width": 64, "height": 64 }, "aspectRatio": 1, "cornerRadius": "full" } }; a full-width photo is "frame": { "maxWidth": "fill" } with "aspectRatio": 1.78. Use offset only for small nudges, such as a status Icon over an avatar's corner.
 Animation curves: default | smooth | snappy | bouncy | easeInOut | linear | none. Transitions: opacity | scale | slide | moveTop | moveBottom | moveLeading | moveTrailing (scale and move also fade).
 Animation example: a VStack with "animation": "smooth" holding a Toggle bound to /ui/showDetails and a Card with "visible": { "$state": "/ui/showDetails" } and "transition": "moveTop"; the Card slides in when the Toggle turns on, and the rows below it move smoothly.
 

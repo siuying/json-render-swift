@@ -18,8 +18,11 @@
         "url": { "$state": "/user/avatarURL" },
         "systemName": "person.crop.circle.fill",
         "contentMode": "fill",
-        "frame": { "minWidth": 96, "maxWidth": 96, "minHeight": 96, "maxHeight": 96 },
+        "frame": { "width": 96, "height": 96 },
+        "aspectRatio": 1,
+        "border": { "color": "background", "width": "thick" },
         "cornerRadius": "full",
+        "shadow": "sm",
         "foreground": "accent",
         "accessibilityLabel": "Profile photo"
       },
@@ -27,7 +30,7 @@
     },
     "avatar-status": {
       "type": "Icon",
-      "props": { "name": "checkmark.seal.fill", "style": "title2", "foreground": "success", "accessibilityLabel": "Verified" },
+      "props": { "name": "checkmark.seal.fill", "style": "title2", "foreground": "success", "offset": { "x": 4, "y": 4 }, "accessibilityLabel": "Verified" },
       "children": []
     },
     "name": {
@@ -44,7 +47,7 @@
     },
     "badge-pro": { "type": "Badge", "props": { "label": "Pro", "tone": "accent" }, "children": [] },
     "badge-team": { "type": "Badge", "props": { "label": { "$template": "${/user/teamSize} teammates" }, "tone": "secondary" }, "children": [] },
-    "about": { "type": "Card", "props": {}, "children": ["about-title", "about-text"] },
+    "about": { "type": "Card", "props": { "border": "secondary", "shadow": "md" }, "children": ["about-title", "about-text"] },
     "about-title": { "type": "Text", "props": { "content": "About", "style": "headline" }, "children": [] },
     "about-text": {
       "type": "Markdown",

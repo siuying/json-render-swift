@@ -18,6 +18,18 @@ public enum ColorToken: String, CaseIterable, Sendable {
     case primary, secondary, accent, success, warning, danger, background, surface, surfaceSecondary
 }
 
+/// Border width tokens of the `swiftui-screen` catalog (`border.width`). Points come from
+/// ``JSONRenderTheme/borderWidth``.
+public enum BorderWidthToken: String, CaseIterable, Sendable {
+    case thin, regular, thick
+}
+
+/// Shadow tokens of the `swiftui-screen` catalog (`shadow`). Colour, blur radius and offset come
+/// from ``JSONRenderTheme/shadows``; ``none`` draws no shadow.
+public enum ShadowToken: String, CaseIterable, Sendable {
+    case none, sm, md, lg
+}
+
 /// Two-dimensional alignment values (`ZStack`, `Grid`, `frame.alignment`).
 enum AlignmentToken: String, CaseIterable {
     case topLeading, top, topTrailing, leading, center, trailing, bottomLeading, bottom, bottomTrailing

@@ -835,14 +835,18 @@ enum GeneratedContract {
     ]
 
     /// The screen style modifier props, in application order.
-    static let styleModifierOrder: [String] = ["padding", "frame", "background", "cornerRadius", "foreground", "opacity", "accessibilityLabel", "accessibilityHidden", "animation", "transition"]
+    static let styleModifierOrder: [String] = ["padding", "aspectRatio", "frame", "background", "border", "cornerRadius", "shadow", "offset", "foreground", "opacity", "accessibilityLabel", "accessibilityHidden", "animation", "transition"]
 
     /// The screen style modifier props and the string values each accepts.
     static let styleModifiers: [String: Set<String>] = [
         "padding": ["none", "xs", "sm", "md", "lg", "xl"],
+        "aspectRatio": [],
         "frame": [],
         "background": ["primary", "secondary", "accent", "success", "warning", "danger", "background", "surface", "surfaceSecondary"],
+        "border": ["primary", "secondary", "accent", "success", "warning", "danger", "background", "surface", "surfaceSecondary"],
         "cornerRadius": ["none", "sm", "md", "lg", "xl", "full"],
+        "shadow": ["none", "sm", "md", "lg"],
+        "offset": [],
         "foreground": ["primary", "secondary", "accent", "success", "warning", "danger", "background", "surface", "surfaceSecondary"],
         "opacity": [],
         "accessibilityLabel": [],
@@ -861,12 +865,26 @@ enum GeneratedContract {
             "leading": ["none", "xs", "sm", "md", "lg", "xl"],
             "trailing": ["none", "xs", "sm", "md", "lg", "xl"],
         ],
+        "aspectRatio": [
+            "ratio": [],
+            "contentMode": ["fit", "fill"],
+        ],
         "frame": [
+            "width": [],
+            "height": [],
             "minWidth": [],
             "maxWidth": ["fill"],
             "minHeight": [],
             "maxHeight": ["fill"],
             "alignment": ["topLeading", "top", "topTrailing", "leading", "center", "trailing", "bottomLeading", "bottom", "bottomTrailing"],
+        ],
+        "border": [
+            "color": ["primary", "secondary", "accent", "success", "warning", "danger", "background", "surface", "surfaceSecondary"],
+            "width": ["thin", "regular", "thick"],
+        ],
+        "offset": [
+            "x": ["none", "xs", "sm", "md", "lg", "xl"],
+            "y": ["none", "xs", "sm", "md", "lg", "xl"],
         ],
         "animation": [
             "curve": ["default", "smooth", "snappy", "bouncy", "easeInOut", "linear", "none"],
@@ -880,6 +898,16 @@ enum GeneratedContract {
     static let alignmentTokens: [String] = ["topLeading", "top", "topTrailing", "leading", "center", "trailing", "bottomLeading", "bottom", "bottomTrailing"]
     static let animationTokens: [String] = ["default", "smooth", "snappy", "bouncy", "easeInOut", "linear", "none"]
     static let transitionTokens: [String] = ["opacity", "scale", "slide", "moveTop", "moveBottom", "moveLeading", "moveTrailing"]
+    static let borderWidthTokens: [String] = ["thin", "regular", "thick"]
+    static let shadowTokens: [String] = ["none", "sm", "md", "lg"]
+    /// Bounds of a frame's fixed `width` and `height`, in points.
+    static let frameSize: ClosedRange<Double> = 0...10000
+    /// Bounds of a border width in points.
+    static let borderWidth: ClosedRange<Double> = 0...20
+    /// Bounds of an aspect ratio.
+    static let aspectRatio: ClosedRange<Double> = 0.1...10
+    /// Bounds of an offset along each axis, in points.
+    static let offset: ClosedRange<Double> = -1000...1000
     /// Bounds of an `animation` duration, in seconds.
     static let animationDuration: ClosedRange<Double> = 0.05...2
 

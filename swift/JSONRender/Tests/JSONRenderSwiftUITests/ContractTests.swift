@@ -48,6 +48,25 @@ struct ContractTests {
         #expect(frame["alignment"] == AlignmentToken.names)
         #expect(frame["maxWidth"] == ["fill"])
         #expect(frame["maxHeight"] == ["fill"])
+        #expect(frame["width"] == [] && frame["height"] == [])
+        #expect(GeneratedContract.styleModifiers["border"] == ColorToken.names)
+        let border = GeneratedContract.styleModifierFields["border"] ?? [:]
+        #expect(border.keys.sorted() == ElementStyle.borderKeys.sorted())
+        #expect(border["color"] == ColorToken.names)
+        #expect(border["width"] == BorderWidthToken.names)
+        #expect(GeneratedContract.styleModifiers["shadow"] == ShadowToken.names)
+        let aspectRatio = GeneratedContract.styleModifierFields["aspectRatio"] ?? [:]
+        #expect(aspectRatio.keys.sorted() == ElementStyle.aspectRatioKeys.sorted())
+        #expect(aspectRatio["contentMode"] == ["fit", "fill"])
+        let offset = GeneratedContract.styleModifierFields["offset"] ?? [:]
+        #expect(offset.keys.sorted() == ElementStyle.offsetKeys.sorted())
+        #expect(offset.values.allSatisfy { $0 == SpacingToken.names })
+        #expect(BorderWidthToken.allCases.map(\.rawValue) == GeneratedContract.borderWidthTokens)
+        #expect(ShadowToken.allCases.map(\.rawValue) == GeneratedContract.shadowTokens)
+        #expect(GeneratedContract.frameSize == 0...Double(ElementStyle.maxDimension))
+        #expect(GeneratedContract.borderWidth == 0...Double(ElementStyle.maxBorderWidth))
+        #expect(GeneratedContract.aspectRatio == ElementStyle.aspectRatioRange)
+        #expect(GeneratedContract.offset == -Double(ElementStyle.maxOffset)...Double(ElementStyle.maxOffset))
 
         #expect(SpacingToken.allCases.map(\.rawValue) == GeneratedContract.spacingTokens)
         #expect(CornerRadiusToken.allCases.map(\.rawValue) == GeneratedContract.cornerRadiusTokens)

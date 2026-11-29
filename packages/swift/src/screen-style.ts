@@ -3,8 +3,8 @@ import { z } from "zod";
 // =============================================================================
 // Screen style tokens and modifier props (the `swiftui-screen` catalog).
 //
-// Styling is a small fixed vocabulary: spacing, corner radius and semantic colour tokens,
-// plus a handful of modifier props every screen component accepts. The native renderer
+// Styling is a small fixed vocabulary: spacing, corner radius, border width, shadow and
+// semantic colour tokens, plus a handful of modifier props every screen component accepts. The native renderer
 // resolves tokens through a host-themeable `JSONRenderTheme`
 // (JSONRenderSwiftUI/Styling/JSONRenderTheme.swift).
 // =============================================================================
@@ -27,6 +27,12 @@ export const colorTokens = [
   "surface",
   "surfaceSecondary",
 ] as const;
+
+/** Border widths, thinnest first (`border.width`). */
+export const borderWidthTokens = ["thin", "regular", "thick"] as const;
+
+/** Drop shadows, from none to the strongest. */
+export const shadowTokens = ["none", "sm", "md", "lg"] as const;
 
 /** Two-dimensional alignment (ZStack, Grid, frame). */
 export const alignmentTokens = [
@@ -69,10 +75,24 @@ export const transitionTokens = [
 /** Bounds of an animation's `duration`, in seconds. */
 export const animationDurationRange = { min: 0.05, max: 2 } as const;
 
+/** Bounds of the frame's fixed `width` and `height`, in points. */
+export const frameSizeRange = { min: 0, max: 10_000 } as const;
+
+/** Bounds of a border width in points. */
+export const borderWidthRange = { min: 0, max: 20 } as const;
+
+/** Bounds of an aspect ratio (width / height). */
+export const aspectRatioRange = { min: 0.1, max: 10 } as const;
+
+/** Bounds of an offset along each axis, in points (negative moves up or towards leading). */
+export const offsetRange = { min: -1_000, max: 1_000 } as const;
+
 export const spacingToken = z.enum(spacingTokens);
 export const cornerRadiusToken = z.enum(cornerRadiusTokens);
 export const colorToken = z.enum(colorTokens);
 export const alignmentToken = z.enum(alignmentTokens);
+export const borderWidthToken = z.enum(borderWidthTokens);
+export const shadowToken = z.enum(shadowTokens);
 
 export const animationToken = z.enum(animationTokens);
 export const transitionToken = z.enum(transitionTokens);
@@ -102,8 +122,11 @@ const edgePadding = z.strictObject({
   trailing: spacingToken.nullish(),
 });
 
-/** min/max sizes in points; "fill" takes all the space offered. */
+/** Fixed and min/max sizes in points; "fill" takes all the space offered. */
+const fixedSize = z.number().min(frameSizeRange.min).max(frameSizeRange.max);
 const frame = z.strictObject({
+  width: fixedSize.nullish(),
+  height: fixedSize.nullish(),
   minWidth: z.number().nullish(),
   maxWidth: z.union([z.number(), z.literal("fill")]).nullish(),
   minHeight: z.number().nullish(),
@@ -111,16 +134,49 @@ const frame = z.strictObject({
   alignment: alignmentToken.nullish(),
 });
 
+/** A colour token (thin), or { color?, width? } with a width token or points. */
+const border = z.union([
+  colorToken,
+  z.strictObject({
+    color: colorToken.nullish(),
+    width: z
+      .union([
+        borderWidthToken,
+        z.number().min(borderWidthRange.min).max(borderWidthRange.max),
+      ])
+      .nullish(),
+  }),
+]);
+
+/** Width / height, or { ratio, contentMode? }. */
+const ratio = z.number().min(aspectRatioRange.min).max(aspectRatioRange.max);
+const aspectRatio = z.union([
+  ratio,
+  z.strictObject({ ratio, contentMode: z.enum(["fit", "fill"]).nullish() }),
+]);
+
+/** A spacing token or points along one axis. */
+const offsetLength = z.union([
+  spacingToken,
+  z.number().min(offsetRange.min).max(offsetRange.max),
+]);
+const offset = z.strictObject({ x: offsetLength.nullish(), y: offsetLength.nullish() });
+
 /**
  * Modifier props every screen component accepts. The renderer applies them in this order,
- * outside the component: padding, frame, background, cornerRadius (clips), foreground,
- * opacity, accessibility. `animation` and `transition` wrap the element as a whole.
+ * outside the component: padding, aspectRatio, frame, background, border, cornerRadius
+ * (clips), shadow, offset, foreground, opacity, accessibility. `animation` and `transition`
+ * wrap the element as a whole.
  */
 export const styleModifierProps = {
   padding: z.union([spacingToken, edgePadding]).nullish(),
+  aspectRatio: aspectRatio.nullish(),
   frame: frame.nullish(),
   background: colorToken.nullish(),
+  border: border.nullish(),
   cornerRadius: cornerRadiusToken.nullish(),
+  shadow: shadowToken.nullish(),
+  offset: offset.nullish(),
   foreground: colorToken.nullish(),
   opacity: z.number().min(0).max(1).nullish(),
   accessibilityLabel: z.string().nullish(),
@@ -139,9 +195,13 @@ export const styleModifierNames = Object.keys(
 /** How each modifier is described to the LLM. */
 export const styleModifierDescriptions: Record<StyleModifierName, string> = {
   padding: `spacing token for every edge, or { horizontal?, vertical?, top?, bottom?, leading?, trailing? } with spacing tokens`,
-  frame: `{ minWidth?, maxWidth?, minHeight?, maxHeight?, alignment? }: sizes in points, maxWidth/maxHeight "fill" takes all the space offered; alignment places the content inside the frame`,
+  aspectRatio: `width / height (${aspectRatioRange.min} to ${aspectRatioRange.max}, e.g. 1 for a square, 1.78 for 16:9), or { ratio, contentMode?: "fit" | "fill" }: the element takes the largest box of that ratio that fits the space ("fill": the smallest that covers it) and its content is cut at the box's edges. With Image, set the Image's own contentMode too`,
+  frame: `{ width?, height?, minWidth?, maxWidth?, minHeight?, maxHeight?, alignment? }: sizes in points; width/height fix that side (0 to ${frameSizeRange.max}) and replace its min/max; maxWidth/maxHeight "fill" takes all the space offered; alignment places the content inside the frame`,
   background: "colour token painted behind the element (after padding and frame)",
-  cornerRadius: "corner radius token; rounds the background and clips the content",
+  border: `colour token for a thin border, or { color?, width? } with a width token or points (${borderWidthRange.min} to ${borderWidthRange.max}); drawn inside the element's edge in its cornerRadius shape`,
+  cornerRadius: "corner radius token; rounds the background and border and clips the content",
+  shadow: "shadow token: a drop shadow around the element's shape, outside the corner radius clip. sm for a subtle lift, md for cards, lg for floating content",
+  offset: `{ x?, y? } with spacing tokens or points (${offsetRange.min} to ${offsetRange.max}; positive x moves trailing, positive y down): moves how the element is drawn without changing its layout, so neighbours stay put and it can overlap them`,
   foreground: "colour token for text and symbols inside the element",
   opacity: "0 to 1",
   accessibilityLabel: "what VoiceOver reads for the element",
