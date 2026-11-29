@@ -182,7 +182,7 @@ A grid that fills rows left to right and creates its cells as they scroll into v
 
 <ComponentTable catalog="swiftui-screen" name="Text" />
 
-A SwiftUI `Text` with the text style `style`, the weight `weight`, `alignment` for wrapped lines and `lineLimit`. Colour it with the `foreground` modifier; without one it uses the surrounding foreground style. Unlike the forms catalog's `Text`, the screen `Text` has no `color` prop.
+A SwiftUI `Text` with the text style `style`, the weight `weight`, `alignment` for wrapped lines and `lineLimit`. Colour it with the `foreground` modifier; without one it uses the surrounding foreground style. Unlike the forms catalog's `Text`, the screen `Text` has no `color` prop. `contentTransition: "numericText"` rolls the digits of a changing number (a counter, a total) when the change animates; see [Animation](/json-render-swift/screens/animation/#numbers-and-progress).
 
 ### Markdown
 
@@ -270,7 +270,7 @@ A one-line capsule tag in the caption font, semibold: text in the `tone` colour 
 
 <ComponentTable catalog="swiftui-screen" name="ProgressView" />
 
-A SwiftUI `ProgressView`. With a numeric `value` it shows `value` out of `total` (default 1), clamped to that range; without one it is an indeterminate spinner. `style` picks `"linear"` or `"circular"`; by default SwiftUI picks (a bar with a value, a spinner without).
+A SwiftUI `ProgressView`. With a numeric `value` it shows `value` out of `total` (default 1), clamped to that range; without one it is an indeterminate spinner. `style` picks `"linear"` or `"circular"`; by default SwiftUI picks (a bar with a value, a spinner without). Inside an element with `animation`, a new `value` moves the bar smoothly instead of jumping.
 
 ### LabeledContent
 

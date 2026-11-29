@@ -993,10 +993,11 @@ Screen-only props: `VStack`/`HStack` `spacing` takes tokens, `Text` gains `weigh
 ### Styling
 
 Styling is a fixed token set (spacing `none, xs, sm, md, lg, xl`; corner radius `none, sm, md, lg, xl, full`; colours
-`primary, secondary, accent, success, warning, danger, background, surface, surfaceSecondary`) and eight modifier props
-every screen component accepts, applied by the renderer outside the component in this order: `padding`, `frame`
-(min/max points or `"fill"`, alignment), `background`, `cornerRadius` (clips), `foreground`, `opacity`,
-`accessibilityLabel`, `accessibilityHidden`. Values resolve through `JSONRenderTheme` (environment, host-themeable);
+`primary, secondary, accent, success, warning, danger, background, surface, surfaceSecondary`) and ten modifier props
+every screen component accepts. Eight are applied by the renderer outside the component in this order: `padding`,
+`frame` (min/max points or `"fill"`, alignment), `background`, `cornerRadius` (clips), `foreground`, `opacity`,
+`accessibilityLabel`, `accessibilityHidden`; `animation` and `transition` wrap the whole element (see
+[Animation](#animation)). Values resolve through `JSONRenderTheme` (environment, host-themeable);
 `full` is always a capsule. Unknown tokens and malformed values read as absent; sizes are clamped to finite,
 non-negative points. The prompt describes the modifiers once; `docs/system-prompt-screen.sample.txt` is checked in and
 tested for freshness.
@@ -1009,6 +1010,42 @@ re-measure exponentially; any foreground, `.primary` included, replaces an inher
 element's subtree once; values survive because bound values live in state and unbound ones in the session, and only
 focus and scroll position reset. Only applied frames count towards `RenderLimits.maxNestedFrames`; an unset
 expression, `null` or a value without a valid size is no frame.
+
+### Animation
+
+`animation` (a curve token `default, smooth, snappy, bouncy, easeInOut, linear, none`, or `{ curve?, duration? }` with
+0.05–2 s) and `transition` (`opacity, scale, slide, moveTop, moveBottom, moveLeading, moveTrailing`) animate state
+changes only. The mechanism is a custom transaction key, not `.animation(_:value:)`, which would need a value covering
+everything the subtree reads:
+
+- `StateStore` runs every commit (the write, the session hook's re-plan and the host observers) inside
+  `withTransaction(\.jsonRenderStateChange, true)`. The key-path form keeps the enclosing transaction, so a host's
+  `withAnimation { store.set(…) }` keeps its animation. `StateStore.withoutAnimation(_:)` leaves commits unmarked:
+  the session's seeding (`spec.state` on a new spec or a streamed patch) and continuous input
+  (`ComponentContext.binding(…, animates: false)`, used by text fields and `Slider`). Spec changes are not store commits,
+  so they are never marked.
+- `ElementView` (screen registries) applies `ElementMotionModifier` and `.transition(…)` to every rendered element,
+  with neutral values when the props are unset (no transaction change; `.opacity`, SwiftUI's default transition), so
+  neither prop changes structural identity. The modifier's `.transaction` sets the element's curve on marked
+  transactions (`none` sets `nil`). Ancestors' transaction closures run first, so the nearest `animation` wins.
+- A view being inserted has no transaction of its own to change (its `.transaction` closures don't run, and modifiers
+  on a `Group` are copied onto the inserted child), so a `transition` without an animated ancestor is the parent's
+  job: the parent lists its planned children that set `transition` with whether each renders now
+  (`transitioningChildren`, computed only when a child sets `transition`), and a `.transaction(value:)` on that list
+  sets `.default` on a marked transaction that has no animation yet.
+- Reduce Motion: the element's curve is not applied (changes jump unless the host animates them) and every transition
+  becomes `.opacity`.
+- `Text` `contentTransition: "numericText"` applies `.contentTransition(.numericText(value:))`, only when set (on a leaf
+  Text, so switching it rebuilds nothing below).
+
+```mermaid
+flowchart TD
+  W["StateStore commit"] -->|"marked unless withoutAnimation"| T["Transaction<br/>jsonRenderStateChange"]
+  T --> E1["ancestor ElementMotionModifier:<br/>its curve"]
+  E1 --> E2["parent: default curve if a<br/>transitioning child changed"]
+  E2 --> E3["nearer animation:<br/>its curve wins"]
+  E3 --> V["inserted / removed views<br/>use their .transition"]
+```
 
 ### URLs and images
 

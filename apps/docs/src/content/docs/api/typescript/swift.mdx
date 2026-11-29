@@ -410,8 +410,14 @@ export const alignmentTokens: readonly [
   "topLeading", "top", "topTrailing", "leading", "center", "trailing",
   "bottomLeading", "bottom", "bottomTrailing",
 ];
+export const animationTokens: readonly ["default", "smooth", "snappy", "bouncy", "easeInOut", "linear", "none"];
+export const transitionTokens: readonly [
+  "opacity", "scale", "slide", "moveTop", "moveBottom", "moveLeading", "moveTrailing",
+];
+export const animationDurationRange: { readonly min: 0.05; readonly max: 2 };
 export const styleModifierProps: {
-  padding, frame, background, cornerRadius, foreground, opacity, accessibilityLabel, accessibilityHidden
+  padding, frame, background, cornerRadius, foreground, opacity, accessibilityLabel, accessibilityHidden,
+  animation, transition
 };
 export type StyleModifierName = keyof typeof styleModifierProps;
 export const styleModifierNames: StyleModifierName[];
@@ -422,8 +428,10 @@ export function withStyleModifiers<T extends Record<string, { props: ZodObject }
 | Export | Description |
 |---|---|
 | `spacingTokens`, `cornerRadiusTokens`, `colorTokens`, `alignmentTokens` | The token names, in the order the prompt lists them. The Swift enums [`SpacingToken`, `CornerRadiusToken` and `ColorToken`](/json-render-swift/api/swift/theme/#token-enums) have the same raw values. |
-| `styleModifierProps` | The Zod schema of each modifier prop, all nullish: `padding` (a spacing token, or a strict object of `horizontal`, `vertical`, `top`, `bottom`, `leading`, `trailing` tokens), `frame` (a strict object of `minWidth`, `maxWidth`, `minHeight`, `maxHeight` in points, `"fill"` for the maximums, and an `alignment` token), `background` and `foreground` (colour tokens), `cornerRadius` (a corner radius token), `opacity` (0 to 1), `accessibilityLabel` (a string) and `accessibilityHidden` (a boolean). |
-| `styleModifierNames` | The modifier names in the order the renderer applies them: `padding`, `frame`, `background`, `cornerRadius`, `foreground`, `opacity`, `accessibilityLabel`, `accessibilityHidden`. |
+| `animationTokens`, `transitionTokens` | The `animation` curves and `transition` names. The Swift renderer reads the same names; see [Animation](/json-render-swift/screens/animation/). |
+| `animationDurationRange` | The seconds an `animation` object's `duration` accepts: 0.05 to 2. |
+| `styleModifierProps` | The Zod schema of each modifier prop, all nullish: `padding` (a spacing token, or a strict object of `horizontal`, `vertical`, `top`, `bottom`, `leading`, `trailing` tokens), `frame` (a strict object of `minWidth`, `maxWidth`, `minHeight`, `maxHeight` in points, `"fill"` for the maximums, and an `alignment` token), `background` and `foreground` (colour tokens), `cornerRadius` (a corner radius token), `opacity` (0 to 1), `accessibilityLabel` (a string), `accessibilityHidden` (a boolean), `animation` (a curve token, or a strict object of an optional `curve` token and an optional `duration` within `animationDurationRange`) and `transition` (a transition token). |
+| `styleModifierNames` | The modifier names in the order the renderer applies them: `padding`, `frame`, `background`, `cornerRadius`, `foreground`, `opacity`, `accessibilityLabel`, `accessibilityHidden`, then `animation` and `transition`, which wrap the whole element. |
 | `styleModifierDescriptions` | How the prompt describes each modifier. |
 | `withStyleModifiers(definitions)` | Returns the definitions with the modifier props added to each `props` object. Throws `Error("<Component> declares <props>, which are screen style modifiers")` when a component already has a prop with a modifier's name, so a modifier never silently replaces a component prop. Use it for components you add to a screen catalog of your own. |
 

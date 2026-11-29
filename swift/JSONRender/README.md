@@ -64,6 +64,13 @@ struct OrderScreen: View {
 }
 ```
 
+State changes in a screen can animate. `"animation": "smooth"` on an element animates what changes
+inside it (values, rows added or removed, children shown or hidden), `"transition": "moveTop"` sets how an
+element appears and disappears, and `Text` takes `"contentTransition": "numericText"`. Only state changes
+after the screen renders animate: never the first render, a streaming spec, typing or a slider drag. Reduce
+Motion turns the curves off and the transitions into fades. A host write wrapped in `withAnimation` animates
+too. See `fixtures/screens/delivery.json` and the docs' Screens › Animation page.
+
 Four of the screen fixtures in `fixtures/screens` (`tabbed-app`, `master-detail`, `drilldown`, `feed`):
 
 <p>

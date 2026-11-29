@@ -78,6 +78,8 @@ flowchart LR
   C[component] --> P[padding] --> F[frame] --> B[background] --> R[cornerRadius] --> FG[foreground] --> O[opacity] --> A[accessibility]
 ```
 
+`animation` and `transition` are not in the chain: they wrap the whole element, and are covered in [Animation](/json-render-swift/screens/animation/).
+
 So `padding` is inside the `background`, a `frame` with `"maxWidth": "fill"` paints the background across the full width, and `cornerRadius` rounds the background and clips the content (an `Image`, for instance). `cornerRadius` `"full"` is a capsule.
 
 - `padding` is one token for every edge, or an object with `horizontal`, `vertical`, `top`, `bottom`, `leading` and `trailing`; a specific edge overrides its axis.
@@ -85,6 +87,7 @@ So `padding` is inside the `background`, a `frame` with `"maxWidth": "fill"` pai
 - `foreground` sets the foreground style for the element and everything inside it, e.g. all text in a stack. Without it, the element keeps exactly the foreground style it inherits: a host's colour, gradient or tint, or a hierarchical style such as `.secondary`.
 - `opacity` is clamped to 0–1.
 - `accessibilityLabel` replaces what VoiceOver reads; `accessibilityHidden: true` hides decorative elements (see [Accessibility](#accessibility)).
+- `animation` animates state changes inside the element, and `transition` sets how the element appears and disappears (see [Animation](/json-render-swift/screens/animation/)).
 
 Unknown tokens and malformed values are ignored when rendering, and reported by `validateSpec` with the screen catalog.
 
@@ -171,6 +174,7 @@ The screen prompt tells the model to label meaningful images and hide decorative
 
 ## Next
 
+- [Animation](/json-render-swift/screens/animation/)
 - [Screen Components](/json-render-swift/screens/components/)
 - [Lists and Repeat](/json-render-swift/screens/lists/)
 - [Generating Screens](/json-render-swift/guides/generating-screens/)
