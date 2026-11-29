@@ -221,6 +221,7 @@ extension FormSession {
     /// validated, watched and kept) at once. When no view remains, the membership is kept, so
     /// values survive the last view going away and coming back.
     func withdrawPolicy(for view: PolicyRegistrationID) {
+        lifecycleRendererWithdrawn(view)
         guard committedPolicies.removeValue(forKey: view) != nil, !committedPolicies.isEmpty else { return }
         reconcileCommittedPolicies()
     }

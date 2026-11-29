@@ -93,6 +93,35 @@ describe("appear and disappear", () => {
     ]);
   });
 
+  it("warns on a pushState clearStatePath and an unscoped resetForm that its own visible reads", () => {
+    expect(
+      issues(
+        {
+          root: { type: "VStack", props: {}, children: ["banner", "other"] },
+          banner: text("Hi", {
+            visible: { $state: "/ui/draft" },
+            on: {
+              appear: {
+                action: "pushState",
+                params: { statePath: "/log", value: "seen", clearStatePath: "/ui/draft" },
+              },
+              disappear: { action: "resetForm" },
+            },
+          }),
+          other: text("Other", {
+            visible: { $state: "/ui/draft" },
+            on: { appear: { action: "resetForm", params: { statePath: "/form" } } },
+          }),
+        },
+        "lifecycle",
+        { ui: { draft: "x" }, log: [], form: {} },
+      ),
+    ).toEqual([
+      ["warning", "/elements/banner/on/appear/params/clearStatePath"],
+      ["warning", "/elements/banner/on/disappear/action"],
+    ]);
+  });
+
   it("warns on navigation, alerts and links from appear or disappear", () => {
     expect(
       issues(
@@ -145,7 +174,7 @@ describe("Link", () => {
   });
 
   it("warns on a literal url that is not https or mailto", () => {
-    for (const url of ["http://example.com", "javascript:alert(1)", "tel:123", "/help", "myapp://x", "mailto:"]) {
+    for (const url of ["http://example.com", "javascript:alert(1)", "tel:123", "/help", "myapp://x", "mailto:", "https:", "https:/help"]) {
       const result = validate(link(url));
       expect(result.valid, url).toBe(true);
       expect(result.issues.map((i) => [i.severity, i.code, i.path]), url).toEqual([

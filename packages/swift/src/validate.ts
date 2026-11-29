@@ -526,8 +526,8 @@ function imageSourceIssues(key: string, props: Record<string, unknown>): SwiftUI
 }
 
 /**
- * A screen `Link`'s literal `url`: one that isn't https or mailto opens nothing or, with the
- * default URL policy, renders disabled (http still opens, but should be https).
+ * A screen `Link`'s literal `url`: one that isn't https (with a host) or mailto renders disabled
+ * with the default URL policy.
  */
 function linkURLIssues(key: string, props: Record<string, unknown>): SwiftUISpecIssue[] {
   const url = props.url;
@@ -535,7 +535,7 @@ function linkURLIssues(key: string, props: Record<string, unknown>): SwiftUISpec
   return [
     {
       severity: "warning",
-      message: `Element "${key}" (Link) url "${url.slice(0, 80)}" is not an https or mailto URL. Use https: with the default URL policy, links of schemes other than http, https and mailto render disabled.`,
+      message: `Element "${key}" (Link) url "${url.slice(0, 80)}" is not an https or mailto URL (with a host); with the default URL policy it renders disabled.`,
       path: pointer(["elements", key, "props", "url"]),
       code: "props",
     },

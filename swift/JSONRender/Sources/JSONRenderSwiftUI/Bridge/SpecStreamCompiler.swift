@@ -7,11 +7,14 @@ import Synchronization
 /// ```swift
 /// let compiler = try await bridge.makeStreamCompiler()
 /// do {
-///     for try await chunk in textStream {
-///         let update = try await compiler.push(chunk)
-///         if !update.newPatches.isEmpty { session.spec = update.spec }
+///     // No `appear` runs on a partial screen (``FormSession/isStreaming``).
+///     try await session.streaming {
+///         for try await chunk in textStream {
+///             let update = try await compiler.push(chunk)
+///             if !update.newPatches.isEmpty { session.spec = update.spec }
+///         }
+///         session.spec = try await compiler.finish()
 ///     }
-///     session.spec = try await compiler.finish()
 /// } catch {
 ///     await compiler.dispose()   // cancelled or failed stream
 /// }

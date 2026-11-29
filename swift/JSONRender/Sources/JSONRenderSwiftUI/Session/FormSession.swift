@@ -200,11 +200,16 @@ public final class FormSession {
     @ObservationIgnored var containerTasks: [ContainerChain: ChainTask] = [:]
     /// The last child each container ran `endReached` for.
     @ObservationIgnored var endReachedTokens: [InstancePath: EndReachedToken] = [:]
-    /// The instances with lifecycle bindings on screen now, by lifetime id (``instanceAppeared(key:lifetime:view:dialogRoot:renderView:)``).
+    /// The instances the session counts as shown, by lifetime id (``reconcileLifecycle(cause:previous:)``).
     @ObservationIgnored var shownInstances: [UInt64: ShownInstance] = [:]
-    /// The cascade of the last state change, when a lifecycle chain made it, and when
-    /// (``LifecycleCascade``).
-    @ObservationIgnored var recentLifecycleCascade: (cascade: LifecycleCascade, at: ContinuousClock.Instant)?
+    /// The views on screen that render an instance with lifecycle bindings, by view id.
+    @ObservationIgnored var lifecycleViews: [UUID: LifecycleView] = [:]
+    /// Instances a lifecycle chain's change started showing before any view showed them: their
+    /// entry belongs to that chain's cascade (``LifecycleCascade``).
+    @ObservationIgnored var pendingLifecycleCauses: [InstancePath: LifecycleCascade] = [:]
+    @ObservationIgnored var lifecycleReconcileScheduled = false
+    /// Per slot, how many lifecycle chains started there (a `disappear` chain stops once another one did).
+    @ObservationIgnored var lifecycleSlotEpochs: [LifecycleSlot: Int] = [:]
 
     /// Whether the spec is still streaming in. Set it while you assign a stream's partial specs
     /// and clear it when the stream ends (or fails): meanwhile no `appear` bindings run, since the
@@ -363,6 +368,7 @@ public final class FormSession {
         for field in issuedFields(mounts: &mounts) where validation.field(for: field).validated {
             validate(field)
         }
+        reconcileLifecycle(cause: LifecycleCascade.current)
     }
 
     /// Where the repeat item of the instance at `path` was in `plan`, with its value in `state`.
@@ -484,7 +490,7 @@ public final class FormSession {
     /// repeated array) re-plans first, so validation and watchers see the new items.
     private func stateDidChange(_ change: StateStore.Change) {
         guard spec != nil else { return }
-        noteLifecycleCause()
+        let planBefore = renderPlanCache
         // Lifetimes ended while reconciling with this change are ended by its commit.
         let outer = localValues.endingCommit
         localValues.endingCommit = change.commit
@@ -505,6 +511,7 @@ public final class FormSession {
             }
         }
         if !suppressWatchers { fireWatchers(change) }
+        reconcileLifecycle(cause: LifecycleCascade.current, previous: (planBefore, change.oldState))
     }
 
     private func withoutFieldValidation(_ body: () -> Void) {

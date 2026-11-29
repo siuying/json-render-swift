@@ -59,8 +59,8 @@ struct ElementView: View, Equatable {
                 dialogRoot: dialogRoot
             )
             if registry.appliesStyleModifiers {
-                // Always applied (neutral without motion or lifecycle props), so they never
-                // change identity.
+                // Always applied (neutral without motion props), so they never change identity.
+                // The lifecycle trigger is applied only with lifecycle bindings (``LifecycleTrigger``).
                 let motion = ElementMotion(props: context.props.values)
                 let _ = element.props["transition"].map { _ in
                     session.noteRenderedTransition(motion.transition != nil, at: context.path)
@@ -69,7 +69,7 @@ struct ElementView: View, Equatable {
                     .modifier(ElementMotionModifier(motion: motion))
                     .modifier(TransitionFallback(watch: session.transitionWatch(of: context.path)))
                     .modifier(ElementTransition(motion: motion))
-                    .modifier(context.lifecycleTrigger())
+                    .modifier(OptionalLifecycleTrigger(trigger: context.lifecycleTrigger()))
             } else {
                 component(context, type: element.type)
             }

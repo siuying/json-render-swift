@@ -1,7 +1,8 @@
 import XCTest
 
 /// The `help` example with real input: its `appear` loads the articles behind a spinner, each
-/// article marks itself read as it appears (its New badge goes), and its links are links.
+/// article marks itself read as it appears (its New badge goes), its links are links, and the
+/// feedback sheet's content runs disappear when the sheet is dismissed.
 final class HelpScreenUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
@@ -31,6 +32,13 @@ final class HelpScreenUITests: XCTestCase {
         XCTAssertTrue(app.links["Terms of service"].waitForExistence(timeout: 5))
         app.swipeUp()
         XCTAssertTrue(app.links["Email support"].waitForExistence(timeout: 5))
+
+        // The feedback sheet's content appears when presented and disappears when dismissed.
+        app.buttons["Send feedback"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Thanks for helping us improve."].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Feedback sheet closed"].exists, "its disappear hasn't run while it shows")
+        app.buttons["Close"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Feedback sheet closed"].waitForExistence(timeout: 5), "its disappear ran")
 
         // Tapping an article runs its press: the last opened row shows its title.
         app.swipeDown()

@@ -80,19 +80,59 @@ struct LifecycleTests {
         let session = FormSession(spec: screenSpec(["root": .object(Self.banner())]))
         let log = Self.logging(session)
         let lifetime = session.lifetime(at: InstancePath(keys: ["root"]))
+        let view = LifecycleView(key: "root", lifetime: lifetime, renderView: nil, dialogRoot: nil)
         let first = UUID(), second = UUID()
-        session.instanceAppeared(key: "root", lifetime: lifetime, view: first, dialogRoot: nil)
-        session.instanceAppeared(key: "root", lifetime: lifetime, view: first, dialogRoot: nil)
-        session.instanceAppeared(key: "root", lifetime: lifetime, view: second, dialogRoot: nil)
-        session.instanceDisappeared(lifetime: lifetime, view: first)
+        session.lifecycleViewAppeared(view, id: first)
+        session.lifecycleViewAppeared(view, id: first)
+        session.lifecycleViewAppeared(view, id: second)
+        session.lifecycleViewDisappeared(first)
         #expect(await eventually { log.entries == ["appear"] })
         for _ in 0..<20 { await Task.yield() }
         #expect(log.entries == ["appear"], "a second view of the instance, or a repeated onAppear, is not a new appearance")
-        session.instanceDisappeared(lifetime: lifetime, view: second)
-        session.instanceDisappeared(lifetime: lifetime, view: second)
+        session.lifecycleViewDisappeared(second)
+        session.lifecycleViewDisappeared(second)
         #expect(await eventually { log.entries == ["appear", "disappear"] })
         for _ in 0..<20 { await Task.yield() }
         #expect(log.entries == ["appear", "disappear"])
+    }
+
+    @Test func aViewReplacedInOneUpdateIsNoNewAppearance() async {
+        let session = FormSession(spec: screenSpec(["root": .object(Self.banner())]))
+        let log = Self.logging(session)
+        let lifetime = session.lifetime(at: InstancePath(keys: ["root"]))
+        let view = LifecycleView(key: "root", lifetime: lifetime, renderView: nil, dialogRoot: nil)
+        let old = UUID()
+        session.lifecycleViewAppeared(view, id: old)
+        #expect(await eventually { log.entries == ["appear"] })
+        // SwiftUI replaces the view: the new one appears before (or after) the old one leaves.
+        session.lifecycleViewDisappeared(old)
+        session.lifecycleViewAppeared(view, id: UUID())
+        for _ in 0..<30 { await Task.yield() }
+        #expect(log.entries == ["appear"])
+    }
+
+    @Test func anAppearanceQueuedBeforeAStreamWaitsForItsEnd() async {
+        let session = FormSession(spec: screenSpec(["root": .object(Self.banner())]))
+        let log = Self.logging(session)
+        let lifetime = session.lifetime(at: InstancePath(keys: ["root"]))
+        session.lifecycleViews[UUID()] = LifecycleView(key: "root", lifetime: lifetime, renderView: nil, dialogRoot: nil)
+        session.reconcileLifecycle(cause: nil)
+        // The appear chain is queued; a stream starts before it runs.
+        session.isStreaming = true
+        for _ in 0..<30 { await Task.yield() }
+        #expect(log.entries.isEmpty, "a queued appear doesn't run on a partial spec")
+        session.isStreaming = false
+        #expect(await eventually { log.entries == ["appear"] })
+        for _ in 0..<20 { await Task.yield() }
+        #expect(log.entries == ["appear"])
+    }
+
+    @Test func streamingRunsBodyWithTheFlagSet() async {
+        let session = FormSession(spec: screenSpec(["root": .object(Self.banner())]))
+        var during: Bool?
+        await session.streaming { during = session.isStreaming }
+        #expect(during == true)
+        #expect(!session.isStreaming)
     }
 
     @Test func anElementWithoutLifecycleBindingsIsNotTracked() async {
@@ -117,13 +157,21 @@ struct LifecycleTests {
             "list": ["type": "LazyVStack", "repeat": ["statePath": "/items", "key": "id"], "children": ["row"]],
             "row": [
                 "type": "Text", "props": ["content": ["$item": "id"], "frame": ["height": 40]],
-                "on": ["appear": ["action": "seen", "params": ["row": ["id": ["$item": "id"]], "index": ["$index": true]]]],
+                "on": [
+                    "appear": ["action": "seen", "params": ["row": ["id": ["$item": "id"]], "index": ["$index": true]]],
+                    "disappear": ["action": "left", "params": ["row": ["id": ["$item": "id"]]]],
+                ],
             ],
         ], state: ["items": items]))
         var seen: [String: Int] = [:]
+        var appearances: [String: Int] = [:]
+        var left: [String: Int] = [:]
         session.actions.register("seen") { params, _ in
-            seen[params["row"]?["id"]?.stringValue ?? "?"] = params["index"]?.doubleValue.map(Int.init) ?? -1
+            let id = params["row"]?["id"]?.stringValue ?? "?"
+            seen[id] = params["index"]?.doubleValue.map(Int.init) ?? -1
+            appearances[id, default: 0] += 1
         }
+        session.actions.register("left") { params, _ in left[params["row"]?["id"]?.stringValue ?? "?", default: 0] += 1 }
         let host = ScreenHosting.host(session)
         defer { host.close() }
         #expect(await until(host) { seen["i0"] == 0 })
@@ -131,6 +179,11 @@ struct LifecycleTests {
         #expect(seen["i199"] == nil)
         host.scroll(to: 1)
         #expect(await until(host) { seen["i199"] == 199 }, "the last row appeared with its item and index")
+        #expect(await until(host) { left["i0"] == 1 }, "the first row left as it scrolled out")
+        host.scroll(to: 0)
+        #expect(await until(host) { appearances["i0"] == 2 }, "and appears again as it scrolls back in")
+        #expect(await until(host) { left["i199"] == 1 })
+        #expect(appearances["i0"] == 2 && left["i0"] == 1)
     }
 
     @Test func aRemovedRowsDisappearRunsWithItsLastItem() async {
@@ -389,4 +442,205 @@ struct LifecycleTests {
         #expect(log.entries == ["appear"], "a view that went away with its JSONRenderView runs no disappear")
         #expect(session.shownInstances.isEmpty)
     }
+
+    // MARK: Review regressions
+
+    @Test func aSlowRemovalTransitionKeepsTheLoopBudget() async {
+        let session = FormSession(spec: screenSpec([
+            "root": ["type": "VStack", "props": ["animation": ["curve": "easeInOut", "duration": 1.4]], "children": ["banner"]],
+            "banner": [
+                "type": "Text", "props": ["content": "Banner", "transition": "opacity"], "visible": ["$state": "/hidden", "not": true],
+                "on": [
+                    "appear": [Self.log("appear"), ["action": "setState", "params": ["statePath": "/hidden", "value": true]]],
+                    "disappear": [Self.log("disappear"), ["action": "setState", "params": ["statePath": "/hidden", "value": false]]],
+                ],
+            ],
+        ], state: ["hidden": false]))
+        let log = Self.logging(session)
+        let host = ScreenHosting.host(session)
+        defer { host.close() }
+        #expect(await until(host) { session.refusedLifecycleRuns > 0 }, "the cascade ran out: \(log.entries)")
+        await idle(host, milliseconds: 3_000)
+        #expect(log.count("appear") <= LifecycleCascade.maxRunsPerInstance, "\(log.entries)")
+        #expect(log.count("disappear") <= LifecycleCascade.maxRunsPerInstance, "\(log.entries)")
+    }
+
+    @Test func independentAppearancesAfterUnrelatedWritesEachRun() async {
+        let session = FormSession(spec: screenSpec([
+            "root": ["type": "VStack", "children": ["banner", "count"]],
+            "banner": [
+                "type": "Text", "props": ["content": "Banner"], "visible": ["$state": "/hidden", "not": true],
+                "on": ["appear": ["action": "impression"]],
+            ],
+            "count": ["type": "Text", "props": ["content": ["$template": "${/impressions}"]]],
+        ], state: ["hidden": false, "impressions": 0]))
+        var impressions = 0
+        session.actions.register("impression") { _, session in
+            impressions += 1
+            session.store.set(.number(Double(impressions)), at: "/impressions")
+        }
+        let host = ScreenHosting.host(session)
+        defer { host.close() }
+        #expect(await until(host) { impressions == 1 })
+        for round in 2...7 {
+            session.store.set(true, at: "/hidden")
+            await idle(host, milliseconds: 40)
+            session.store.set(false, at: "/hidden")
+            #expect(await until(host) { impressions == round }, "appearance \(round) ran")
+        }
+        #expect(session.refusedLifecycleRuns == 0)
+    }
+
+    @Test func tabContentFollowsTheSelectionNotTheHierarchy() async {
+        let session = FormSession(spec: screenSpec([
+            "tabs": ["type": "TabView", "props": ["selection": ["$bindState": "/tab"]], "children": ["one", "two"]],
+            "one": ["type": "Tab", "props": ["title": "One", "systemImage": "1.circle", "value": "one"], "children": ["oneText"]],
+            "oneText": ["type": "Text", "props": ["content": "One"], "on": ["appear": Self.log("appear one"), "disappear": Self.log("disappear one")]],
+            "two": ["type": "Tab", "props": ["title": "Two", "systemImage": "2.circle", "value": "two"], "children": ["twoText"]],
+            "twoText": ["type": "Text", "props": ["content": "Two"], "on": ["appear": Self.log("appear two"), "disappear": Self.log("disappear two")]],
+        ], root: "tabs", state: ["tab": "one"]))
+        let log = Self.logging(session)
+        let host = ScreenHosting.Host(JSONRenderView(session: session).jsonRenderRegistry(.screen))
+        defer { host.close() }
+        #expect(await until(host) { log.entries == ["appear one"] })
+        session.store.set("two", at: "/tab")
+        // The outgoing tab's content leaves at the switch, whatever the platform keeps alive.
+        #expect(!session.shownInstances.values.contains { $0.key == "oneText" }, "it left at the switch")
+        #expect(await until(host) { log.entries == ["appear one", "disappear one", "appear two"] }, "\(log.entries)")
+        session.store.set("one", at: "/tab")
+        #expect(await until(host) { log.entries.suffix(2) == ["disappear two", "appear one"] }, "\(log.entries)")
+        // A view the platform keeps alive in an unselected tab never makes it appear.
+        let path = InstancePath(keys: ["tabs", "two", "twoText"])
+        session.lifecycleViewAppeared(LifecycleView(key: "twoText", lifetime: session.lifetime(at: path), renderView: nil, dialogRoot: nil), id: UUID())
+        await idle(host, milliseconds: 100)
+        #expect(log.count("appear two") == 1)
+    }
+
+    @Test func pushingCoversTheRootAndPoppingShowsItAgain() async {
+        let session = FormSession(spec: screenSpec([
+            "stack": ["type": "NavigationStack", "props": ["path": ["$bindState": "/nav/path"], "title": "Home"], "children": ["home", "detail"]],
+            "home": ["type": "Text", "props": ["content": "Home"], "on": ["appear": Self.log("appear home"), "disappear": Self.log("disappear home")]],
+            "detail": [
+                "type": "NavigationDestination", "props": ["route": "detail", "title": "Detail"], "children": ["detailText"],
+                "on": ["appear": Self.log("appear detail"), "disappear": Self.log("disappear detail")],
+            ],
+            "detailText": ["type": "Text", "props": ["content": "Detail"]],
+        ], root: "stack", state: ["nav": ["path": []]]))
+        let log = Self.logging(session)
+        let host = ScreenHosting.Host(JSONRenderView(session: session).jsonRenderRegistry(.screen))
+        defer { host.close() }
+        #expect(await until(host) { log.entries == ["appear home"] })
+        session.store.set([["id": "e1", "route": "detail", "params": [:]]], at: "/nav/path")
+        #expect(await until(host) { log.entries == ["appear home", "disappear home", "appear detail"] }, "\(log.entries)")
+        session.store.set([], at: "/nav/path")
+        #expect(await until(host) { log.entries.count == 5 }, "\(log.entries)")
+        #expect(Array(log.entries.suffix(2)) == ["disappear detail", "appear home"], "\(log.entries)")
+    }
+
+    // The iOS test host never attaches a presented sheet; the demo's HelpScreenUITests covers it there.
+    #if os(macOS)
+    @Test func sheetContentAppearsWhenPresentedAndLeavesWhenDismissed() async {
+        let session = FormSession(spec: screenSpec([
+            "root": ["type": "VStack", "children": ["title", "sheet"]],
+            "title": ["type": "Text", "props": ["content": "Home"]],
+            "sheet": ["type": "Sheet", "props": ["isPresented": ["$bindState": "/ui/sheet"], "title": "Edit"], "children": ["sheetText"]],
+            "sheetText": ["type": "Text", "props": ["content": "Sheet"], "on": ["appear": Self.log("appear content"), "disappear": Self.log("disappear content")]],
+        ], state: ["ui": ["sheet": false]]))
+        let log = Self.logging(session)
+        let host = ScreenHosting.host(session)
+        defer { host.close() }
+        session.store.set(true, at: "/ui/sheet")
+        #expect(await until(host) { log.entries == ["appear content"] }, "\(log.entries)")
+        session.store.set(false, at: "/ui/sheet")
+        #expect(await until(host) { log.entries == ["appear content", "disappear content"] }, "\(log.entries)")
+    }
+    #endif
+
+    @Test func aSessionSwappedInPlaceLeavesNoReports() async {
+        let old = FormSession(spec: screenSpec(["root": .object(Self.banner())]))
+        let new = FormSession(spec: screenSpec(["root": .object(Self.banner())]))
+        let oldLog = Self.logging(old), newLog = Self.logging(new)
+        let box = SessionBox(old)
+        let host = ScreenHosting.Host(SessionSwapper(box: box))
+        defer { host.close() }
+        #expect(await until(host) { oldLog.entries == ["appear"] })
+        box.session = new
+        #expect(await until(host) { newLog.entries == ["appear"] })
+        await idle(host, milliseconds: 100)
+        #expect(old.shownInstances.isEmpty && old.lifecycleViews.isEmpty, "the old session keeps no report")
+        #expect(oldLog.entries == ["appear"], "and runs no disappear: its view now shows another session")
+        #expect(new.shownInstances.count == 1)
+    }
+
+    @Test func aDisappearWhoseViewWentAwayWritesNothingMore() async {
+        final class Gate { var continuation: CheckedContinuation<Void, Never>? }
+        let gate = Gate()
+        let session = FormSession(spec: screenSpec([
+            "root": ["type": "VStack", "children": ["banner"]],
+            "banner": [
+                "type": "Text", "props": ["content": "Banner"], "visible": ["$state": "/hidden", "not": true],
+                "on": ["disappear": [["action": "wait"], ["action": "setState", "params": ["statePath": "/late", "value": true]]]],
+            ],
+        ], state: ["hidden": false, "late": false]))
+        session.actions.register("wait") { _, _ in await withCheckedContinuation { gate.continuation = $0 } }
+        let host = ScreenHosting.host(session)
+        await idle(host, milliseconds: 100)
+        session.store.set(true, at: "/hidden")
+        #expect(await until(host) { gate.continuation != nil })
+        host.close()
+        for _ in 0..<10 { try? await Task.sleep(for: .milliseconds(10)) }
+        gate.continuation?.resume()
+        for _ in 0..<30 { await Task.yield() }
+        #expect(session.store.peek(at: "/late") == false, "the step after the await didn't run")
+    }
+
+    /// A row whose item is replaced by another (a new key at the same index) exits before the
+    /// new row enters; an edit of the same item (same key) is neither.
+    @Test func aReplacedRowExitsBeforeItsReplacementEnters() async {
+        for sameKey in [true, false] {
+            final class Gate { var continuation: CheckedContinuation<Void, Never>? }
+            let gate = Gate()
+            let session = FormSession(spec: screenSpec([
+                "root": ["type": "VStack", "repeat": ["statePath": "/items", "key": "id"], "children": ["row"]],
+                "row": [
+                    "type": "Text", "props": ["content": ["$item": "name"]],
+                    "on": [
+                        "appear": [Self.log(["$template": "enter ${name}"]), ["action": "setState", "params": ["statePath": "/shared", "value": ["$template": "${name}"]]]],
+                        "disappear": [Self.log(["$template": "leave ${name}"]), ["action": "wait"], ["action": "setState", "params": ["statePath": "/shared", "value": "stale"]]],
+                    ],
+                ],
+            ], state: ["items": [["id": "a", "name": "old"]], "shared": ""]))
+            let log = Self.logging(session)
+            session.actions.register("wait") { _, _ in await withCheckedContinuation { gate.continuation = $0 } }
+            let host = ScreenHosting.host(session)
+            defer { host.close() }
+            #expect(await until(host) { log.entries == ["enter old"] })
+            session.store.set([["id": sameKey ? "a" : "b", "name": "new"]], at: "/items")
+            if sameKey {
+                // The same key is the same item, edited: it stays shown, nothing exits or enters.
+                await idle(host, milliseconds: 150)
+                #expect(log.entries == ["enter old"])
+                continue
+            }
+            #expect(await until(host) { log.entries.count == 3 && gate.continuation != nil }, "sameKey \(sameKey): \(log.entries)")
+            #expect(log.entries == ["enter old", "leave old", "enter new"], "\(log.entries)")
+            gate.continuation?.resume()
+            await idle(host, milliseconds: 100)
+            #expect(session.store.peek(at: "/shared") == "new", "a late exit doesn't overwrite what the entry set up")
+        }
+    }
+}
+
+/// Holds the session a ``SessionSwapper`` renders.
+@MainActor
+@Observable
+final class SessionBox {
+    var session: FormSession
+    init(_ session: FormSession) { self.session = session }
+}
+
+/// Renders whichever session its box holds, in one JSONRenderView (swapped in place).
+struct SessionSwapper: View {
+    let box: SessionBox
+    var body: some View { JSONRenderView(session: box.session).jsonRenderRegistry(.screen) }
 }

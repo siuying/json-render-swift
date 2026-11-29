@@ -51,8 +51,10 @@ struct MarkdownLinkHandling: ViewModifier {
 /// the spec's `openURL` action, like a `Markdown` link, so a host `openURL` handler or
 /// ``FormSession/urlOpener`` decides what opens.
 ///
-/// A url that is missing, not a URL, longer than 2,048 bytes or (with a scheme-based policy, the
-/// default) of a scheme the policy does not allow renders disabled: an inline link as plain
+/// With the default policy a `Link` opens `https` and `mailto` URLs (``JSONRenderURLPolicy/linkSchemes``);
+/// a policy the host sets decides for it as for `Markdown`. A url that is missing, not a URL, an
+/// `http(s)` URL without a host, longer than 2,048 bytes or (with a scheme-based policy) of a
+/// scheme the policy does not allow renders disabled: an inline link as plain
 /// secondary text, a button style as a disabled button. A custom policy is asked only on a tap.
 struct LinkComponent: View {
     let context: ComponentContext
@@ -74,7 +76,7 @@ struct LinkComponent: View {
         let label = props.string("label") ?? ""
         let style = props.enum("style", as: Style.self) ?? .inline
         let url = Self.target(props.string("url"))
-        let enabled = url.map { policy.schemeAllows($0) ?? true } ?? false
+        let enabled = url.map { policy.schemeAllows($0, from: .link) ?? true } ?? false
         let content = Group {
             if let systemImage = props.string("systemImage") {
                 Label {
@@ -110,12 +112,17 @@ struct LinkComponent: View {
         context.startChain { await session.perform("openURL", params: ["url": .string(url.absoluteString)]) }
     }
 
-    /// The URL `string` names: an absolute URL with a scheme, at most ``maxURLLength`` bytes.
+    /// The URL `string` names: an absolute URL with a scheme, at most ``maxURLLength`` bytes; an
+    /// `http` or `https` URL also needs a host after `//` (`https:` and `https:/path` name none).
     static func target(_ string: String?) -> URL? {
         guard let string, !string.isEmpty, string.utf8.count <= maxURLLength,
-              let url = URL(string: string), url.scheme?.isEmpty == false,
+              let url = URL(string: string), let scheme = url.scheme?.lowercased(), !scheme.isEmpty,
               url.absoluteString.utf8.count <= maxURLLength
         else { return nil }
+        if scheme == "http" || scheme == "https" {
+            let rest = string.drop { $0 != ":" }.dropFirst()
+            guard rest.hasPrefix("//"), let host = url.host(), !host.isEmpty else { return nil }
+        }
         return url
     }
 

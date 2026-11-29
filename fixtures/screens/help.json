@@ -13,7 +13,10 @@
       ]
     },
     "ui": {
-      "lastViewed": ""
+      "lastViewed": "",
+      "feedback": false,
+      "feedbackSeen": false,
+      "feedbackClosed": false
     }
   },
   "elements": {
@@ -23,19 +26,40 @@
       "on": {
         "appear": {
           "action": "loadArticles",
-          "params": { "statePath": "/help/articles" }
+          "params": {
+            "statePath": "/help/articles"
+          }
         }
       },
-      "children": ["content"]
+      "children": [
+        "content"
+      ]
     },
     "content": {
       "type": "VStack",
-      "props": { "spacing": "lg", "alignment": "leading", "padding": "lg" },
-      "children": ["title", "intro", "spinner", "empty", "articles", "viewed", "links"]
+      "props": {
+        "spacing": "lg",
+        "alignment": "leading",
+        "padding": "lg"
+      },
+      "children": [
+        "title",
+        "intro",
+        "spinner",
+        "empty",
+        "articles",
+        "viewed",
+        "links",
+        "feedback-closed"
+      ]
     },
     "title": {
       "type": "Text",
-      "props": { "content": "Help centre", "style": "largeTitle", "weight": "bold" },
+      "props": {
+        "content": "Help centre",
+        "style": "largeTitle",
+        "weight": "bold"
+      },
       "children": []
     },
     "intro": {
@@ -49,82 +73,178 @@
     },
     "spinner": {
       "type": "ProgressView",
-      "props": { "label": "Loading articles", "frame": { "maxWidth": "fill" } },
-      "visible": { "$state": "/help/loading" },
+      "props": {
+        "label": "Loading articles",
+        "frame": {
+          "maxWidth": "fill"
+        }
+      },
+      "visible": {
+        "$state": "/help/loading"
+      },
       "children": []
     },
     "empty": {
       "type": "Text",
-      "props": { "content": "No articles yet.", "foreground": "secondary" },
+      "props": {
+        "content": "No articles yet.",
+        "foreground": "secondary"
+      },
       "visible": [
-        { "$state": "/help/loading", "not": true },
-        { "$state": "/help/articles/0", "not": true }
+        {
+          "$state": "/help/loading",
+          "not": true
+        },
+        {
+          "$state": "/help/articles/0",
+          "not": true
+        }
       ],
       "children": []
     },
     "articles": {
       "type": "VStack",
-      "props": { "spacing": "sm", "alignment": "leading", "animation": "smooth" },
-      "repeat": { "statePath": "/help/articles", "key": "id" },
-      "children": ["article"]
+      "props": {
+        "spacing": "sm",
+        "alignment": "leading",
+        "animation": "smooth"
+      },
+      "repeat": {
+        "statePath": "/help/articles",
+        "key": "id"
+      },
+      "children": [
+        "article"
+      ]
     },
     "article": {
       "type": "Card",
-      "props": { "spacing": "xs" },
+      "props": {
+        "spacing": "xs"
+      },
       "on": {
         "appear": {
           "action": "setState",
-          "params": { "statePath": { "$item": "seen" }, "value": true }
+          "params": {
+            "statePath": {
+              "$item": "seen"
+            },
+            "value": true
+          }
         },
         "press": {
           "action": "setState",
-          "params": { "statePath": "/ui/lastViewed", "value": { "$item": "title" } }
+          "params": {
+            "statePath": "/ui/lastViewed",
+            "value": {
+              "$item": "title"
+            }
+          }
         }
       },
-      "children": ["article-header", "article-summary"]
+      "children": [
+        "article-header",
+        "article-summary"
+      ]
     },
     "article-header": {
       "type": "HStack",
-      "props": { "spacing": "sm" },
-      "children": ["article-title", "article-spacer", "article-new"]
+      "props": {
+        "spacing": "sm"
+      },
+      "children": [
+        "article-title",
+        "article-spacer",
+        "article-new"
+      ]
     },
     "article-title": {
       "type": "Text",
-      "props": { "content": { "$item": "title" }, "style": "headline" },
+      "props": {
+        "content": {
+          "$item": "title"
+        },
+        "style": "headline"
+      },
       "children": []
     },
-    "article-spacer": { "type": "Spacer", "props": {}, "children": [] },
+    "article-spacer": {
+      "type": "Spacer",
+      "props": {},
+      "children": []
+    },
     "article-new": {
       "type": "Badge",
-      "props": { "label": "New", "tone": "accent" },
-      "visible": { "$item": "seen", "not": true },
+      "props": {
+        "label": "New",
+        "tone": "accent"
+      },
+      "visible": {
+        "$item": "seen",
+        "not": true
+      },
       "children": []
     },
     "article-summary": {
       "type": "Text",
-      "props": { "content": { "$item": "summary" }, "style": "footnote", "foreground": "secondary" },
+      "props": {
+        "content": {
+          "$item": "summary"
+        },
+        "style": "footnote",
+        "foreground": "secondary"
+      },
       "children": []
     },
     "viewed": {
       "type": "LabeledContent",
-      "props": { "label": "Last opened", "value": { "$state": "/ui/lastViewed" } },
-      "visible": { "$state": "/ui/lastViewed" },
+      "props": {
+        "label": "Last opened",
+        "value": {
+          "$state": "/ui/lastViewed"
+        }
+      },
+      "visible": {
+        "$state": "/ui/lastViewed"
+      },
       "children": []
     },
     "links": {
       "type": "VStack",
-      "props": { "spacing": "md", "alignment": "leading" },
-      "children": ["links-divider", "terms", "privacy", "contact"]
+      "props": {
+        "spacing": "md",
+        "alignment": "leading"
+      },
+      "children": [
+        "links-divider",
+        "terms",
+        "privacy",
+        "contact",
+        "feedback-button",
+        "feedback-sheet"
+      ]
     },
-    "links-divider": { "type": "Divider", "props": {}, "children": [] },
+    "links-divider": {
+      "type": "Divider",
+      "props": {},
+      "children": []
+    },
     "terms": {
       "type": "Link",
-      "props": { "label": "Terms of service", "url": "https://example.com/terms", "systemImage": "doc.text" },
+      "props": {
+        "label": "Terms of service",
+        "url": "https://example.com/terms",
+        "systemImage": "doc.text"
+      },
       "children": []
     },
     "privacy": {
       "type": "Link",
-      "props": { "label": "Privacy policy", "url": "https://example.com/privacy", "systemImage": "hand.raised" },
+      "props": {
+        "label": "Privacy policy",
+        "url": "https://example.com/privacy",
+        "systemImage": "hand.raised"
+      },
       "children": []
     },
     "contact": {
@@ -134,6 +254,93 @@
         "url": "mailto:support@example.com",
         "systemImage": "envelope",
         "style": "bordered"
+      },
+      "children": []
+    },
+    "feedback-button": {
+      "type": "Button",
+      "props": {
+        "label": "Send feedback",
+        "systemImage": "bubble.left",
+        "style": "bordered"
+      },
+      "on": {
+        "press": {
+          "action": "present",
+          "params": {
+            "sheet": "feedback-sheet"
+          }
+        }
+      },
+      "children": []
+    },
+    "feedback-sheet": {
+      "type": "Sheet",
+      "props": {
+        "isPresented": {
+          "$bindState": "/ui/feedback"
+        },
+        "title": "Feedback"
+      },
+      "children": [
+        "feedback-text",
+        "feedback-close"
+      ]
+    },
+    "feedback-text": {
+      "type": "Text",
+      "props": {
+        "content": "Thanks for helping us improve.",
+        "padding": "lg"
+      },
+      "on": {
+        "appear": {
+          "action": "setState",
+          "params": {
+            "statePath": "/ui/feedbackSeen",
+            "value": true
+          }
+        },
+        "disappear": {
+          "action": "setState",
+          "params": {
+            "statePath": "/ui/feedbackClosed",
+            "value": true
+          }
+        }
+      },
+      "children": []
+    },
+    "feedback-close": {
+      "type": "ToolbarItem",
+      "props": {
+        "placement": "cancellation"
+      },
+      "children": [
+        "feedback-close-button"
+      ]
+    },
+    "feedback-close-button": {
+      "type": "Button",
+      "props": {
+        "label": "Close"
+      },
+      "on": {
+        "press": {
+          "action": "dismiss"
+        }
+      },
+      "children": []
+    },
+    "feedback-closed": {
+      "type": "Text",
+      "props": {
+        "content": "Feedback sheet closed",
+        "style": "footnote",
+        "foreground": "secondary"
+      },
+      "visible": {
+        "$state": "/ui/feedbackClosed"
       },
       "children": []
     }

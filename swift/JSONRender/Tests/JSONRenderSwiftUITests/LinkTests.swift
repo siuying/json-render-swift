@@ -18,21 +18,33 @@ struct LinkTests {
         #expect(LinkComponent.target("") == nil)
         #expect(LinkComponent.target("/terms") == nil, "a relative path has no scheme")
         #expect(LinkComponent.target("not a url") == nil)
+        #expect(LinkComponent.target("https:") == nil, "an https URL needs a host")
+        #expect(LinkComponent.target("https:/relative") == nil)
+        #expect(LinkComponent.target("HTTPS:example.com") == nil)
+        #expect(LinkComponent.target("https://") == nil)
         #expect(LinkComponent.target("https://example.com/" + String(repeating: "a", count: 2_100)) == nil)
     }
 
     @Test func theSchemePolicyDecidesWithoutRunningAnything() {
         let standard = JSONRenderURLPolicy.standard
-        #expect(standard.schemeAllows(URL(string: "https://example.com")!) == true)
-        #expect(standard.schemeAllows(URL(string: "mailto:a@example.com")!) == true)
-        #expect(standard.schemeAllows(URL(string: "javascript:alert(1)")!) == false)
-        #expect(standard.schemeAllows(URL(string: "tel:123")!) == false)
+        #expect(standard.schemeAllows(URL(string: "https://example.com")!, from: .link) == true)
+        #expect(standard.schemeAllows(URL(string: "mailto:a@example.com")!, from: .link) == true)
+        #expect(standard.schemeAllows(URL(string: "javascript:alert(1)")!, from: .link) == false)
+        #expect(standard.schemeAllows(URL(string: "tel:123")!, from: .link) == false)
+        // A Link gets https and mailto from the default policy; Markdown keeps http.
+        let http = URL(string: "http://example.com")!
+        #expect(standard.schemeAllows(http, from: .link) == false)
+        #expect(standard.decision(for: http, from: .link) == .reject)
+        #expect(standard.decision(for: http, from: .markdownLink) == .allow)
+        // A host's own policy applies to links as it says, the default schemes included.
+        #expect(JSONRenderURLPolicy().decision(for: http, from: .link) == .allow)
+        #expect(JSONRenderURLPolicy(allowedSchemes: ["https", "http"]).schemeAllows(http, from: .link) == true)
         var asked = 0
         let custom = JSONRenderURLPolicy { _, _ in
             asked += 1
             return .allow
         }
-        #expect(custom.schemeAllows(URL(string: "myapp://x")!) == nil, "a custom policy decides only on a tap")
+        #expect(custom.schemeAllows(URL(string: "myapp://x")!, from: .link) == nil, "a custom policy decides only on a tap")
         #expect(asked == 0)
     }
 
@@ -94,8 +106,21 @@ struct LinkTests {
         #expect(opened.isEmpty, "a handled URL runs no openURL")
     }
 
+    @Test func aHostPolicyCanAllowHTTPLinks() async throws {
+        let session = FormSession(spec: spec("http://example.com/help", style: "bordered"))
+        var opened: [String] = []
+        session.actions.register("openURL") { params, _ in opened.append(params["url"]?.stringValue ?? "") }
+        let host = host(session, policy: JSONRenderURLPolicy(allowedSchemes: ["http", "https", "mailto"]))
+        defer { host.close() }
+        let link = try await help(in: host)
+        #expect(link.role == NSAccessibility.Role.link.rawValue)
+        try link.press()
+        #expect(await eventually { opened == ["http://example.com/help"] })
+    }
+
     @Test(arguments: [
         ("javascript:alert(1)", "inline"), ("tel:123", "bordered"), ("/help", "inline"), ("", "borderedProminent"),
+        ("http://example.com/help", "inline"), ("http://example.com/help", "bordered"), ("https:/help", "inline"), ("https:", "bordered"),
     ])
     func aURLThatCannotOpenRendersDisabled(_ url: String, _ style: String) async throws {
         let session = FormSession(spec: spec(.string(url), style: style))
