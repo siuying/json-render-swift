@@ -308,14 +308,15 @@ A web page (`url`) or fixed HTML (`html`) in a box `height` points tall, built o
 }
 ```
 
-It doesn't size to its content: it is `height` points tall (300 by default, clamped to 50-2,000) and as wide as it is offered, and the page scrolls inside it. While the page loads a spinner shows. A page that fails to load, or that the policy refuses, shows "Couldn't load this page"; with web views turned off by the host it shows "Web content is turned off". Set exactly one of `url` and `html`; with both or neither it shows the failure state.
+It doesn't size to its content: it is `height` points tall (300 by default, clamped to 50-2,000) and as wide as it is offered, and the page scrolls inside it. While the page's content rules compile and the page loads, a spinner shows. A page that fails to load, or that the policy refuses, shows "Couldn't load this page"; with web views turned off by the host it shows "Web content is turned off". Set exactly one of `url` and `html`; with both or neither it shows the failure state.
 
 What it may show is decided by the host's `JSONRenderWebViewPolicy` (see [Hosting](/json-render-swift/screens/hosting/#web-content)):
 
 - `url`: by default an `https` page with a host, from any host. Each redirect and frame is checked too.
-- `html`: at most 100,000 bytes. It loads with an `about:blank` base URL, so it can't reach files or app resources, and loads nothing from the network: no images, styles or scripts. Its main frame never goes anywhere else.
+- `html`: at most 100,000 bytes. It loads with an `about:blank` base URL, so it can't reach files or app resources, and a content rule list blocks every `http`, `https`, `ws` and `wss` load: no images, styles, scripts, fonts, prefetches or remote frames. No frame of it goes anywhere but `about:blank` or `about:srcdoc`.
+- `url` with a host policy (`allowedHosts`): subresources from other hosts are blocked too.
 - JavaScript is off unless the host allows it.
-- A link tapped inside it doesn't navigate the web view. It goes through the URL policy with the source `.webView`, and an allowed URL runs the `openURL` action (at most once a second).
+- A link tapped inside it doesn't navigate the web view. It goes through the host's current URL policy with the source `.webView`, and an allowed URL runs the `openURL` action (at most once a second, and only while the element is in the spec). With JavaScript on, the user confirms each link first.
 - Its cookies, storage and cache are its own, in a non-persistent store; it never sees the app's.
 - It shows no link previews, popups, dialogs or file pickers, starts no downloads, and gets no camera, microphone, motion or location access.
 
@@ -347,7 +348,9 @@ An Apple Maps map (SwiftUI MapKit) centred on `latitude` / `longitude`, showing 
 
 The map is a still preview unless `interactive` is `true`, so inside a `ScrollView` it doesn't take the scroll's drags. With `interactive: true` it pans, zooms and rotates; a changed centre or span moves it back. `style` is `"standard"` (the default), `"hybrid"` or `"imagery"`.
 
-With `on.press`, tapping a marker runs it, and `$datum` in the params is the tapped marker: its fields as the spec gave them plus `index`, its position in `markers` (`{ "$datum": "/id" }`, `{ "$datum": "/title" }`). Markers aren't repeat rows, so `$item` doesn't apply.
+With `on.press`, tapping a marker runs it, and `$datum` in the params is the tapped marker: its fields as the spec gave them plus `index`, its position in `markers` when it was tapped (`{ "$datum": "/id" }`, `{ "$datum": "/title" }`). Markers aren't repeat rows, so `$item` doesn't apply.
+
+Give markers a unique `id` (a string or number): it is the marker's identity on the map, so a marker keeps its place when the array is reordered or items are added before it. A marker without one, or with an `id` an earlier marker already has, is identified by its position.
 
 The map never asks for the user's location and doesn't show it. A host that already has location permission can show it with `.jsonRenderMapShowsUserLocation()`. The validator checks literal coordinates and at most 100 literal markers, and warns when markers bound to seeded state are over 100 or have invalid coordinates.
 
@@ -382,11 +385,11 @@ A button that opens the system share sheet with one item: a `url` or a piece of 
 
 Put it in a `ToolbarItem` for the screen's share, in a `Menu`, or in a `ContextMenu` for a row's share (inside a repeat, `{ "$item": "url" }` is the row's). It works in a stack too. Swipe actions don't take it.
 
-The share sheet opens without asking the app, so what is shared is decided when the button is drawn. A `url` goes through the [`JSONRenderURLPolicy`](/json-render-swift/api/swift/json-render-view/#jsonrenderurlpolicy) with the source `.share`, and only an `.allow` shares it. The button renders disabled, and shares nothing, when:
+The share sheet opens without asking the app, so what is shared is decided when the button is drawn, by the host's [`JSONRenderSharePolicy`](/json-render-swift/api/swift/json-render-view/#jsonrendersharepolicy). The button renders disabled, and shares nothing, when:
 
-- the policy returns `.reject` or `.handled` for the url (the default policy allows `http`, `https` and `mailto`);
+- the share policy refuses it (the default shares `https` URLs with a host, and text);
 - the url is missing, isn't an absolute URL, or is longer than 2,048 bytes;
-- `text` is longer than 4,000 characters, `subject` longer than 200 or `message` longer than 1,000;
+- `text` is over 4,000 Unicode scalars (code points) or 12,000 UTF-8 bytes, `subject` over 200 or 600, or `message` over 1,000 or 3,000;
 - both `url` and `text` are set, or neither is.
 
 The validator reports a ShareLink with both or neither as an error, a literal `url` that isn't `https` as a warning, and literal text over a limit as an error. See [Hosting](/json-render-swift/screens/hosting/#sharing) for what the host controls.

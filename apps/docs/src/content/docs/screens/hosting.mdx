@@ -119,22 +119,23 @@ Markdown links and `Link`s that the policy allows reach the same handler.
 
 A [`ShareLink`](/json-render-swift/screens/components/#sharelink) opens the system share sheet with one item, a URL or text. The user picks where it goes, but the sheet opens without asking your app, so the library decides what a ShareLink shares when it draws it, not when it is tapped:
 
-- A shared URL goes through the same `JSONRenderURLPolicy` as links, with the source `.share`. Only `.allow` shares it; `.reject` and `.handled` render the button disabled. The policy is asked each time the button is drawn, so decide `.share` without side effects.
-- Text is at most 4,000 characters, a subject 200 and a message 1,000. A ShareLink over a limit renders disabled; nothing is cut.
+- `JSONRenderSharePolicy` decides each share, URL or text. The default shares `https` URLs with a host and text; any other URL renders the button disabled. `JSONRenderSharePolicy.disabled` shares nothing.
+- The policy is asked each time the button is drawn, in every placement (a stack, a toolbar, a `Menu`, a `ContextMenu`), so it must be pure: return `true` or `false` and do nothing else. The link policy (`JSONRenderURLPolicy`), whose closures may route URLs, is never asked about shares.
+- Text is at most 4,000 Unicode scalars (code points) and 12,000 UTF-8 bytes, a subject 200 and 600, a message 1,000 and 3,000. A ShareLink over a limit renders disabled before any policy is asked; nothing is cut. The validator counts the same way.
 - A ShareLink never reads your app's data: it shares only what its props say, which the spec builds from its own state.
 
-To share only links to your own site:
+To share only links to your own site, and no free text:
 
 ```swift
 JSONRenderView(session: session)
     .jsonRenderRegistry(.screen)
-    .jsonRenderURLPolicy(JSONRenderURLPolicy { url, source in
-        if source == .share { return url.host() == "example.com" ? .allow : .reject }
-        return JSONRenderURLPolicy.standard.decision(for: url, from: source)
+    .jsonRenderSharePolicy(JSONRenderSharePolicy { request in
+        if case .url(let url) = request.item { return url.host() == "example.com" }
+        return false
     })
 ```
 
-Shared text can't be filtered by the policy. If generated specs may put state the user shouldn't send on in a ShareLink, leave that data out of state, or register your own `ShareLink` renderer with `.jsonRenderComponent("ShareLink") { … }`.
+The closure sees the whole `JSONRenderSharePolicy.Request`: the item (`.url` or `.text`), the subject and the message. If generated specs may put state the user shouldn't send on in a ShareLink, leave that data out of state, refuse text in the policy, or register your own `ShareLink` renderer with `.jsonRenderComponent("ShareLink") { … }`. A context menu draws its `ShareLink` items with the registry's renderer too: yours when you replace it, and none (the item is left out) when you unregister `ShareLink`.
 
 ## Web content
 
@@ -155,13 +156,24 @@ JSONRenderView(session: session)
     .jsonRenderWebViewPolicy(JSONRenderWebViewPolicy(allowedHosts: ["help.example.com"]))
 ```
 
-The policy checks every page the web view would show: the `url`, each server redirect and each frame. A page it refuses is never loaded; the web view shows its failure state, and a warning is logged. Fixed `html` loads with an `about:blank` base URL and doesn't load subresources, so it reaches no server, file or app resource, and its main frame can't navigate away. A page loaded from a `url` loads its own images, styles and scripts (scripts run only with `allowsJavaScript`) from any server; the policy sees pages and frames, not those subresources. Use `allowedHosts` when only your own pages should load.
+The policy checks every page the web view would show: the `url`, each server redirect and each frame. A page it refuses is never loaded; the web view shows its failure state, and a warning is logged.
+
+WebKit content rule lists block loads the navigation checks don't see (images, styles, scripts, fonts, fetches, sockets, prefetches). They are compiled once per rule set; until a web view's list is compiled it shows its loading state, and if compiling fails it shows its failure state rather than load without it.
+
+| Content | What may load |
+|---|---|
+| Fixed `html` | Nothing from the network: every `http`, `https`, `ws` and `wss` load is blocked, no frame may load anything but `about:blank` or `about:srcdoc`, and the main frame can't navigate away. Its base URL is `about:blank`, so it can't reach files or app resources. Tests check that such a page opens no connection, with or without JavaScript. |
+| A `url` page, policy with `allowedHosts` | The page, and subresources only from the allowed hosts and their subdomains. |
+| A `url` page, any host (the default or a closure policy) | The page, and its own images, styles and scripts from any server: the policy sees pages and frames, not those subresources. |
+
+Use `allowedHosts` when only your own servers should be contacted.
 
 Whatever the policy:
 
-- **Links open outside.** A link tapped in the page never navigates the web view. It goes through the `JSONRenderURLPolicy` with the source `.webView`, and an allowed link runs the `openURL` action, so your `openURL` handler decides what opens. A page can open at most one link a second this way. Form submissions are cancelled.
+- **Links open outside.** A link tapped in the page never navigates the web view. It goes through the `JSONRenderURLPolicy` in the environment when the link is tapped (a policy you change while the page is shown applies to the next tap) with the source `.webView`, and an allowed link runs the `openURL` action, so your `openURL` handler decides what opens. Nothing opens once the element has left the spec. A page can open at most one link a second this way. Form submissions are cancelled.
+- **Confirmed links with JavaScript.** With `allowsJavaScript`, a script can activate a link as if it were tapped, so each link first shows the session's confirmation dialog ("Open this link?", with the link's host and path); only **Open** goes on to the URL policy and `openURL`.
 - **No shared data.** Each web view keeps its cookies, local storage and cache in its own non-persistent `WKWebsiteDataStore`, gone when the view goes. It doesn't see your app's cookies or other web views' data, and sends no credentials of yours.
-- **No prompts.** Camera, microphone and motion access are denied without asking. With JavaScript on, a script replaces `navigator.geolocation` so a page can't ask for the location. JavaScript alerts are dropped, confirms and prompts cancelled, file pickers never open.
+- **No prompts.** Camera, microphone and motion access are denied without asking. With JavaScript on, a script installed before the page's own makes `navigator.geolocation` fail with `PERMISSION_DENIED` and `getUserMedia` / `getDisplayMedia` reject with `NotAllowedError`, at once. JavaScript alerts are dropped, confirms and prompts cancelled, file pickers never open.
 - **No windows.** Popups and `target="_blank"` links open no window (a tapped one goes to `openURL` as above), link previews are off, and responses WebKit can't show (downloads) are cancelled.
 
 <Aside type="caution" title="A page is still someone else's code">
@@ -348,9 +360,9 @@ A generated spec is data, not code: nothing in it is compiled or evaluated as a 
 | Pass any params to your handlers. | Bypass a check your handler does. |
 | Show SF Symbols, bundled images and remote images the image policy allows (`https` by default). | Load an image from a file, or from a URL the image policy refuses, or send your app's cookies or credentials with an image request. (A PDF's images go through the `PDFImageLoader` you give `PDFRenderer`.) |
 | Open `Markdown` links and `Link`s the URL policy allows. | Open other link schemes from `Markdown` or a `Link`. |
-| Offer the share sheet for a URL the URL policy allows (source `.share`), or for up to 4,000 characters of text. | Share a URL the policy refuses, or anything without the user picking where it goes. |
+| Offer the share sheet for a URL or text the share policy allows (`https` and up to 4,000 code points of text by default). | Share what the policy refuses, or anything without the user picking where it goes. |
 | Show a map of any place with up to 100 markers. | Ask for or show the user's location, unless you opt in to showing it. |
-| Show a web page the web view policy allows (`https` by default), or up to 100,000 bytes of fixed HTML. | Run JavaScript unless you allow it, navigate the web view by a tapped link, read your app's cookies, or ask for the camera, microphone or location. |
+| Show a web page the web view policy allows (`https` by default), or up to 100,000 bytes of fixed HTML that loads nothing from the network. | Run JavaScript unless you allow it, navigate the web view by a tapped link, open a link without the user's confirmation when JavaScript is on, read your app's cookies, or ask for the camera, microphone or location. |
 | Ask for a `confirm` dialog before an action. | Be relied on to ask: a spec may omit `confirm`. |
 | Validate fields with `checks` before `submit`. | Be relied on to validate: the model writes the checks. |
 | Nest, repeat and navigate; rendering stops at the render limits and watcher loops at the cascade budget. | Be relied on to stay cheap: its size, its state and its checks cost time and memory the limits don't bound ([Resource bounds](#resource-bounds)). |

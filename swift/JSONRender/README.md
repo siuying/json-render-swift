@@ -94,13 +94,15 @@ through `JSONRenderURLPolicy` (source `.link`) and the `openURL` action, like a 
 open renders disabled. See `fixtures/screens/help.json` and the docs' Actions page.
 
 `ShareLink` (`url` or `text`, `subject`, `message`) opens the system share sheet, from a stack, a toolbar, a `Menu`
-or a `ContextMenu`. A shared URL goes through `JSONRenderURLPolicy` with the source `.share` when the button is drawn;
-text is capped at 4,000 characters. A share it can't make renders disabled.
+or a `ContextMenu`. `JSONRenderSharePolicy` (pure; `https` URLs and text by default, `.disabled` for none) decides each
+share when the button is drawn; text is capped at 4,000 Unicode scalars. A share it can't make renders disabled.
 
 `WebView` (`url` or `html`, `height`, default 300 points) shows an `https` page or fixed HTML. What it loads is
 `JSONRenderWebViewPolicy`'s to decide (`https` pages and HTML without JavaScript by default; `.disabled` turns web views
-off). Each one has its own non-persistent data store, fixed HTML loads nothing from the network, and a tapped link goes
-through `JSONRenderURLPolicy` (source `.webView`) and the `openURL` action instead of navigating.
+off). Each one has its own non-persistent data store; fixed HTML loads nothing over `http(s)` or `ws(s)` (a WebKit content
+rule list), and `allowedHosts` also blocks subresources from other hosts. A tapped link goes through the current
+`JSONRenderURLPolicy` (source `.webView`) and the `openURL` action instead of navigating, after the user confirms it
+when JavaScript is on.
 
 `Map` (`latitude`, `longitude`, `span`, `markers`, `interactive`, `style`, `height`, default 220 points) shows Apple Maps
 around a place with up to 100 markers, usually bound to state. It is a still preview unless `interactive`, `on.press`
@@ -169,7 +171,8 @@ or rebound) lose their validation state; hidden-but-present fields keep it.
 | `FormSession` (`@Observable`, `@MainActor`; also named `JSONRenderSession`) | Owns `store`, `validation`, `actions`. Holds `spec`, `initialState`, `alert`, `confirmation`, `runningActions`. Methods: `validateAll()`, `validate(_:)`, `visibleFields` (one field per repeat item inside a `repeat`), `isRenderTruncated`, `fieldDidBlur(_:)`, `resetForm(statePath:value:)`, `emit(_:from:)`, `perform(_:params:)`, `navigate(_:params:)` (performs a navigation action, for host handlers that intercept one), `resolveConfirmation(_:)`, `hasScreenSemantics`. `validators:` adds custom check types; `screenSemantics: true` gives screen semantics from the start (see below). |
 | `RenderLimits` (`session.renderLimits`) | `maxDepth` (16), `maxElements` (10,000), `maxNestedFrames` (8, applied `frame` and `aspectRatio` modifiers along one path): what is past them isn't rendered, validated or watched; `isRenderTruncated` reports it, DEBUG builds draw a placeholder and every build logs a warning. `maxCascadeRuns` (1,000): watcher runs one change can set off in total. |
 | `JSONRenderTheme`, `TokenValues`, `SpacingToken`, `CornerRadiusToken`, `ColorToken`, `BorderWidthToken`, `ShadowToken` | The values of the screen style tokens (spacing, corner radii, colours, border widths and shadows); install with `.jsonRenderTheme(_:)`, read with `@Environment(\.jsonRenderTheme)`. |
-| `JSONRenderURLPolicy` | Decides what happens to links tapped in `Markdown` and `Link`, and which URLs a `ShareLink` shares (default: `http`, `https`, `mailto` only); install with `.jsonRenderURLPolicy(_:)`. The `openURL` action itself is not filtered: override it with a handler. |
+| `JSONRenderURLPolicy` | Decides what happens to links tapped in `Markdown`, `Link` and `WebView` (default: `http`, `https`, `mailto` only); install with `.jsonRenderURLPolicy(_:)`. The `openURL` action itself is not filtered: override it with a handler. |
+| `JSONRenderSharePolicy` | Decides what `ShareLink` elements may share (default: `https` URLs and text; `.disabled` for none); pure, asked when the button is drawn; install with `.jsonRenderSharePolicy(_:)`. |
 | `JSONRenderWebViewPolicy` | Decides what `WebView` elements show (default: `https` pages and fixed HTML, JavaScript off; `.disabled` for none); install with `.jsonRenderWebViewPolicy(_:)`. |
 | `JSONRenderImagePolicy` | Decides which `Image` URLs load (default: `https` only; `allowedHosts` limits the hosts); install with `.jsonRenderImagePolicy(_:)`. Also applied to every redirect the built-in loader follows. |
 | `JSONRenderImageLoader` | Fetches the bytes of an allowed `Image` `url`; install with `.jsonRenderImageLoader(_:)`. `.default` uses its own `URLSession` (no cookies or credentials, its own 20 MB memory cache, 15 s request timeout, 10 MB per image); `.disabled` loads nothing. The renderer loads four images at a time, gives up after the loader's `timeout` (20 s), refuses images over 40 megapixels, decodes at the displayed size (at most 2,048 pixels, about 16 MB per image) and shares no decoded images between views. |

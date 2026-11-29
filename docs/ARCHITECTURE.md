@@ -1188,11 +1188,14 @@ flowchart TD
 
 URLs from specs are untrusted. `JSONRenderURLPolicy` (environment, `.jsonRenderURLPolicy(_:)`) decides each link by
 `Source` (`markdownLink`, links tapped in `Markdown`; `link`, a tapped `Link`, which `standard` limits to `linkSchemes`,
-`https` and `mailto`; `share`, the URL a `ShareLink` shares; `webView`, a link tapped in a `WebView`) as `allow`,
+`https` and `mailto`; `webView`, a link tapped in a `WebView`) as `allow`,
 `reject` (inert, a warning is logged) or `handled` (the
-host took it). Default: `http`, `https`, `mailto`, case-insensitive. A `ShareLink` asks for `share` when it is drawn (the system sheet
-opens without a callback), so any policy, a closure too, decides it then; only `allow` shares, otherwise the button is
-disabled. Shared text is capped at 4,000 characters, a subject at 200 and a message at 1,000. The explicit `openURL` action is not filtered: a
+host took it). Default: `http`, `https`, `mailto`, case-insensitive. `ShareLink`s don't use it: the system sheet
+opens without a callback, so the share is decided when the button is drawn, by `JSONRenderSharePolicy`
+(`.jsonRenderSharePolicy(_:)`), a pure `(Request) -> Bool` or `allowedSchemes` / `allowsText` (default `https` with a
+host, and text; `.disabled`). Limits come first and count Unicode scalars with a ceiling of three UTF-8 bytes per scalar,
+as the TS validator does: text 4,000, subject 200, message 1,000. A context menu draws a `ShareLink` item with the
+registry's renderer (`ShareItem`: built-in with the share policy, the host's override, or left out when unregistered). The explicit `openURL` action is not filtered: a
 host handler or `FormSession.urlOpener` decides what it opens. `Source` is an open struct, so more sources can be added;
 `switch` over it with a `default`.
 
@@ -1242,7 +1245,14 @@ source and about a literal `url` that is not `https`.
 
 The page's configuration is fixed: `WKWebsiteDataStore.nonPersistent()` per page, `deviceSensorAuthorization` denying
 everything, `allowsContentJavaScript` from the policy (with JavaScript on, a document-start user script replaces
-`navigator.geolocation`), and for `html` no subresource loads and an `about:blank` base URL. A `SilentDialogs` presenter
+`navigator.geolocation` and makes `getUserMedia` / `getDisplayMedia` reject), and for `html` no subresource loads and an
+`about:blank` base URL. `WebContentRules` adds a content rule list, compiled once per rule set (identified by an FNV-1a
+hash of its JSON) and awaited before the `WebPage` exists, so nothing loads unprotected; a compile error is the failure
+state. Fixed `html` blocks `^https?://` and `^wss?://`; a `url` page under `allowedHosts` blocks the same and then
+`ignore-previous-rules` for each host and its subdomains; other pages get none. Tapped links go to a `WebLinkRouter`
+the element updates on each render (context, current `JSONRenderURLPolicy`, whether JavaScript is on): it drops links
+once the element's lifetime ended or its key left the spec, throttles to one a second, asks the session's
+confirmation first when JavaScript is on, then the URL policy (`.webView`) and `openURL`. A `SilentDialogs` presenter
 drops alerts and cancels confirms, prompts and file pickers; the SwiftUI view turns off link previews, back/forward
 gestures and element fullscreen.
 
@@ -1251,13 +1261,13 @@ flowchart TD
     action["navigation action"] --> dl{"download, or no URL?"}
     dl -- yes --> cancel["cancel"]
     dl -- no --> link{"link activated?"}
-    link -- yes --> open["cancel; URL policy (.webView),<br/>openURL action, ≤ 1 per second"]
+    link -- yes --> open["cancel; router: live element,<br/>≤ 1 per second, confirm if JS,<br/>current URL policy (.webView), openURL"]
     link -- no --> win{"new window or form?"}
     win -- yes --> cancel
     win -- no --> blank{"about:blank / about:srcdoc?"}
     blank -- yes --> allow["allow"]
-    blank -- no --> html{"html content, main frame?"}
-    html -- yes --> cancel
+    blank -- no --> html{"html content?"}
+    html -- yes, any frame --> cancel
     html -- no --> policy{"JSONRenderWebViewPolicy"}
     policy -- allow --> allow
     policy -- reject --> cancel
@@ -1277,7 +1287,8 @@ appear and reset whenever the spec's camera changes, so an interactive map the u
 it. `interactive` (default `false`) switches `interactionModes` between `[]` and `.all`.
 
 `markers` resolve like any prop (usually `$state`); `MapComponent.pins` keeps objects with finite coordinates in range
-and stops at 100. Each pin is a `Marker` tagged by its index in `markers`, with an existing SF Symbol glyph and a
+and stops at 100. Each pin is a `Marker` identified and tagged by its unique `id` (string or number), else by its
+position (`PinID`), so reordering keeps annotations and selection; with an existing SF Symbol glyph and a
 colour-token tint. When the element has `on.press`, the map's selection is bound: a selected marker emits `press` with
 `datum` = the marker object plus `index` (read with `$datum`, as for chart presses), and the selection is cleared so the
 same marker can be tapped again. No `UserAnnotation` is added unless `jsonRenderMapShowsUserLocation` is set; nothing
