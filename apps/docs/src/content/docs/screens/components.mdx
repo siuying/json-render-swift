@@ -112,7 +112,7 @@ Flexible space in a `VStack` or `HStack` that pushes its siblings apart, e.g. a 
 
 <ComponentTable catalog="swiftui-screen" name="Card" />
 
-Groups related content. It stacks its children vertically (`alignment` `"leading"` and `spacing` `"sm"` by default), fills the available width, and draws a `"surface"` background with `"md"` padding and an `"lg"` corner radius. The `padding`, `background` and `cornerRadius` modifiers replace those defaults.
+Groups related content. It stacks its children vertically (`alignment` `"leading"` and `spacing` `"sm"` by default), fills the available width, and draws a `"surface"` background with `"md"` padding and an `"lg"` corner radius. The `padding`, `background` and `cornerRadius` modifiers replace those defaults. Add `border` and `shadow` to set a card apart from the page; both follow the card's corner radius.
 
 With an `on.press` binding the whole card, padding included, is a single button (plain style). Don't put `Button`s or inputs inside a tappable card. `on.longPress` runs when the card is held down; a [`ContextMenu`](#contextmenu) child shows a menu instead.
 
@@ -217,7 +217,7 @@ A standalone SF Symbol, sized like text of the given `style`. Colour it with `fo
 
 <ComponentTable catalog="swiftui-screen" name="Image" />
 
-A resizable image that scales to the frame it gets: `contentMode` `"fit"` (default) shows all of it, `"fill"` covers the frame. Size it with the `frame` modifier and round it with `cornerRadius`:
+A resizable image that scales to the frame it gets: `contentMode` `"fit"` (default) shows all of it, `"fill"` covers the frame. Size it with the `frame` modifier (or a fixed `width` and `height`), give it a shape with `aspectRatio`, and round it with `cornerRadius`:
 
 ```json
 {
@@ -248,7 +248,8 @@ An image has one source: `systemName` (an SF Symbol), `name` (a bundled image) o
     "url": { "$state": "/user/avatarURL" },
     "systemName": "person.crop.circle.fill",
     "contentMode": "fill",
-    "frame": { "minWidth": 96, "maxWidth": 96, "minHeight": 96, "maxHeight": 96 },
+    "frame": { "width": 96, "height": 96 },
+    "aspectRatio": 1,
     "cornerRadius": "full",
     "accessibilityLabel": "Profile photo"
   }
@@ -256,7 +257,7 @@ An image has one source: `systemName` (an SF Symbol), `name` (a bundled image) o
 ```
 
 - Only `https` URLs load by default. The URL goes through the environment's `JSONRenderImagePolicy` first, which can limit images to some hosts or allow other schemes, and then loads with the environment's `JSONRenderImageLoader` ([Hosting screens](/json-render-swift/screens/hosting/#remote-images)). The validator warns about a literal `url` that isn't `https`.
-- While the image loads, the frame shows a spinner on the `surfaceSecondary` colour.
+- While the image loads, the frame shows a spinner on the `surfaceSecondary` colour. With an `aspectRatio`, the image is the same size while it loads, once it loads and when it fails.
 - When the URL is refused or longer than 2,048 bytes, the load fails or takes longer than the loader's timeout (20 seconds by default), or the data is not an image, it shows `systemName` (sized like a symbol `Image`), or else a `photo` symbol on the `surface` colour.
 - The image is decoded at the size it is shown, at most 2,048 pixels on its longest side; images over 40 million pixels are refused before decoding. The default loader reads at most 10 MB per image and sends no cookies or credentials.
 - The image loads again when `url`, the image policy or the loader changes, and the previous image is not shown meanwhile. A load is cancelled when the image leaves the screen.

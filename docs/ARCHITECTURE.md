@@ -1006,23 +1006,43 @@ Screen-only props: `VStack`/`HStack` `spacing` takes tokens, `Text` gains `weigh
 ### Styling
 
 Styling is a fixed token set (spacing `none, xs, sm, md, lg, xl`; corner radius `none, sm, md, lg, xl, full`; colours
-`primary, secondary, accent, success, warning, danger, background, surface, surfaceSecondary`) and ten modifier props
-every screen component accepts. Eight are applied by the renderer outside the component in this order: `padding`,
-`frame` (min/max points or `"fill"`, alignment), `background`, `cornerRadius` (clips), `foreground`, `opacity`,
-`accessibilityLabel`, `accessibilityHidden`; `animation` and `transition` wrap the whole element (see
-[Animation](#animation)). Values resolve through `JSONRenderTheme` (environment, host-themeable);
-`full` is always a capsule. Unknown tokens and malformed values read as absent; sizes are clamped to finite,
-non-negative points. The prompt describes the modifiers once; `docs/system-prompt-screen.sample.txt` is checked in and
-tested for freshness.
+`primary, secondary, accent, success, warning, danger, background, surface, surfaceSecondary`; border widths
+`thin, regular, thick`; shadows `none, sm, md, lg`) and fourteen modifier props every screen component accepts. Twelve
+are applied by the renderer outside the component in this order: `padding`, `aspectRatio` (a ratio box),
+`frame` (fixed `width`/`height`, min/max points or `"fill"`, alignment), `background`, `border`, `cornerRadius`
+(clips), `shadow`, `offset`, `foreground`, `opacity`, `accessibilityLabel`, `accessibilityHidden`; `animation` and
+`transition` wrap the whole element (see [Animation](#animation)). Values resolve through `JSONRenderTheme`
+(environment, host-themeable); `full` is always a capsule. Unknown tokens and malformed values read as absent; sizes
+are clamped to finite, non-negative points, border widths to 0–20, ratios to 0.1–10 and offsets to ±1,000. The
+prompt describes the modifiers once; `docs/system-prompt-screen.sample.txt` is checked in and tested for freshness.
 
-Padding, background, clip, opacity and accessibility are always applied, with a neutral value when unset (zero
-padding, no fill, unbounded clip, full opacity, disabled accessibility overrides), so they never change the element's
-structural identity. `frame` and `foreground` have no neutral form (an always-on flexible frame makes nested stacks
+The order decides what each layer covers:
+
+```mermaid
+flowchart LR
+  P[padding] --> AR[aspectRatio box] --> F[frame] --> B[background] --> BD[border] --> R[cornerRadius clip] --> SH[shadow] --> OF[offset] --> FG[foreground] --> O[opacity] --> A[accessibility]
+```
+
+- The aspect ratio box (`AspectRatioLayout`) holds the padded content and the frame sizes the box, so `maxHeight`
+  bounds a ratio and a fixed frame fixes it. The box, not the content, sets the size, so an `Image` keeps its size
+  through loading, loaded and failed states; the content is proposed the box and clipped to it.
+- `width`/`height` become the axis's min and max of the one flexible frame, so min/max/fixed combinations always
+  satisfy min ≤ max and count as one frame.
+- Background and border are drawn in the corner radius shape (`ElementShape`, an insettable rounded rectangle or
+  capsule) inside the clip; the border is a `strokeBorder` over the content, inside the edge, so it never changes
+  size and the clip never cuts it.
+- The shadow comes after the clip, so it shows outside the rounded shape. The offset comes after the shadow, so the
+  shadow moves with the element; it changes drawing only, never layout.
+
+Padding, background, border, clip, shadow, offset, opacity and accessibility are always applied, with a neutral value
+when unset (zero padding, no fill, no stroke, unbounded clip, a clear zero-radius shadow, a zero offset, full
+opacity, disabled accessibility overrides), so they never change the element's structural identity. `aspectRatio`,
+`frame` and `foreground` have no neutral form (an always-on flexible frame or ratio box makes nested stacks
 re-measure exponentially; any foreground, `.primary` included, replaces an inherited hierarchical style such as
 `.secondary`), so each is applied only while it resolves to a valid value. Gaining or losing one rebuilds the
 element's subtree once; values survive because bound values live in state and unbound ones in the session, and only
-focus and scroll position reset. Only applied frames count towards `RenderLimits.maxNestedFrames`; an unset
-expression, `null` or a value without a valid size is no frame.
+focus and scroll position reset. Applied frames and ratio boxes share `RenderLimits.maxNestedFrames` (an element with
+both counts once); an unset expression, `null` or a value without a valid size or ratio is none.
 
 ### Animation
 

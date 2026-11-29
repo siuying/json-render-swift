@@ -71,6 +71,12 @@ after the screen renders animate: never the first render, a streaming spec, typi
 Motion turns the curves off and the transitions into fades. A host write wrapped in `withAnimation` animates
 too. See `fixtures/screens/delivery.json` and the docs' Screens › Animation page.
 
+Screen elements take `border` (a colour token, or `{ color, width }`), `shadow` (`none` to `lg`), a fixed
+`frame` `width` and `height`, `aspectRatio` (a ratio, or `{ ratio, contentMode }`) and `offset` (`{ x, y }`, a
+visual nudge that doesn't change layout). The border and background follow `cornerRadius`, the shadow shows
+outside its clip, and border widths and shadows come from `JSONRenderTheme`. See the avatar and About card in
+`fixtures/screens/profile.json` and the docs' Screens › Layout and Styling page.
+
 Items can have more than one action. A `ContextMenu` child (Buttons and Dividers) is the parent's menu, shown
 when it is held down; `SwipeActions` children of a `List` row add leading or trailing swipe buttons (after the
 list's Delete on the trailing edge); `Button`, `Card`, `NavigationLink` and `List` rows take `on.longPress`.
@@ -133,8 +139,8 @@ or rebound) lose their validation state; hidden-but-present fields keep it.
 | Type | Purpose |
 |---|---|
 | `FormSession` (`@Observable`, `@MainActor`; also named `JSONRenderSession`) | Owns `store`, `validation`, `actions`. Holds `spec`, `initialState`, `alert`, `confirmation`, `runningActions`. Methods: `validateAll()`, `validate(_:)`, `visibleFields` (one field per repeat item inside a `repeat`), `isRenderTruncated`, `fieldDidBlur(_:)`, `resetForm(statePath:value:)`, `emit(_:from:)`, `perform(_:params:)`, `navigate(_:params:)` (performs a navigation action, for host handlers that intercept one), `resolveConfirmation(_:)`, `hasScreenSemantics`. `validators:` adds custom check types; `screenSemantics: true` gives screen semantics from the start (see below). |
-| `RenderLimits` (`session.renderLimits`) | `maxDepth` (16), `maxElements` (10,000), `maxNestedFrames` (8): what is past them isn't rendered, validated or watched; `isRenderTruncated` reports it, DEBUG builds draw a placeholder and every build logs a warning. `maxCascadeRuns` (1,000): watcher runs one change can set off in total. |
-| `JSONRenderTheme`, `TokenValues`, `SpacingToken`, `CornerRadiusToken`, `ColorToken` | The values of the screen style tokens; install with `.jsonRenderTheme(_:)`, read with `@Environment(\.jsonRenderTheme)`. |
+| `RenderLimits` (`session.renderLimits`) | `maxDepth` (16), `maxElements` (10,000), `maxNestedFrames` (8, applied `frame` and `aspectRatio` modifiers along one path): what is past them isn't rendered, validated or watched; `isRenderTruncated` reports it, DEBUG builds draw a placeholder and every build logs a warning. `maxCascadeRuns` (1,000): watcher runs one change can set off in total. |
+| `JSONRenderTheme`, `TokenValues`, `SpacingToken`, `CornerRadiusToken`, `ColorToken`, `BorderWidthToken`, `ShadowToken` | The values of the screen style tokens (spacing, corner radii, colours, border widths and shadows); install with `.jsonRenderTheme(_:)`, read with `@Environment(\.jsonRenderTheme)`. |
 | `JSONRenderURLPolicy` | Decides what happens to links tapped in `Markdown` (default: `http`, `https`, `mailto` only); install with `.jsonRenderURLPolicy(_:)`. The `openURL` action itself is not filtered: override it with a handler. |
 | `JSONRenderImagePolicy` | Decides which `Image` URLs load (default: `https` only; `allowedHosts` limits the hosts); install with `.jsonRenderImagePolicy(_:)`. Also applied to every redirect the built-in loader follows. |
 | `JSONRenderImageLoader` | Fetches the bytes of an allowed `Image` `url`; install with `.jsonRenderImageLoader(_:)`. `.default` uses its own `URLSession` (no cookies or credentials, its own 20 MB memory cache, 15 s request timeout, 10 MB per image); `.disabled` loads nothing. The renderer loads four images at a time, gives up after the loader's `timeout` (20 s), refuses images over 40 megapixels, decodes at the displayed size (at most 2,048 pixels, about 16 MB per image) and shares no decoded images between views. |

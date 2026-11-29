@@ -188,7 +188,7 @@ A session plans what it renders before SwiftUI sees it, and stops at its `Render
 |---|---|---|
 | `maxDepth` | 16 | Levels that render, the root included. |
 | `maxElements` | 10,000 | Element instances: an element counts once per place it appears, a `repeat` child once per item, a pushed screen once per path entry. |
-| `maxNestedFrames` | 8 | `frame` modifiers along one path from the root. |
+| `maxNestedFrames` | 8 | `frame` and `aspectRatio` modifiers along one path from the root. |
 | `maxCascadeRuns` | 1,000 | Watcher runs one change can set off in total (see [Watcher cascades](#watcher-cascades)). |
 
 Past a limit, the remaining children of each affected parent are replaced by one placeholder. In DEBUG builds it is a caption, "Not rendered: the spec exceeds the render limits", with a warning symbol; in release builds it is empty. Every build logs a warning under the `JSONRenderSwiftUI` subsystem. What is cut off is not validated, doesn't block `submit`, and its `watch` doesn't run.

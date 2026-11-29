@@ -414,10 +414,16 @@ export const animationTokens: readonly ["default", "smooth", "snappy", "bouncy",
 export const transitionTokens: readonly [
   "opacity", "scale", "slide", "moveTop", "moveBottom", "moveLeading", "moveTrailing",
 ];
+export const borderWidthTokens: readonly ["thin", "regular", "thick"];
+export const shadowTokens: readonly ["none", "sm", "md", "lg"];
 export const animationDurationRange: { readonly min: 0.05; readonly max: 2 };
+export const frameSizeRange: { readonly min: 0; readonly max: 10000 };
+export const borderWidthRange: { readonly min: 0; readonly max: 20 };
+export const aspectRatioRange: { readonly min: 0.1; readonly max: 10 };
+export const offsetRange: { readonly min: -1000; readonly max: 1000 };
 export const styleModifierProps: {
-  padding, frame, background, cornerRadius, foreground, opacity, accessibilityLabel, accessibilityHidden,
-  animation, transition
+  padding, aspectRatio, frame, background, border, cornerRadius, shadow, offset, foreground, opacity,
+  accessibilityLabel, accessibilityHidden, animation, transition
 };
 export type StyleModifierName = keyof typeof styleModifierProps;
 export const styleModifierNames: StyleModifierName[];
@@ -429,9 +435,11 @@ export function withStyleModifiers<T extends Record<string, { props: ZodObject }
 |---|---|
 | `spacingTokens`, `cornerRadiusTokens`, `colorTokens`, `alignmentTokens` | The token names, in the order the prompt lists them. The Swift enums [`SpacingToken`, `CornerRadiusToken` and `ColorToken`](/json-render-swift/api/swift/theme/#token-enums) have the same raw values. |
 | `animationTokens`, `transitionTokens` | The `animation` curves and `transition` names. The Swift renderer reads the same names; see [Animation](/json-render-swift/screens/animation/). |
+| `borderWidthTokens`, `shadowTokens` | The `border` width and `shadow` names. The Swift enums [`BorderWidthToken` and `ShadowToken`](/json-render-swift/api/swift/theme/#token-enums) have the same raw values. |
 | `animationDurationRange` | The seconds an `animation` object's `duration` accepts: 0.05 to 2. |
-| `styleModifierProps` | The Zod schema of each modifier prop, all nullish: `padding` (a spacing token, or a strict object of `horizontal`, `vertical`, `top`, `bottom`, `leading`, `trailing` tokens), `frame` (a strict object of `minWidth`, `maxWidth`, `minHeight`, `maxHeight` in points, `"fill"` for the maximums, and an `alignment` token), `background` and `foreground` (colour tokens), `cornerRadius` (a corner radius token), `opacity` (0 to 1), `accessibilityLabel` (a string), `accessibilityHidden` (a boolean), `animation` (a curve token, or a strict object of an optional `curve` token and an optional `duration` within `animationDurationRange`) and `transition` (a transition token). |
-| `styleModifierNames` | The modifier names in the order the renderer applies them: `padding`, `frame`, `background`, `cornerRadius`, `foreground`, `opacity`, `accessibilityLabel`, `accessibilityHidden`, then `animation` and `transition`, which wrap the whole element. |
+| `frameSizeRange`, `borderWidthRange`, `aspectRatioRange`, `offsetRange` | The numbers `frame` `width` and `height` (0 to 10,000 points), a `border` width (0 to 20 points), an `aspectRatio` (0.1 to 10) and each `offset` axis (-1,000 to 1,000 points) accept. |
+| `styleModifierProps` | The Zod schema of each modifier prop, all nullish: `padding` (a spacing token, or a strict object of `horizontal`, `vertical`, `top`, `bottom`, `leading`, `trailing` tokens), `aspectRatio` (a number within `aspectRatioRange`, or a strict object of that `ratio` and an optional `contentMode` `"fit"` or `"fill"`), `frame` (a strict object of `width` and `height` within `frameSizeRange`, `minWidth`, `maxWidth`, `minHeight`, `maxHeight` in points, `"fill"` for the maximums, and an `alignment` token), `background` and `foreground` (colour tokens), `border` (a colour token, or a strict object of an optional `color` token and an optional `width`: a border width token or points within `borderWidthRange`), `cornerRadius` (a corner radius token), `shadow` (a shadow token), `offset` (a strict object of optional `x` and `y`, each a spacing token or points within `offsetRange`), `opacity` (0 to 1), `accessibilityLabel` (a string), `accessibilityHidden` (a boolean), `animation` (a curve token, or a strict object of an optional `curve` token and an optional `duration` within `animationDurationRange`) and `transition` (a transition token). |
+| `styleModifierNames` | The modifier names in the order the renderer applies them: `padding`, `aspectRatio`, `frame`, `background`, `border`, `cornerRadius`, `shadow`, `offset`, `foreground`, `opacity`, `accessibilityLabel`, `accessibilityHidden`, then `animation` and `transition`, which wrap the whole element. |
 | `styleModifierDescriptions` | How the prompt describes each modifier. |
 | `withStyleModifiers(definitions)` | Returns the definitions with the modifier props added to each `props` object. Throws `Error("<Component> declares <props>, which are screen style modifiers")` when a component already has a prop with a modifier's name, so a modifier never silently replaces a component prop. Use it for components you add to a screen catalog of your own. |
 

@@ -12,9 +12,11 @@ interface Props {
 
 const { kind = "modifiers" } = Astro.props;
 const tokenSets = [
-  { name: "Spacing", usedBy: "padding, stack spacing, Spacer minLength", values: styleTokens.spacing },
+  { name: "Spacing", usedBy: "padding, offset, stack spacing, Spacer minLength", values: styleTokens.spacing },
   { name: "Corner radius", usedBy: "cornerRadius", values: styleTokens.cornerRadius },
-  { name: "Colour", usedBy: "background, foreground, Badge tone", values: styleTokens.color },
+  { name: "Colour", usedBy: "background, foreground, border, Badge tone", values: styleTokens.color },
+  { name: "Border width", usedBy: "border width", values: styleTokens.borderWidth },
+  { name: "Shadow", usedBy: "shadow", values: styleTokens.shadow },
   { name: "Alignment", usedBy: "frame alignment, ZStack, Grid", values: styleTokens.alignment },
 ];
 ---

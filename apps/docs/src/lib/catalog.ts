@@ -12,8 +12,10 @@ import { catalog as formsCatalog, pdfCatalog, screenCatalog } from "../../../../
 import { screenBindableProps } from "../../../../packages/swift/src/screen-catalog";
 import {
   alignmentTokens,
+  borderWidthTokens,
   colorTokens,
   cornerRadiusTokens,
+  shadowTokens,
   spacingTokens,
   styleModifierDescriptions,
   styleModifierNames,
@@ -334,6 +336,8 @@ export const styleTokens = {
   cornerRadius: [...cornerRadiusTokens],
   color: [...colorTokens],
   alignment: [...alignmentTokens],
+  borderWidth: [...borderWidthTokens],
+  shadow: [...shadowTokens],
 };
 
 export interface ActionInfo {

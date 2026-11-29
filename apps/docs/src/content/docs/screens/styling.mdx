@@ -1,6 +1,6 @@
 ---
 title: Layout and Styling
-description: Lay out swiftui-screen specs with stacks, scroll views, grids, cards and frames, style them with tokens and modifier props, theme the tokens with JSONRenderTheme, and make them accessible.
+description: Lay out swiftui-screen specs with stacks, scroll views, grids, cards, frames and aspect ratios, style them with tokens and modifier props (borders and shadows included), theme the tokens with JSONRenderTheme, and make them accessible.
 ---
 
 import { Aside } from "@astrojs/starlight/components";
@@ -9,7 +9,7 @@ import Screenshot from "../../../components/Screenshot.astro";
 import Screenshots from "../../../components/Screenshots.astro";
 import StyleTable from "../../../components/StyleTable.astro";
 
-Screens are laid out with SwiftUI's own containers (stacks, scroll views, grids) and styled with a small, fixed vocabulary: named tokens for spacing, corner radius and colour, and a handful of modifier props that every screen component accepts. There are no hex colours, font names or arbitrary sizes (chart props such as `color` keep their hex values). The host app decides what each token looks like through `JSONRenderTheme`.
+Screens are laid out with SwiftUI's own containers (stacks, scroll views, grids) and styled with a small, fixed vocabulary: named tokens for spacing, corner radius, colour, border width and shadow, and a handful of modifier props that every screen component accepts. There are no hex colours, font names or arbitrary sizes (chart props such as `color` keep their hex values). The host app decides what each token looks like through `JSONRenderTheme`.
 
 ## Layout
 
@@ -48,7 +48,7 @@ A few rules keep layouts predictable:
 
 <StyleTable kind="tokens" />
 
-`primary` and `secondary` are text colours, `accent` is the app's tint, `success`, `warning` and `danger` mark status, and `background`, `surface` and `surfaceSecondary` are the page, card and inset backgrounds.
+`primary` and `secondary` are text colours, `accent` is the app's tint, `success`, `warning` and `danger` mark status, and `background`, `surface` and `surfaceSecondary` are the page, card and inset backgrounds. Border widths go from `thin` to `thick`; shadows from `none` to `lg`.
 
 ## Modifier props
 
@@ -75,15 +75,19 @@ Modifier props sit in `props` next to the component's own props, and can be [dyn
 
 ```mermaid
 flowchart LR
-  C[component] --> P[padding] --> F[frame] --> B[background] --> R[cornerRadius] --> FG[foreground] --> O[opacity] --> A[accessibility]
+  C[component] --> P[padding] --> AR[aspectRatio] --> F[frame] --> B[background] --> BD[border] --> R[cornerRadius] --> SH[shadow] --> OF[offset] --> FG[foreground] --> O[opacity] --> A[accessibility]
 ```
 
 `animation` and `transition` are not in the chain: they wrap the whole element, and are covered in [Animation](/json-render-swift/screens/animation/).
 
-So `padding` is inside the `background`, a `frame` with `"maxWidth": "fill"` paints the background across the full width, and `cornerRadius` rounds the background and clips the content (an `Image`, for instance). `cornerRadius` `"full"` is a capsule.
+So `padding` is inside the `background`, a `frame` with `"maxWidth": "fill"` paints the background across the full width, and `cornerRadius` rounds the background and the border and clips the content (an `Image`, for instance). `cornerRadius` `"full"` is a capsule. The `shadow` comes after the clip, so it shows around the rounded shape instead of being cut off, and the `offset` moves the finished element, shadow included.
 
 - `padding` is one token for every edge, or an object with `horizontal`, `vertical`, `top`, `bottom`, `leading` and `trailing`; a specific edge overrides its axis.
-- `frame` takes `minWidth`, `maxWidth`, `minHeight` and `maxHeight` in points, `"fill"` for a maximum that takes all the space offered, and an `alignment` for the content inside. Sizes are clamped to 0–10,000 points, and a maximum smaller than its minimum is raised to it. A frame without a valid size (`null`, an unset `$state`, `{ "alignment": "top" }` alone) is no frame. A `frame` inside 8 applied frames is ignored, and logged in DEBUG builds: every nested flexible frame multiplies layout work, so this keeps a spec that frames every level from stalling the screen. The number is `RenderLimits.maxNestedFrames`; see [Render limits](/json-render-swift/rendering/#render-limits).
+- `aspectRatio` is a ratio of width to height (`1` for a square, `1.78` for 16:9), or `{ "ratio": 1.78, "contentMode": "fill" }`. Ratios are 0.1 to 10. The element becomes a box of that ratio: with `"fit"` (the default) the largest box that fits the space offered, with `"fill"` the smallest that covers it. When no space is offered on either side, the box takes the content's ideal width. The content is proposed the box's size and cut at its edges, so a `fill` image is cropped to the box. Because the box sets the size, an `Image` with a `url` keeps the same size while it loads, once it loads and if it fails, and nothing below it moves. Set the `Image`'s own `contentMode` as well: `"fill"` covers the box, `"fit"` shows the whole image inside it.
+- `frame` takes `width` and `height` for a fixed size, `minWidth`, `maxWidth`, `minHeight` and `maxHeight` in points, `"fill"` for a maximum that takes all the space offered, and an `alignment` for the content inside. Sizes are clamped to 0–10,000 points. `width` replaces `minWidth` and `maxWidth`, and `height` replaces `minHeight` and `maxHeight`, so `{ "width": 64, "minWidth": 100 }` is 64 points wide. A maximum smaller than its minimum is raised to it. A frame without a valid size (`null`, an unset `$state`, `{ "alignment": "top" }` alone) is no frame. A `frame` or `aspectRatio` inside 8 elements that apply one is ignored, and logged in DEBUG builds: every nested flexible frame multiplies layout work, so this keeps a spec that frames every level from stalling the screen. An element with both counts once. The number is `RenderLimits.maxNestedFrames`; see [Render limits](/json-render-swift/rendering/#render-limits).
+- `border` is a colour token for a `thin` border, or `{ "color": "accent", "width": "regular" }`. `width` is a border width token or points (0 to 20); an object without `color` uses `secondary`. The border is stroked inside the element's edge, in the shape `cornerRadius` gives it (a capsule for `"full"`), over the background and the content, so it never changes the element's size.
+- `shadow` is a shadow token. The theme sets each token's colour, blur radius and offset. The shadow follows what the element draws: the rounded background of a card, or the glyphs of a `Text` with no background.
+- `offset` is `{ "x": 4, "y": "sm" }`, each a spacing token or points from -1,000 to 1,000. Positive `x` moves towards the trailing edge (right in left-to-right layouts), positive `y` moves down. It only moves where the element is drawn: layout ignores it, so the space the element takes, and its neighbours, stay where they were, and the element can overlap them. Use it for small visual nudges such as a status icon over the corner of an avatar, not to position content.
 - `foreground` sets the foreground style for the element and everything inside it, e.g. all text in a stack. Without it, the element keeps exactly the foreground style it inherits: a host's colour, gradient or tint, or a hierarchical style such as `.secondary`.
 - `opacity` is clamped to 0–1.
 - `accessibilityLabel` replaces what VoiceOver reads; `accessibilityHidden: true` hides decorative elements (see [Accessibility](#accessibility)).
@@ -91,7 +95,17 @@ So `padding` is inside the `background`, a `frame` with `"maxWidth": "fill"` pai
 
 Unknown tokens and malformed values are ignored when rendering, and reported by `validateSpec` with the screen catalog.
 
-Values entered in inputs never depend on the modifiers: bound values live in state, and unbound ones in the session (see [Values of unbound inputs](/json-render-swift/rendering/#values-of-unbound-inputs)). Adding or removing `padding`, `background`, `cornerRadius`, `opacity` or the accessibility props, by a streamed patch or a `$state` value, doesn't rebuild the element's content, so the inputs inside also keep their focus. `frame` and `foreground` have no neutral form (any frame changes layout, any foreground replaces the inherited style), so they are applied only while their value resolves; gaining or losing one rebuilds the element's content once, which keeps every value but resets focus and scroll position inside it.
+Values entered in inputs never depend on the modifiers: bound values live in state, and unbound ones in the session (see [Values of unbound inputs](/json-render-swift/rendering/#values-of-unbound-inputs)). Adding or removing `padding`, `background`, `border`, `cornerRadius`, `shadow`, `offset`, `opacity` or the accessibility props, by a streamed patch or a `$state` value, doesn't rebuild the element's content, so the inputs inside also keep their focus. `aspectRatio`, `frame` and `foreground` have no neutral form (any ratio or frame changes layout, any foreground replaces the inherited style), so they are applied only while their value resolves; gaining or losing one rebuilds the element's content once, which keeps every value but resets focus and scroll position inside it.
+
+### Borders, shadows and fixed sizes
+
+The profile fixture shows them together: a round avatar with a fixed size, a thick border in the page colour, a small shadow and a status icon nudged over its corner, and an About card with a border and a shadow:
+
+<RepoFile path="fixtures/screens/profile.json" elements={["avatar", "avatar-image", "avatar-status", "about"]} />
+
+- Use a border, a shadow or both to set a few surfaces apart from the page: a card, a highlighted tile. A `"secondary"` border with `"sm"` or `"md"` shadow suits most cards. Don't put them on every row or stack.
+- For an avatar, give the `Image` a fixed `frame` (`width` and `height`), `"aspectRatio": 1`, `"contentMode": "fill"` and `"cornerRadius": "full"`. The image is cropped to a circle and keeps its size while it loads.
+- For a full-width photo, combine `"frame": { "maxWidth": "fill" }` with an `aspectRatio` such as `1.78`, so the height follows the width.
 
 ### Components that style themselves
 
@@ -118,6 +132,8 @@ theme.spacing[.lg] = 20
 theme.cornerRadius[.lg] = 16
 theme.colors[.accent] = .indigo
 theme.colors[.surface] = Color("CardBackground")
+theme.borderWidth[.thin] = 0.5
+theme.shadows[.md] = .init(color: .black.opacity(0.2), radius: 8, y: 4)
 
 JSONRenderView(session: session)
     .jsonRenderRegistry(.screen)
@@ -129,7 +145,9 @@ public struct JSONRenderTheme: Sendable, Hashable {
     public var spacing: TokenValues<SpacingToken, CGFloat>
     public var cornerRadius: TokenValues<CornerRadiusToken, CGFloat>
     public var colors: TokenValues<ColorToken, Color>
-    public init(spacing:cornerRadius:colors:)   // each defaults to the standard values
+    public var borderWidth: TokenValues<BorderWidthToken, CGFloat>
+    public var shadows: TokenValues<ShadowToken, JSONRenderTheme.Shadow>
+    public init(spacing:cornerRadius:colors:borderWidth:shadows:)   // each defaults to the standard values
     public static let standard: JSONRenderTheme
 }
 
@@ -143,9 +161,11 @@ public struct TokenValues<Token, Value>: Sendable, Hashable {
 |---|---|
 | `spacing` | `none` 0, `xs` 4, `sm` 8, `md` 12, `lg` 16, `xl` 24 points |
 | `cornerRadius` | `none` 0, `sm` 4, `md` 8, `lg` 12, `xl` 20 points; `full` is always a capsule |
+| `borderWidth` | `thin` 1, `regular` 2, `thick` 4 points |
+| `shadows` | `none`: no shadow; `sm`, `md`, `lg`: black at 10%, 14% and 18% opacity, blur radius 2, 6 and 12, moved down 1, 3 and 6 points |
 | `colors` | `primary` and `secondary`: the label colours; `accent`: `Color.accentColor`; `success` green, `warning` orange, `danger` red; `background`, `surface`, `surfaceSecondary`: the system background, secondary and tertiary background colours (on macOS: window, control and under-page backgrounds) |
 
-The theme is read from the SwiftUI environment (`EnvironmentValues.jsonRenderTheme`), so a theme set on a parent view applies to every `JSONRenderView` inside it, and custom components can read it with `@Environment(\.jsonRenderTheme)`. `SpacingToken`, `CornerRadiusToken` and `ColorToken` are public enums whose raw values are the token names.
+The theme is read from the SwiftUI environment (`EnvironmentValues.jsonRenderTheme`), so a theme set on a parent view applies to every `JSONRenderView` inside it, and custom components can read it with `@Environment(\.jsonRenderTheme)`. `SpacingToken`, `CornerRadiusToken`, `ColorToken`, `BorderWidthToken` and `ShadowToken` are public enums whose raw values are the token names.
 
 <Aside type="tip">
 Colours from an asset catalog adapt to light and dark mode and to increased contrast, so they are a good fit for `surface` and `accent`.
