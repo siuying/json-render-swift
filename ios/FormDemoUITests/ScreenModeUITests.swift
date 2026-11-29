@@ -300,10 +300,12 @@ final class ScreenModeUITests: XCTestCase {
         waitFor(app.staticTexts["Pinned Lunch on Friday?"], in: app)
 
         row("Billing").swipeLeft()
-        waitFor(app.buttons["Archive"], in: app)
+        // Archive carries an accessibilityLabel, which names the swipe button.
+        let archive = app.buttons["Archive message"]
+        waitFor(archive, in: app)
         XCTAssertTrue(app.buttons["Delete"].exists, "the list's Delete comes with the row's trailing buttons")
         screenshot("screens-mailbox-swipe")
-        app.buttons["Archive"].tap()
+        archive.tap()
         waitFor(app.staticTexts["Archived Your invoice is ready"], in: app)
         XCTAssertFalse(app.staticTexts["Billing"].exists)
 

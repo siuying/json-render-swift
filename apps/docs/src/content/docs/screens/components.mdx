@@ -302,9 +302,9 @@ Menu items (and swipe buttons) are drawn by the system, so they use only some of
 
 | Used | Ignored |
 |---|---|
-| `label`, `systemImage`, `role: "destructive"` (red), `tint` (swipe buttons), `disabled`, `visible`, `accessibilityLabel`, `accessibilityHidden`, `on.press` | `style`, `fullWidth`, `role: "cancel"`, `on.longPress` and the layout and style modifiers (`padding`, `frame`, `background`, `foreground`, …) |
+| `label`, `systemImage`, `role: "destructive"` (red), `tint` (swipe buttons), `disabled`, `visible`, `accessibilityLabel`, `accessibilityHidden` (menu items only), `on.press` | `style`, `fullWidth`, `role: "cancel"`, `on.longPress` and the layout and style modifiers (`padding`, `frame`, `background`, `foreground`, …) |
 
-A disabled item, or one whose `on.press` host action is still running, is greyed out and runs nothing, whether it is picked from the menu or run as an accessibility action. An item is checked again when it runs: one that has been hidden or disabled since the menu opened does nothing.
+A disabled item, or one whose `on.press` host action is still running, is greyed out and runs nothing, whether it is picked from the menu or run as an accessibility action. An item is checked again when it runs: it does nothing if it, its menu or swipe group, or any element around them has been hidden or disabled since the menu opened, or (run as an accessibility action) if it has become `accessibilityHidden`. Its host actions are taken as running from the moment it is activated, so activating it twice in a row runs them once.
 
 ```json
 {
@@ -327,7 +327,7 @@ A disabled item, or one whose `on.press` host action is still running, is greyed
 
 The menu's enabled buttons are also the parent's accessibility actions, so VoiceOver users reach them by name: the `accessibilityLabel` if set, else the `label`. Items with `accessibilityHidden: true` are left out of the actions. A menu opens on a long press, so its parent (or a `List` whose rows have one) has no `on.longPress`. The parent needs children of its own to hold the menu: a `Text` can't, so wrap it in a stack. Only the first `ContextMenu` child is used. A menu preview is not supported.
 
-When a spec streams in, an element other than a `List` row is rebuilt once when its first `ContextMenu` arrives, like an element gaining its first `Sheet`: values live in state, so only focus and scroll position inside it reset. A `List` row always carries its menu slot, so a row's first menu or swipe group changes nothing.
+When a spec streams in, an element other than a `List` row is rebuilt once when its first `ContextMenu` arrives, like an element gaining its first `Sheet`. Values bound to state and the values of inputs stay, but SwiftUI view-local state inside it resets: focus, scroll position, and state kept by host components. A `List` row always carries its menu slot, so a row's first menu or swipe group changes nothing.
 
 ### SwipeActions
 
@@ -344,7 +344,7 @@ Both props can come from state or the row's item (`{ "$state": "/ui/fullSwipe" }
 
 Its children are `Button`s: `label`, `systemImage`, `tint` (the button's background, e.g. `"warning"`), `role: "destructive"` and `visible`. The first button is the outermost one. When the `List` has `on.delete`, its Delete button comes first on the trailing edge and the group's buttons follow it. One group per edge is used: the first visible one.
 
-Only `List` rows can be swiped. A `Section` in a `List` is a group of rows, not a row, so its own `SwipeActions` child is ignored; put the group on the element the `Section` repeats. In a `LazyVStack`, `VStack` or grid use a `ContextMenu` instead. The validator reports `SwipeActions` anywhere else as an error, including on a row element that a `List` and a stack both list. The buttons are also the row's accessibility actions.
+Only `List` rows can be swiped. A `Section` in a `List` is a group of rows, not a row, so its own `SwipeActions` child is ignored; put the group on the element the `Section` repeats. In a `LazyVStack`, `VStack` or grid use a `ContextMenu` instead. The validator reports `SwipeActions` anywhere else as an error, including on a row element (or a `Section` of rows) that a `List` and a stack both list. The buttons are also the row's accessibility actions, named by their `accessibilityLabel` when set. The system exposes every swipe button to VoiceOver, so `accessibilityHidden` has no effect on one (the validator warns).
 
 ## Next
 

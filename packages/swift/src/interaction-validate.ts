@@ -12,7 +12,8 @@
 // - on.longPress on an element with a ContextMenu, or on a List whose rows
 //   have one (the menu takes the press).
 // Warnings: on.longPress on a button in a toolbar, Menu, ContextMenu or
-// SwipeActions (shown by the system as a plain button), a second ContextMenu, or a second SwipeActions for the same edge,
+// SwipeActions (shown by the system as a plain button), accessibilityHidden
+// on a swipe button (the system exposes every one), a second ContextMenu, or a second SwipeActions for the same edge,
 // on one element (the first is used), and one no element lists as a child.
 // =============================================================================
 
@@ -53,23 +54,34 @@ export function interactionIssues(
     for (const child of children(element)) parents.set(child, [...(parents.get(child) ?? []), key]);
   }
   /**
-   * Whether a Section lays its children out as List rows: it is a child of a List, or of such a
-   * Section (the renderer treats every Section there as a group of rows).
+   * For a Section: the first container on any of its ancestry paths that isn't a List or a Section
+   * of one (where its children aren't List rows), or undefined when every path leads to a List.
+   * Each path is checked on its own, so a Section listed under a List and under a stack reports
+   * the stack.
    */
-  const sectionInList = (key: string, seen = new Set<string>()): boolean => {
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return (parents.get(key) ?? []).some(
-      (parent) => typeOf(parent) === "List" || (typeOf(parent) === "Section" && sectionInList(parent, seen)),
-    );
+  const sectionOutsideList = (section: string, path: Set<string>): string | undefined => {
+    if (path.has(section)) return section;
+    const owners = parents.get(section) ?? [];
+    if (owners.length === 0) return section;
+    for (const owner of owners) {
+      if (typeOf(owner) === "List") continue;
+      if (typeOf(owner) !== "Section") return owner;
+      const outside = sectionOutsideList(owner, new Set([...path, section]));
+      if (outside !== undefined) return outside;
+    }
+    return undefined;
   };
   /**
-   * Whether `key`, listed as a child of `parent`, is a List row there: not a Section (a Section in
-   * a List is a group, not a row), and its parent is a List or a Section of rows.
+   * For `key` listed as a child of `parent`: the container where that placement isn't a List row
+   * (on some ancestry path), or undefined when it is a row on every path. A Section in a List is
+   * a group, not a row.
    */
-  const isRowIn = (key: string, parent: string) =>
-    typeOf(key) !== "Section" &&
-    (typeOf(parent) === "List" || (typeOf(parent) === "Section" && sectionInList(parent)));
+  const notRowVia = (key: string, parent: string): string | undefined => {
+    if (typeOf(key) === "Section") return parent;
+    if (typeOf(parent) === "List") return undefined;
+    if (typeOf(parent) !== "Section") return parent;
+    return sectionOutsideList(parent, new Set());
+  };
 
   for (const [key, element] of Object.entries(elements)) {
     const path = `/elements/${key}`;
@@ -84,6 +96,15 @@ export function interactionIssues(
           "error",
           `${path}/children/${index}`,
           `"${child}" is a ${childType}; ${type} children must be ${allowed.join(" or ")} elements.`,
+        );
+      }
+      const childProps = elements[child]?.props;
+      if (type === "SwipeActions" && childType === "Button" && isRecord(childProps) &&
+          childProps.accessibilityHidden !== undefined && childProps.accessibilityHidden !== null && childProps.accessibilityHidden !== false) {
+        report(
+          "warning",
+          `/elements/${child}/props/accessibilityHidden`,
+          `"${child}" is a swipe button; the system exposes every swipe button to VoiceOver, so accessibilityHidden is ignored there.`,
         );
       }
     });
@@ -104,9 +125,8 @@ export function interactionIssues(
       }
       if (type === "SwipeActions") {
         const placements = parents.get(owner) ?? [];
-        const notRow = placements.filter((parent) => !isRowIn(owner, parent));
-        if (placements.length === 0 || notRow.length > 0) {
-          const first = notRow[0];
+        const first = placements.map((parent) => notRowVia(owner, parent)).find((via) => via !== undefined);
+        if (placements.length === 0 || first !== undefined) {
           const where = first === undefined ? "" : ` in "${first}" (${String(typeOf(first))})`;
           report(
             "error",
@@ -165,8 +185,11 @@ export function interactionIssues(
     const seen = new Set<string>();
     for (const child of attached) {
       if (typeOf(child) !== "SwipeActions") continue;
+      // Only edges known without state: an expression edge may land on either side.
       const props = elements[child]?.props;
-      const edge = isRecord(props) && props.edge === "leading" ? "leading" : "trailing";
+      const raw = isRecord(props) ? props.edge : undefined;
+      const edge = raw === undefined || raw === null ? "trailing" : raw === "leading" || raw === "trailing" ? raw : undefined;
+      if (edge === undefined) continue;
       if (seen.has(edge)) {
         report("warning", `/elements/${child}`, `"${key}" has more than one ${edge} SwipeActions; only the first is shown.`);
       }

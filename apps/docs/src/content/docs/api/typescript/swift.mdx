@@ -571,12 +571,13 @@ A `ContextMenu` or `SwipeActions` element is attached to its parent rather than 
 
 | Path | Severity | Reported when |
 |---|---|---|
-| `/elements/<swipe>` | error | A `SwipeActions` whose parent is not a `List` row everywhere it is listed: a row is a non-`Section` child of a `List`, or of a `Section` in one (sections nest). A `Section` itself is a group, not a row, and a row element also listed by a stack is not a row there. |
+| `/elements/<swipe>` | error | A `SwipeActions` whose parent is not a `List` row everywhere it is listed: a row is a non-`Section` child of a `List`, or of a `Section` in one (sections nest). A `Section` itself is a group, not a row. Every ancestry path is checked on its own, so a row element, or a `Section` of rows, that a stack also lists is reported, naming the stack. |
 | `/elements/<attachment>/children/<i>` | error | A `ContextMenu` child that isn't a `Button` or `Divider`, or a `SwipeActions` child that isn't a `Button`. |
 | `/elements/<attachment>` | error | The parent's type has no children (e.g. `Text`), so the attachment is never shown. |
 | `/elements/<key>/on/longPress` | error | `on.longPress` on an element with a `ContextMenu` child, or on a `List` whose rows have one. |
 | `/elements/<key>/on/longPress` | warning | `on.longPress` on a `Button` in a `ToolbarItem`, `Menu`, `ContextMenu` or `SwipeActions`, where holding it runs `on.press`. |
-| `/elements/<attachment>` | warning | A second `ContextMenu`, or a second `SwipeActions` for the same edge, on one element (the first is used), or an attachment no element lists. |
+| `/elements/<attachment>` | warning | A second `ContextMenu`, or a second `SwipeActions` for the same edge, on one element (the first is used; only edges written as literals or left unset are compared), or an attachment no element lists. |
+| `/elements/<button>/props/accessibilityHidden` | warning | `accessibilityHidden` on a `SwipeActions` button, which the system exposes to VoiceOver anyway. |
 
 ```ts
 const report = validateSpecForCatalog(catalog, {

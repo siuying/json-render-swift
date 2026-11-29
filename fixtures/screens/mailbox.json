@@ -540,7 +540,8 @@
       "props": {
         "label": "Archive",
         "systemImage": "archivebox",
-        "tint": "accent"
+        "tint": "accent",
+        "accessibilityLabel": "Archive message"
       },
       "children": [],
       "on": {

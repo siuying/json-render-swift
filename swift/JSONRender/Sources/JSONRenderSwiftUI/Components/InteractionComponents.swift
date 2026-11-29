@@ -261,35 +261,55 @@ struct AttachedButton: Identifiable {
         return props.string("accessibilityLabel") ?? props.string("label") ?? ""
     }
 
-    /// Dispatches `press` when the button is still visible, enabled and not running.
+    /// Dispatches `press` when the button is still mounted (it, its group and every ancestor
+    /// visible), enabled and not running, and, for an accessibility action, not
+    /// `accessibilityHidden`. Its `press` host actions are reserved before the chain starts
+    /// (``AttachedActivations``), so a second activation right after the first runs nothing.
     @MainActor
-    func activate() {
+    func activate(fromAccessibility: Bool = false) {
         guard let context else { return }
         let session = context.session
-        guard let visible = session.visibleInstance(
-            key: child.key, item: child.item, scope: child.scope, itemFilter: child.itemFilter, parent: attachment
-        ), visible.element.type == "Button" else { return }
+        let path = attachment.appending(child.key, item: child.item)
+        guard var mounts = session.mountResolver(), let instance = session.renderPlan.instance(at: path),
+              mounts.isMounted(instance),
+              let visible = session.visibleInstance(
+                  key: child.key, item: child.item, scope: child.scope, itemFilter: child.itemFilter, parent: attachment
+              ), visible.element.type == "Button" else { return }
         let props = Expressions.resolveProps(visible.element.props, state: session.store, scope: visible.repeatScope)
         guard props["disabled"]?.boolValue != true, !ButtonComponent.isRunning(visible.element, in: session) else { return }
-        context.emit("press")
+        if fromAccessibility, props["accessibilityHidden"]?.boolValue == true { return }
+        // Host actions only: they are what "running" means for a Button (built-ins finish at once).
+        let actions = Set((visible.element.on["press"] ?? []).map(\.action).filter { session.actions.handler(for: $0) != nil })
+        guard AttachedActivations.reserve(actions, in: session) else { return }
+        let key = context.key
+        let lifetime = session.lifetime(at: path)
+        context.startChain {
+            await session.emit("press", from: key, origin: lifetime)
+            AttachedActivations.release(actions, in: session)
+        }
     }
 
     @MainActor @ViewBuilder
-    func view(theme: JSONRenderTheme) -> some View {
+    func view(theme: JSONRenderTheme, swipe: Bool = false) -> some View {
         if let context {
             let props = context.props
             let label = props.string("label") ?? ""
             Button(role: props.string("role") == "destructive" ? .destructive : nil) {
                 activate()
             } label: {
+                // A swipe button is exposed by the platform, named by its title: the title Text
+                // carries the accessibility label (still a Text, which swipe actions read).
+                let title = swipe ? props.string("accessibilityLabel").map { Text(label).accessibilityLabel(Text($0)) } ?? Text(label) : Text(label)
                 if let systemImage = props.string("systemImage") {
-                    Label(label, systemImage: systemImage)
+                    Label { title } icon: { Image(systemName: systemImage) }
                 } else {
-                    Text(label)
+                    title
                 }
             }
             // Only modifiers menus and swipe actions read: anything else around the Button keeps
-            // iOS from taking it as an item. Accessibility comes from ``accessibilityAction()``.
+            // iOS from taking it as a menu item. A menu's accessibility comes from
+            // ``accessibilityAction()``. The platform exposes every swipe button, so
+            // `accessibilityHidden` can't hide one (the validator warns).
             .modifier(OptionalTint(color: props.enum("tint", as: ColorToken.self).map { theme.colors[$0] }))
             .disabled(isDisabled)
         } else {
@@ -302,7 +322,7 @@ struct AttachedButton: Identifiable {
     @MainActor @ViewBuilder
     func accessibilityAction() -> some View {
         if !isDisabled, let name = accessibilityName {
-            Button(name) { activate() }
+            Button(name) { activate(fromAccessibility: true) }
         }
     }
 }
@@ -341,6 +361,33 @@ struct ContextMenuAttachment: ViewModifier {
     static func applies(to context: ComponentContext, isRow: Bool) -> Bool {
         guard !isRow, context.rendersChildren, let spec = context.session.storedSpecValue else { return false }
         return context.element.children.contains { spec.elements[$0]?.type == NavigationElements.contextMenu }
+    }
+}
+
+/// The `press` host actions of menu and swipe items whose chains are starting or running, per session:
+/// reserved synchronously when an item is activated, released when its chain ends, so two
+/// activations in a row can't both pass the busy check before either chain has started.
+@MainActor
+enum AttachedActivations {
+    private static var reserved: [ObjectIdentifier: Set<String>] = [:]
+
+    /// Reserves `actions` for `session`; `false` (reserving nothing) when one is reserved already.
+    static func reserve(_ actions: Set<String>, in session: FormSession) -> Bool {
+        let id = ObjectIdentifier(session)
+        let current = reserved[id] ?? []
+        guard current.isDisjoint(with: actions) else { return false }
+        reserved[id] = current.union(actions)
+        return true
+    }
+
+    static func release(_ actions: Set<String>, in session: FormSession) {
+        let id = ObjectIdentifier(session)
+        let remaining = (reserved[id] ?? []).subtracting(actions)
+        reserved[id] = remaining.isEmpty ? nil : remaining
+    }
+
+    static func isReserved(_ action: String, in session: FormSession) -> Bool {
+        reserved[ObjectIdentifier(session)]?.contains(action) ?? false
     }
 }
 

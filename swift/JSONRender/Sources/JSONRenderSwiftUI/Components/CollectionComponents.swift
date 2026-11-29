@@ -269,10 +269,10 @@ private struct RowSwipeActions: ViewModifier {
                         rows.delete(row: row)
                     }
                 }
-                ForEach(trailing) { $0.view(theme: theme) }
+                ForEach(trailing) { $0.view(theme: theme, swipe: true) }
             }
             .swipeActions(edge: .leading, allowsFullSwipe: attachments.leading?.allowsFullSwipe ?? true) {
-                ForEach(leading) { $0.view(theme: theme) }
+                ForEach(leading) { $0.view(theme: theme, swipe: true) }
             }
     }
 }

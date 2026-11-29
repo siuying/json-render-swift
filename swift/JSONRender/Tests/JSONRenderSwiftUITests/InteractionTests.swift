@@ -219,10 +219,12 @@ struct InteractionTests {
         let names = gamma.customActions.map(\.name)
         #expect(Set(names) == ["Delete", "Archive", "Pin"])
 
-        for name in ["Archive", "Pin", "Delete"] {
+        // One at a time: an activation while the same host action is still starting runs nothing.
+        for (index, name) in ["Archive", "Pin", "Delete"].enumerated() {
             try #require(gamma.customActions.first { $0.name == name }).perform()
+            #expect(await eventually { recorded.count == index + 1 })
+            #expect(await eventually { !AttachedActivations.isReserved("record", in: session) })
         }
-        #expect(await eventually { recorded.count == 3 })
         #expect(recorded == [
             ["row": ["id": "c"], "index": 2, "button": "archive"],
             ["row": ["id": "c"], "index": 2, "button": "pin"],
@@ -385,6 +387,115 @@ struct InteractionTests {
         #expect(entered == 1, "the running action isn't entered again")
         release?.resume()
         #expect(await eventually { !session.runningActions.contains("sync") })
+    }
+
+    /// An accessibility action kept from an open menu runs nothing once its group, or an ancestor
+    /// of the element holding it, is hidden, or once the item became accessibility-hidden.
+    @Test func retainedMenuActionsRecheckTheWholePath() async throws {
+        let session = FormSession(spec: screenSpec([
+            "root": ["type": "VStack", "children": ["wrapper"]],
+            "wrapper": ["type": "VStack", "visible": ["$state": "/ui/showWrapper"], "children": ["card"]],
+            "card": ["type": "Card", "children": ["title", "menu"]],
+            "title": ["type": "Text", "props": ["content": "Message"]],
+            "menu": ["type": "ContextMenu", "visible": ["$state": "/ui/showMenu"], "children": ["share", "pin"]],
+            "share": Self.button("Share", on: ["action": "record", "params": ["via": "share"]]),
+            "pin": Self.button("Pin", on: ["action": "record", "params": ["via": "pin"]],
+                               extra: ["props": ["label": "Pin", "accessibilityHidden": ["$state": "/ui/hidePin"]]]),
+        ], state: ["ui": ["showWrapper": true, "showMenu": true, "hidePin": false]]))
+        var recorded: [JSONValue] = []
+        session.actions.register("record") { params, _ in recorded.append(.object(params)) }
+        let host = InteractionHost(JSONRenderView(session: session).jsonRenderRegistry(.screen))
+        defer { host.close() }
+        func actions() async throws -> (share: NSAccessibilityCustomAction, pin: NSAccessibilityCustomAction) {
+            let node = try await host.wait {
+                host.nodes().first { node in node.customActions.contains { $0.name == "Share" } && node.customActions.contains { $0.name == "Pin" } }
+            }
+            return (try #require(node.customActions.first { $0.name == "Share" }), try #require(node.customActions.first { $0.name == "Pin" }))
+        }
+        func settle() async { for _ in 0..<30 { await Task.yield() } }
+
+        var kept = try await actions()
+        session.store.set(false, at: "/ui/showMenu")
+        try kept.share.perform()
+        await settle()
+        #expect(recorded.isEmpty, "the group is hidden")
+
+        session.store.set(true, at: "/ui/showMenu")
+        kept = try await actions()
+        session.store.set(false, at: "/ui/showWrapper")
+        try kept.share.perform()
+        await settle()
+        #expect(recorded.isEmpty, "an ancestor is hidden")
+
+        session.store.set(true, at: "/ui/showWrapper")
+        kept = try await actions()
+        session.store.set(true, at: "/ui/hidePin")
+        try kept.pin.perform()
+        await settle()
+        #expect(recorded.isEmpty, "the item became accessibility-hidden")
+        try kept.share.perform()
+        #expect(await eventually { recorded == [["via": "share"]] }, "a visible item still runs")
+    }
+
+    /// Two activations back to back, before either chain has started, enter the action once.
+    @Test func backToBackActivationsEnterTheActionOnce() async throws {
+        let session = FormSession(spec: list(rowChildren: ["menu"], [
+            "menu": ["type": "ContextMenu", "children": ["sync", "again"]],
+            "sync": Self.button("Sync", on: ["action": "sync"]),
+            "again": Self.button("Sync again", on: ["action": "sync"]),
+        ]))
+        var entered = 0
+        var release: CheckedContinuation<Void, Never>?
+        session.actions.register("sync") { _, _ in
+            entered += 1
+            await withCheckedContinuation { release = $0 }
+        }
+        let host = InteractionHost(JSONRenderView(session: session).jsonRenderRegistry(.screen))
+        defer { host.close() }
+        let row = try await host.wait {
+            host.nodes().first { node in node.label?.contains("Alpha") == true && node.customActions.contains { $0.name == "Sync" } }
+        }
+        let sync = try #require(row.customActions.first { $0.name == "Sync" })
+        let again = try #require(row.customActions.first { $0.name == "Sync again" })
+        try sync.perform()
+        try sync.perform()
+        try again.perform()
+        #expect(await eventually { entered == 1 })
+        for _ in 0..<30 { await Task.yield() }
+        #expect(entered == 1, "only the first activation reaches the action")
+        release?.resume()
+        #expect(await eventually { !session.runningActions.contains("sync") && !AttachedActivations.isReserved("sync", in: session) })
+        let fresh = try await host.wait {
+            host.nodes().lazy.compactMap { node in node.customActions.first { $0.name == "Sync" } }.first
+        }
+        try fresh.perform()
+        #expect(await eventually { entered == 2 }, "once the chain ends the action runs again")
+        release?.resume()
+    }
+
+    /// The platform's swipe accessibility actions use the item's accessibilityLabel.
+    @Test func swipeAccessibilityActionsFollowLabelsAndHidden() async throws {
+        let session = FormSession(spec: list(rowChildren: ["swipe"], [
+            "swipe": ["type": "SwipeActions", "children": ["rename", "secret", "archive"]],
+            "rename": Self.button("Rename", on: Self.record(), extra: ["props": ["label": "Rename", "accessibilityLabel": "Rename message"]]),
+            "secret": Self.button("Secret", on: Self.record(), extra: ["props": ["label": "Secret", "accessibilityHidden": true]]),
+            "archive": Self.button("Archive", on: Self.record()),
+        ]))
+        let host = InteractionHost(JSONRenderView(session: session).jsonRenderRegistry(.screen))
+        defer { host.close() }
+        // macOS exposes the swipe buttons on the row's text node and on a row node: both are named
+        // by the accessibility label.
+        let nodes = try await host.wait {
+            let found = host.nodes().filter { node in node.customActions.contains { $0.name == "Archive" } }
+            return found.isEmpty ? nil : found
+        }
+        for node in nodes {
+            let names = Set(node.customActions.map(\.name))
+            #expect(names.contains("Rename message") && !names.contains("Rename"), "named by the accessibility label")
+            // The platform exposes every swipe button: accessibilityHidden can't remove one (the
+            // validator warns about it).
+            #expect(names.contains("Secret"))
+        }
     }
 
     /// Holding a NavigationLink inside a selectable List runs the link's longPress only: nothing is

@@ -131,6 +131,62 @@ describe("long press, context menus and swipe actions", () => {
     expect(shared).toEqual([["error", "/elements/swipe"]]);
   });
 
+  it("reports a nested Section listed under both a List and a stack", () => {
+    const issues = interactionIssues(
+      {
+        root: { type: "VStack", props: {}, children: ["list", "stack"] },
+        list: { type: "List", props: {}, children: ["outer"] },
+        stack: { type: "VStack", props: {}, children: ["outer"] },
+        outer: { type: "Section", props: {}, children: ["inner"] },
+        inner: { type: "Section", props: {}, repeat: { statePath: "/mail", key: "id" }, children: ["row"] },
+        row: { type: "HStack", props: {}, children: ["subject", "swipe"] },
+        subject: { type: "Text", props: { content: { $item: "subject" } }, children: [] },
+        swipe: { type: "SwipeActions", props: {}, children: ["pin"] },
+        pin: button("Pin"),
+      },
+      state,
+    );
+    expect(issues).toEqual([["error", "/elements/swipe"]]);
+    const message = validate(
+      {
+        root: { type: "VStack", props: {}, children: ["list", "stack"] },
+        list: { type: "List", props: {}, children: ["outer"] },
+        stack: { type: "VStack", props: {}, children: ["outer"] },
+        outer: { type: "Section", props: {}, children: ["inner"] },
+        inner: { type: "Section", props: {}, repeat: { statePath: "/mail", key: "id" }, children: ["row"] },
+        row: { type: "HStack", props: {}, children: ["subject", "swipe"] },
+        subject: { type: "Text", props: { content: { $item: "subject" } }, children: [] },
+        swipe: { type: "SwipeActions", props: {}, children: ["pin"] },
+        pin: button("Pin"),
+      },
+      state,
+    ).issues.find((issue) => issue.code === "interaction")?.message;
+    expect(message).toContain('"stack"');
+  });
+
+  it("warns about accessibilityHidden on a swipe button", () => {
+    const issues = interactionIssues(
+      list(["swipe"], {
+        swipe: { type: "SwipeActions", props: {}, children: ["pin"] },
+        pin: button("Pin", { accessibilityHidden: true }),
+      }),
+      state,
+    );
+    expect(issues).toEqual([["warning", "/elements/pin/props/accessibilityHidden"]]);
+  });
+
+  it("warns about duplicate edges only when both are known without state", () => {
+    const issues = interactionIssues(
+      list(["a", "b", "c"], {
+        a: { type: "SwipeActions", props: {}, children: [] },
+        b: { type: "SwipeActions", props: { edge: { $state: "/ui/edge" } }, children: [] },
+        c: { type: "SwipeActions", props: { edge: { $item: "edge" } }, children: [] },
+      }),
+      { ...state, ui: { ...state.ui, edge: "trailing" } },
+    );
+    expect(issues).toEqual([]);
+  });
+
   it("refuses menu and swipe children that are not Buttons (or Dividers in a menu)", () => {
     const issues = interactionIssues(
       list(["menu", "swipe"], {

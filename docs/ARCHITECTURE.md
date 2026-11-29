@@ -914,8 +914,13 @@ code `navigation`: as errors (`valid: false`) a push or link naming a literal st
   - Menu and swipe items are not rendered as elements: `AttachedButton` resolves each visible `Button` (and
     `Divider`) into a plain SwiftUI `Button` carrying only the tint and disabled state, because on iOS a button with
     other modifiers around it (an element's, or even `accessibilityLabel`) shows in a swipe action or menu but never
-    runs, or leaves the menu empty. Its activation checks again that the item is visible, enabled and not running
-    (`ButtonComponent.isRunning`). The menu's accessibility actions are separate buttons named by
+    runs, or leaves the menu empty. Its activation checks again that the item is mounted (its plan instance, with
+    the group and every ancestor visible, through `MountResolver`), enabled and not running
+    (`ButtonComponent.isRunning`), and from an accessibility action that it isn't `accessibilityHidden`; then it
+    reserves its host actions synchronously (`AttachedActivations`) until its chain ends, so two activations in one
+    turn can't both pass the busy check. A swipe button's `accessibilityLabel` goes on its title `Text` (still a
+    `Text`, which the platform reads and names the swipe action by); the platform exposes every swipe button, so
+    `accessibilityHidden` can't hide one. The menu's accessibility actions are separate buttons named by
     `accessibilityLabel` (else `label`), without disabled or `accessibilityHidden` items.
 - `longPress` (`LongPressAction`) is a `LongPressGesture` sequenced before a `DragGesture`, recognised beside the
   view's own gestures, with a light haptic and a "Long press" accessibility action. `LongPressGate` follows each touch
