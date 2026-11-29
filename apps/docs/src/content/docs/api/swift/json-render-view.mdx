@@ -140,6 +140,7 @@ extension EnvironmentValues {
     @Entry public var jsonRenderImagePolicy: JSONRenderImagePolicy = .standard
     @Entry public var jsonRenderImageLoader: JSONRenderImageLoader = .default
     @Entry public var jsonRenderWebViewPolicy: JSONRenderWebViewPolicy = .standard
+    @Entry public var jsonRenderMapShowsUserLocation: Bool = false
 }
 
 extension View {
@@ -149,6 +150,7 @@ extension View {
     public func jsonRenderImagePolicy(_ policy: JSONRenderImagePolicy) -> some View
     public func jsonRenderImageLoader(_ loader: JSONRenderImageLoader) -> some View
     public func jsonRenderWebViewPolicy(_ policy: JSONRenderWebViewPolicy) -> some View
+    public func jsonRenderMapShowsUserLocation(_ shows: Bool = true) -> some View
 }
 ```
 
@@ -159,6 +161,7 @@ extension View {
 | `jsonRenderImageBundle` | The bundle the screen `Image` component loads its `name` from (default `Bundle.main`), for assets in a framework or package. Names that look like paths or URLs are refused. |
 | `jsonRenderImagePolicy` | Which `Image` URLs load (`https` by default). See [JSONRenderImagePolicy](#jsonrenderimagepolicy). |
 | `jsonRenderImageLoader` | What fetches the `url` of a screen `Image` once the image policy allows it. See [JSONRenderImageLoader](#jsonrenderimageloader). |
+| `jsonRenderMapShowsUserLocation` | Whether `Map` elements show the user's position (`false` by default). The library never asks for location permission: the position shows only when your app already has it. See [Hosting › Maps](/json-render-swift/screens/hosting/#maps). |
 | `jsonRenderWebViewPolicy` | What a `WebView` may show (`https` pages and fixed HTML, no JavaScript, by default), or `.disabled` for none. See [JSONRenderWebViewPolicy](#jsonrenderwebviewpolicy). |
 
 ## JSONRenderURLPolicy

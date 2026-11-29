@@ -101,6 +101,11 @@ text is capped at 4,000 characters. A share it can't make renders disabled.
 off). Each one has its own non-persistent data store, fixed HTML loads nothing from the network, and a tapped link goes
 through `JSONRenderURLPolicy` (source `.webView`) and the `openURL` action instead of navigating.
 
+`Map` (`latitude`, `longitude`, `span`, `markers`, `interactive`, `style`, `height`, default 220 points) shows Apple Maps
+around a place with up to 100 markers, usually bound to state. It is a still preview unless `interactive`, `on.press`
+runs for a tapped marker with the marker as `$datum`, and it never asks for or shows the user's location unless the host
+opts in with `.jsonRenderMapShowsUserLocation()`.
+
 A screen `Picker` with `style: "segmented"` bound to UI state switches what a screen shows, such as a filter above
 a list: outside a `Form` it has no title (VoiceOver still reads its label), and an option's `systemImage` makes an
 icon segment, read by the option's label. See `fixtures/screens/store.json` and the docs' Screen Components page.

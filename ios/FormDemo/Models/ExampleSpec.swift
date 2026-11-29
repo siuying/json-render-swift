@@ -50,7 +50,7 @@ struct ExampleSpec: Identifiable, Hashable, Sendable {
         ExampleSpec(id: "drilldown", title: "Drill-down", systemImage: "list.bullet.indent"),
         ExampleSpec(id: "settings-flow", title: "Settings flow", systemImage: "chevron.forward.square"),
         ExampleSpec(id: "mailbox", title: "Mailbox (swipe, context menu)", systemImage: "envelope"),
-        ExampleSpec(id: "store", title: "Stores (segmented filter)", systemImage: "storefront"),
+        ExampleSpec(id: "store", title: "Stores (filter, share, web view, map)", systemImage: "storefront"),
     ]
 
     static func named(_ id: String, kind: GenerationKind) -> ExampleSpec? {

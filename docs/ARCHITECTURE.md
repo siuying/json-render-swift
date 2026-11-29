@@ -1053,7 +1053,8 @@ component. Components:
 - display: `Markdown` (inline; links run the `openURL` action when the `JSONRenderURLPolicy` allows them), `Link`
   (the same for one link; disabled when a scheme-based policy rejects its URL), `Label`,
   `Icon`, `Image` (SF Symbol, bundled asset name or `https` URL), `Badge`, `ProgressView`, `WebView` (an `https` page or
-  fixed HTML behind `JSONRenderWebViewPolicy`; see [Web content](#web-content));
+  fixed HTML behind `JSONRenderWebViewPolicy`; see [Web content](#web-content)), `Map` (SwiftUI MapKit; see
+  [Maps](#maps));
 - actions: `Button`, `ShareLink` (one `url` or `text` to the system share sheet; also a `ContextMenu` item), `ContextMenu`, `SwipeActions`;
 - collections: `List` (`style`, bindable `selection`; `press`, `delete`, `refresh`, `endReached`), `LazyVStack`,
   `LazyHStack` and `LazyVGrid` (fixed `columns` 1 to 6, or adaptive `minColumnWidth`), each with `endReached`;
@@ -1251,6 +1252,21 @@ Responses WebKit can't show are cancelled. The element is `height` points tall (
 shows a `ProgressView` until the load's events finish, and "Couldn't load this page" when the load throws (a refused
 redirect included). `html` is capped at 100,000 UTF-8 bytes and a `url` at 2,048. The validator reports both or neither
 of `url` and `html` and oversized html as errors, a literal non-`https` url and `<script>` in html as warnings.
+
+### Maps
+
+`Map` (`MapComponent`) is a SwiftUI MapKit `Map(position:interactionModes:selection:)`. The camera is a region around
+the centre with `span` degrees both ways (default 0.05, clamped to 0.0005-180), or `.automatic` (framing the markers)
+when the centre is out of range; with neither the element shows "Map unavailable". The position is view state set on
+appear and reset whenever the spec's camera changes, so an interactive map the user panned moves back when the spec moves
+it. `interactive` (default `false`) switches `interactionModes` between `[]` and `.all`.
+
+`markers` resolve like any prop (usually `$state`); `MapComponent.pins` keeps objects with finite coordinates in range
+and stops at 100. Each pin is a `Marker` tagged by its index in `markers`, with an existing SF Symbol glyph and a
+colour-token tint. When the element has `on.press`, the map's selection is bound: a selected marker emits `press` with
+`datum` = the marker object plus `index` (read with `$datum`, as for chart presses), and the selection is cleared so the
+same marker can be tapped again. No `UserAnnotation` is added unless `jsonRenderMapShowsUserLocation` is set; nothing
+requests location authorization.
 
 ### Component registries
 
