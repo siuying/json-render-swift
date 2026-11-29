@@ -365,6 +365,49 @@ Its children are `Button`s: `label`, `systemImage`, `tint` (the button's backgro
 
 Only `List` rows can be swiped. A `Section` in a `List` is a group of rows, not a row, so its own `SwipeActions` child is ignored; put the group on the element the `Section` repeats. In a `LazyVStack`, `VStack` or grid use a `ContextMenu` instead. The validator reports `SwipeActions` anywhere else as an error, including on a row element (or a `Section` of rows) that a `List` and a stack both list. The buttons are also the row's accessibility actions, named by their `accessibilityLabel` when set. The system exposes every swipe button to VoiceOver, so `accessibilityHidden` has no effect on one (the validator warns).
 
+## Pickers and segmented controls
+
+### Picker
+
+<ComponentTable catalog="swiftui-screen" name="Picker" />
+
+The forms [`Picker`](/json-render-swift/catalog/#picker), with two additions for screens. Each option can have a `systemImage` (an SF Symbol), and a segmented picker outside a `Form` has no title.
+
+A segmented control (`style: "segmented"`) switches between 2-4 views of the same content: All / Cafés / Roasteries above a list, or List / Map. Bind `selection` to UI state and hide or show what it filters with `visible`:
+
+```json
+{
+  "filter": {
+    "type": "Picker",
+    "props": {
+      "label": "Show",
+      "selection": { "$bindState": "/ui/filter" },
+      "style": "segmented",
+      "options": [
+        { "label": "All", "value": "all" },
+        { "label": "Cafés", "value": "cafe" },
+        { "label": "Roasteries", "value": "roastery" }
+      ]
+    }
+  },
+  "stores": {
+    "type": "VStack",
+    "props": { "spacing": "sm" },
+    "repeat": { "statePath": "/stores", "key": "id" },
+    "children": ["store"]
+  },
+  "store": {
+    "type": "LabeledContent",
+    "props": { "label": { "$item": "name" }, "value": { "$item": "hours" } },
+    "visible": { "$or": [{ "$state": "/ui/filter", "eq": "all" }, { "$item": "kind", "eq": { "$state": "/ui/filter" } }] }
+  }
+}
+```
+
+Put the picker above what it filters: the first child of the screen's stack, or the first row of a `List`. Outside a `Form` the label is not shown, since the segments say what the control does; VoiceOver still reads it. Inside a `Form` the label is shown above the control, as for text fields.
+
+An option's `systemImage` shows before its label in the menu, inline, wheel and navigation link styles. A segment holds an image or a title, not both, so a segmented control shows only the symbol, and VoiceOver reads the option's label. Use symbols in segments only when they are unambiguous, such as `list.bullet` and `map`. The forms catalog ignores `systemImage`.
+
 ## Next
 
 - [Layout and Styling](/json-render-swift/screens/styling/): tokens, modifier props and themes.

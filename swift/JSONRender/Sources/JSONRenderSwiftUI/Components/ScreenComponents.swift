@@ -24,6 +24,7 @@ extension ComponentRegistry {
         registry.register("Text", contract: TextComponent.screenContract) { TextComponent(context: $0, variant: .screen) }
         registry.register("Button", contract: ButtonComponent.screenContract) { ButtonComponent(context: $0, variant: .screen) }
         registry.register("Form", contract: FormComponent.contract) { FormComponent(context: $0, variant: .screen) }
+        registry.register("Picker", contract: PickerComponent.contract) { PickerComponent(context: $0, variant: .screen) }
 
         // Layout.
         registry.register("ScrollView", contract: ScrollViewComponent.contract) { ScrollViewComponent(context: $0) }

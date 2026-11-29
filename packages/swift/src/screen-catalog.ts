@@ -329,7 +329,30 @@ const formsComponents = {
   TextField: formComponents.TextField,
   SecureField: formComponents.SecureField,
   Toggle: formComponents.Toggle,
-  Picker: formComponents.Picker,
+  Picker: {
+    ...formComponents.Picker,
+    props: formComponents.Picker.props.extend({
+      options: z.array(
+        z.object({
+          label: z.string(),
+          value: z.union([z.string(), z.number()]),
+          systemImage: z.string().nullish(),
+        }),
+      ),
+    }),
+    description:
+      'Choose one of options; selection holds the chosen value. In a Form: seed it with an option value, or "" plus a "required" check to force a choice. style "segmented" for 2-4 short options, "menu" otherwise. On a screen, a segmented Picker bound to UI state (selection { "$bindState": "/ui/filter" }) switches what the screen shows, e.g. a filter above a list; outside a Form its label is not shown (VoiceOver still reads it). An option\'s systemImage is an SF Symbol: a segment shows the symbol alone (the label is read by VoiceOver), other styles show it before the label.',
+    example: {
+      label: "Show",
+      selection: { $bindState: "/ui/filter" },
+      options: [
+        { label: "All", value: "all" },
+        { label: "Open now", value: "open" },
+        { label: "Favourites", value: "favourite", systemImage: "star" },
+      ],
+      style: "segmented",
+    },
+  },
   DatePicker: formComponents.DatePicker,
   Stepper: formComponents.Stepper,
   Slider: formComponents.Slider,

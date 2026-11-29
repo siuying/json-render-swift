@@ -1,0 +1,214 @@
+{
+  "root": "stack",
+  "state": {
+    "nav": {
+      "path": []
+    },
+    "store": {
+      "name": "Northside Coffee",
+      "summary": "Three places to drink, buy beans or watch the roaster."
+    },
+    "stores": [
+      {
+        "id": "harbour",
+        "name": "Harbour Street",
+        "kind": "cafe",
+        "hours": "7:00–18:00",
+        "address": "12 Harbour Street",
+        "latitude": 51.5072,
+        "longitude": -0.1276
+      },
+      {
+        "id": "market",
+        "name": "Market Hall",
+        "kind": "cafe",
+        "hours": "8:00–16:00",
+        "address": "Unit 4, Market Hall",
+        "latitude": 51.5155,
+        "longitude": -0.0922
+      },
+      {
+        "id": "works",
+        "name": "The Roastery",
+        "kind": "roastery",
+        "hours": "9:00–17:00",
+        "address": "3 Canal Works",
+        "latitude": 51.5246,
+        "longitude": -0.0786
+      }
+    ],
+    "ui": {
+      "filter": "all"
+    }
+  },
+  "elements": {
+    "stack": {
+      "type": "NavigationStack",
+      "props": {
+        "path": {
+          "$bindState": "/nav/path"
+        },
+        "title": "Stores"
+      },
+      "children": [
+        "screen"
+      ]
+    },
+    "screen": {
+      "type": "ScrollView",
+      "props": {},
+      "children": [
+        "content"
+      ]
+    },
+    "content": {
+      "type": "VStack",
+      "props": {
+        "spacing": "lg",
+        "alignment": "leading",
+        "padding": "lg"
+      },
+      "children": [
+        "title",
+        "summary",
+        "filter",
+        "stores"
+      ]
+    },
+    "title": {
+      "type": "Text",
+      "props": {
+        "content": {
+          "$state": "/store/name"
+        },
+        "style": "largeTitle",
+        "weight": "bold"
+      },
+      "children": []
+    },
+    "summary": {
+      "type": "Text",
+      "props": {
+        "content": {
+          "$state": "/store/summary"
+        },
+        "style": "subheadline",
+        "foreground": "secondary"
+      },
+      "children": []
+    },
+    "filter": {
+      "type": "Picker",
+      "props": {
+        "label": "Show",
+        "selection": {
+          "$bindState": "/ui/filter"
+        },
+        "style": "segmented",
+        "options": [
+          {
+            "label": "All",
+            "value": "all"
+          },
+          {
+            "label": "Cafés",
+            "value": "cafe",
+            "systemImage": "cup.and.saucer"
+          },
+          {
+            "label": "Roasteries",
+            "value": "roastery",
+            "systemImage": "flame"
+          }
+        ]
+      },
+      "children": []
+    },
+    "stores": {
+      "type": "VStack",
+      "props": {
+        "spacing": "sm",
+        "alignment": "leading",
+        "animation": "smooth"
+      },
+      "repeat": {
+        "statePath": "/stores",
+        "key": "id"
+      },
+      "children": [
+        "store"
+      ]
+    },
+    "store": {
+      "type": "Card",
+      "props": {
+        "spacing": "xs"
+      },
+      "visible": {
+        "$or": [
+          {
+            "$state": "/ui/filter",
+            "eq": "all"
+          },
+          {
+            "$item": "kind",
+            "eq": {
+              "$state": "/ui/filter"
+            }
+          }
+        ]
+      },
+      "children": [
+        "store-header",
+        "store-address"
+      ]
+    },
+    "store-header": {
+      "type": "HStack",
+      "props": {
+        "spacing": "sm"
+      },
+      "children": [
+        "store-name",
+        "store-spacer",
+        "store-hours"
+      ]
+    },
+    "store-name": {
+      "type": "Text",
+      "props": {
+        "content": {
+          "$item": "name"
+        },
+        "style": "headline"
+      },
+      "children": []
+    },
+    "store-spacer": {
+      "type": "Spacer",
+      "props": {},
+      "children": []
+    },
+    "store-hours": {
+      "type": "Badge",
+      "props": {
+        "label": {
+          "$item": "hours"
+        },
+        "tone": "success"
+      },
+      "children": []
+    },
+    "store-address": {
+      "type": "Text",
+      "props": {
+        "content": {
+          "$item": "address"
+        },
+        "style": "footnote",
+        "foreground": "secondary"
+      },
+      "children": []
+    }
+  }
+}
