@@ -66,4 +66,17 @@ final class StoreScreenUITests: XCTestCase {
         XCTAssertTrue(notes.staticTexts["Before you visit"].waitForExistence(timeout: 10),
                       notes.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " | "))
     }
+
+    @MainActor
+    func testTappingAMapMarkerRunsItsPress() throws {
+        let app = launch()
+        let map = app.maps.firstMatch
+        XCTAssertTrue(map.waitForExistence(timeout: 10), "the store map is on the screen")
+        let marker = map.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "The Roastery")).firstMatch
+        XCTAssertTrue(marker.waitForExistence(timeout: 15),
+                      map.descendants(matching: .any).allElementsBoundByIndex.map(\.label).joined(separator: " | "))
+        marker.tap()
+        let selected = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Selected on the map")).firstMatch
+        XCTAssertTrue(selected.waitForExistence(timeout: 5), app.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " | "))
+    }
 }

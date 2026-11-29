@@ -3,7 +3,7 @@ import SwiftUI
 extension ComponentRegistry {
     /// Native SwiftUI renderers for every component in the `swiftui-screen` catalog: layout
     /// (`ScrollView`, stacks, `Grid`, `Card`, …), collections (`List`, lazy stacks and
-    /// `LazyVGrid`), display (`Markdown`, `Link`, `Image`, `Badge`, `WebView`, …),
+    /// `LazyVGrid`), display (`Markdown`, `Link`, `Image`, `Badge`, `WebView`, `Map`, …),
     /// `Button`, `ShareLink`, app structure (`NavigationStack`, `TabView`, `NavigationSplitView`, `Sheet`,
     /// `ToolbarItem`, `Menu`), interactions (`ContextMenu`, `SwipeActions`), and every forms and chart component. It applies the screen style modifier
     /// props (``appliesStyleModifiers``), with tokens resolved through ``JSONRenderTheme``, and
@@ -52,6 +52,7 @@ extension ComponentRegistry {
         registry.register("Badge", contract: BadgeComponent.contract) { BadgeComponent(context: $0) }
         registry.register("ProgressView", contract: ProgressViewComponent.contract) { ProgressViewComponent(context: $0) }
         registry.register("WebView", contract: WebViewComponent.contract) { WebViewComponent(context: $0) }
+        registry.register("Map", contract: MapComponent.contract) { MapComponent(context: $0) }
 
         // App structure: navigation, tabs, sidebar and presentation (``NavigationElements``).
         registry.register("NavigationStack", contract: NavigationStackComponent.contract) { NavigationStackComponent(context: $0) }

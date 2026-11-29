@@ -168,6 +168,20 @@ Whatever the policy:
 With a `url`, the user sees a page you don't control, inside your app. Turn on JavaScript only for hosts you trust, and prefer `allowedHosts` to the default any-host policy when you know where pages come from. To leave web content out entirely, use `.jsonRenderWebViewPolicy(.disabled)`.
 </Aside>
 
+## Maps
+
+A [`Map`](/json-render-swift/screens/components/#map) shows Apple Maps tiles around the spec's coordinates, with at most 100 markers. Showing a map contacts Apple's map servers, as any MapKit map does; the spec chooses only the place, the span and the markers.
+
+The map never asks for location permission and doesn't show the user's position. If your app already has permission and wants the position on generated maps, opt in:
+
+```swift
+JSONRenderView(session: session)
+    .jsonRenderRegistry(.screen)
+    .jsonRenderMapShowsUserLocation()
+```
+
+Without permission nothing shows, and still no prompt appears. To keep maps out of generated screens, register your own `Map` renderer with `.jsonRenderComponent("Map") { … }` or validate specs with a catalog that doesn't include it.
+
 ## Remote images
 
 An `Image` with a `url` loads a remote image ([Image](/json-render-swift/screens/components/#remote-images)). Loading one contacts its server as soon as the image is shown, without a tap, so image URLs have their own policy, `JSONRenderImagePolicy`, separate from the link policy above. A `JSONRenderURLPolicy` never sees image URLs.
@@ -334,6 +348,7 @@ A generated spec is data, not code: nothing in it is compiled or evaluated as a 
 | Show SF Symbols, bundled images and remote images the image policy allows (`https` by default). | Load an image from a file, or from a URL the image policy refuses, or send your app's cookies or credentials with an image request. (A PDF's images go through the `PDFImageLoader` you give `PDFRenderer`.) |
 | Open `Markdown` links and `Link`s the URL policy allows. | Open other link schemes from `Markdown` or a `Link`. |
 | Offer the share sheet for a URL the URL policy allows (source `.share`), or for up to 4,000 characters of text. | Share a URL the policy refuses, or anything without the user picking where it goes. |
+| Show a map of any place with up to 100 markers. | Ask for or show the user's location, unless you opt in to showing it. |
 | Show a web page the web view policy allows (`https` by default), or up to 100,000 bytes of fixed HTML. | Run JavaScript unless you allow it, navigate the web view by a tapped link, read your app's cookies, or ask for the camera, microphone or location. |
 | Ask for a `confirm` dialog before an action. | Be relied on to ask: a spec may omit `confirm`. |
 | Validate fields with `checks` before `submit`. | Be relied on to validate: the model writes the checks. |

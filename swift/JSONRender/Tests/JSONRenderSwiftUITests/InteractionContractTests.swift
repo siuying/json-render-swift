@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import MapKit
 import SwiftUI
 import Testing
 @testable import JSONRenderSwiftUI
@@ -35,6 +36,7 @@ struct InteractionContractTests {
         "SecureField": (["value": ""], [:]),
         "List": (["selection": .null], [:]),
         "NavigationStack": (["path": [["id": "a", "route": "next"]]], [:]),
+        "Map": ([:], ["markers": [["latitude": 51.5072, "longitude": -0.1276, "title": "Harbour"]]]),
     ]
 
     /// Children some components need to be driven: a stack's destination, a tab view's tabs.
@@ -166,6 +168,7 @@ struct InteractionContractTests {
         "LineChart": pressChartMark,
         "AreaChart": pressChartMark,
         "PieChart": pressChartMark,
+        "Map": selectMapMarker,
     ]
 
     private static let typeAndSubmit: Driver = { host in
@@ -174,6 +177,13 @@ struct InteractionContractTests {
         let editor = try #require(field.currentEditor() as? NSTextView)
         editor.insertText("typed", replacementRange: editor.selectedRange())
         editor.insertNewline(nil)
+    }
+
+    /// Selects the map's first marker, as a click on it does.
+    private static let selectMapMarker: Driver = { host in
+        let map = try await host.view(MKMapView.self)
+        let marker = try await host.wait { map.annotations.first }
+        map.selectAnnotation(marker, animated: false)
     }
 
     private static let pressChartMark: Driver = { host in

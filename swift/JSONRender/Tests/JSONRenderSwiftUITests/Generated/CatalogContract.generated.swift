@@ -595,6 +595,20 @@ enum GeneratedContract {
             acceptsChildren: false,
             bindable: []
         ),
+        "Map": ComponentContract(
+            props: [
+                "latitude": [],
+                "longitude": [],
+                "span": [],
+                "markers": [],
+                "interactive": [],
+                "style": ["standard", "hybrid", "imagery"],
+                "height": [],
+            ],
+            events: ["press"],
+            acceptsChildren: false,
+            bindable: []
+        ),
         "LabeledContent": ComponentContract(
             props: [
                 "label": [],
@@ -1009,6 +1023,7 @@ enum GeneratedContract {
         "Badge": "{\"label\":\"New\",\"tone\":\"success\"}",
         "ProgressView": "{\"value\":{\"$state\":\"/order/progress\"},\"total\":1,\"label\":\"Preparing\",\"style\":\"linear\"}",
         "WebView": "{\"url\":\"Sample\",\"html\":\"<h3>Opening hours</h3><p>Mon–Fri 7:00–18:00</p>\",\"height\":160}",
+        "Map": "{\"latitude\":51.5072,\"longitude\":-0.1276,\"span\":0.05,\"markers\":{\"$state\":\"/stores\"},\"interactive\":true,\"style\":\"standard\",\"height\":220}",
         "LabeledContent": "{\"label\":\"Guests\",\"value\":{\"$template\":\"${/form/guests} people\"}}",
         "Button": "{\"label\":\"Submit\",\"systemImage\":\"Sample\",\"role\":\"cancel\",\"style\":\"borderedProminent\",\"disabled\":true,\"fullWidth\":true,\"tint\":\"primary\"}",
         "ShareLink": "{\"label\":\"Share store\",\"systemImage\":\"Sample\",\"url\":{\"$state\":\"/store/url\"},\"text\":\"Sample\",\"subject\":{\"$state\":\"/store/name\"},\"message\":\"Sample\"}",

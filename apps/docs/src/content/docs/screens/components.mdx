@@ -321,6 +321,36 @@ What it may show is decided by the host's `JSONRenderWebViewPolicy` (see [Hostin
 
 The validator reports both or neither of `url` and `html`, or `html` over 100,000 bytes, as an error, and warns about a literal `url` that isn't `https` and about `<script>` in `html`.
 
+### Map
+
+<ComponentTable catalog="swiftui-screen" name="Map" />
+
+An Apple Maps map (SwiftUI MapKit) centred on `latitude` / `longitude`, showing `span` degrees of latitude and longitude around it: 0.05 (the default) is a few streets, 0.5 a city. It is `height` points tall (220 by default, clamped to 80-2,000) and as wide as it is offered.
+
+```json
+{
+  "type": "Map",
+  "props": {
+    "latitude": 51.5155,
+    "longitude": -0.1,
+    "span": 0.06,
+    "markers": { "$state": "/stores" },
+    "height": 220
+  },
+  "on": {
+    "press": { "action": "setState", "params": { "statePath": "/ui/selectedStore", "value": { "$datum": "/id" } } }
+  }
+}
+```
+
+`markers` is an array of `{ latitude, longitude, title?, systemImage?, tint?, id? }`, usually bound to state. Each is a MapKit marker: `systemImage` is its glyph, `tint` a colour token (accent by default). Only the first 100 markers with valid coordinates (latitude -90 to 90, longitude -180 to 180) are shown; the others are skipped. A centre out of range frames the markers instead, and with neither the map shows "Map unavailable".
+
+The map is a still preview unless `interactive` is `true`, so inside a `ScrollView` it doesn't take the scroll's drags. With `interactive: true` it pans, zooms and rotates; a changed centre or span moves it back. `style` is `"standard"` (the default), `"hybrid"` or `"imagery"`.
+
+With `on.press`, tapping a marker runs it, and `$datum` in the params is the tapped marker: its fields as the spec gave them plus `index`, its position in `markers` (`{ "$datum": "/id" }`, `{ "$datum": "/title" }`). Markers aren't repeat rows, so `$item` doesn't apply.
+
+The map never asks for the user's location and doesn't show it. A host that already has location permission can show it with `.jsonRenderMapShowsUserLocation()`. The validator checks literal coordinates and at most 100 literal markers, and warns when markers bound to seeded state are over 100 or have invalid coordinates.
+
 ### LabeledContent
 
 <ComponentTable catalog="swiftui-screen" name="LabeledContent" />

@@ -291,6 +291,40 @@ const displayComponents = {
     example: { html: "<h3>Opening hours</h3><p>Mon–Fri 7:00–18:00</p>", height: 160 },
   },
 
+  Map: {
+    props: z.object({
+      latitude: z.number().min(-90).max(90),
+      longitude: z.number().min(-180).max(180),
+      span: z.number().positive().max(180).nullish(),
+      markers: z
+        .array(
+          z.object({
+            latitude: z.number().min(-90).max(90),
+            longitude: z.number().min(-180).max(180),
+            title: z.string().nullish(),
+            systemImage: z.string().nullish(),
+            tint: colorToken.nullish(),
+            id: z.union([z.string(), z.number()]).nullish(),
+          }),
+        )
+        .max(100)
+        .nullish(),
+      interactive: z.boolean().nullish(),
+      style: z.enum(["standard", "hybrid", "imagery"]).nullish(),
+      height: z.number().min(80).max(2000).nullish(),
+    }),
+    events: ["press"],
+    description:
+      'A map (Apple Maps) centred on latitude / longitude, showing span degrees around it (default 0.05, a few streets; 0.5 a city, 5 a region), height points tall (default 220). markers (at most 100, often { "$state": "/places" }) are pins with a title, an SF Symbol systemImage and a colour token tint. It is a still preview unless interactive is true. style "standard" (default), "hybrid" or "imagery". With on.press, a tapped marker runs it and { "$datum": "/title" } (any marker field, or "/index") reads the tapped marker. It never shows or asks for the user\'s location.',
+    example: {
+      latitude: 51.5072,
+      longitude: -0.1276,
+      span: 0.05,
+      markers: { $state: "/stores" },
+      height: 220,
+    },
+  },
+
   LabeledContent: {
     ...formComponents.LabeledContent,
     description:

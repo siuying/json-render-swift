@@ -54,6 +54,7 @@ const NEW_COMPONENTS = [
   "Link",
   "ShareLink",
   "WebView",
+  "Map",
   "Label",
   "Icon",
   "Image",

@@ -631,6 +631,61 @@ function webViewIssues(key: string, props: Record<string, unknown>): SwiftUISpec
   return issues;
 }
 
+/** The most markers a `Map` shows (`MapComponent.maxMarkers` in Swift). */
+export const mapMaxMarkers = 100;
+
+/** The value at JSON Pointer `path` in `state`, or undefined. */
+function stateAt(state: unknown, path: string): unknown {
+  if (path === "") return state;
+  if (!path.startsWith("/")) return undefined;
+  let value: unknown = state;
+  for (const raw of path.slice(1).split("/")) {
+    const token = raw.replace(/~1/g, "/").replace(/~0/g, "~");
+    if (Array.isArray(value)) value = value[Number(token)];
+    else if (isRecord(value)) value = value[token];
+    else return undefined;
+  }
+  return value;
+}
+
+/**
+ * A `Map`'s markers bound to state (`{ "$state": "/places" }`): the seeded array's length and each
+ * marker's coordinates. The runtime shows the first `mapMaxMarkers` valid ones and skips the rest.
+ */
+function mapIssues(key: string, props: Record<string, unknown>, state: unknown): SwiftUISpecIssue[] {
+  const markers = props.markers;
+  if (!isRecord(markers) || typeof markers.$state !== "string") return [];
+  const seeded = stateAt(state, markers.$state);
+  if (seeded === undefined) return [];
+  const path = pointer(["elements", key, "props", "markers"]);
+  if (!Array.isArray(seeded)) {
+    return [{ severity: "warning", message: `Element "${key}" (Map) markers read ${markers.$state}, which is not an array, so no markers show.`, path, code: "props" }];
+  }
+  const issues: SwiftUISpecIssue[] = [];
+  if (seeded.length > mapMaxMarkers) {
+    issues.push({
+      severity: "warning",
+      message: `Element "${key}" (Map) markers read ${seeded.length} items from ${markers.$state}; only the first ${mapMaxMarkers} show.`,
+      path,
+      code: "props",
+    });
+  }
+  const inRange = (value: unknown, limit: number) => typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= limit;
+  const invalid = seeded
+    .map((marker, index) => ({ marker, index }))
+    .filter(({ marker }) => !isRecord(marker) || !inRange(marker.latitude, 90) || !inRange(marker.longitude, 180))
+    .map(({ index }) => index);
+  if (invalid.length > 0) {
+    issues.push({
+      severity: "warning",
+      message: `Element "${key}" (Map) markers at ${markers.$state} indexes ${invalid.slice(0, 10).join(", ")} have no valid latitude (-90 to 90) and longitude (-180 to 180) numbers, so they are skipped.`,
+      path,
+      code: "props",
+    });
+  }
+  return issues;
+}
+
 export function validateSpecForCatalog(
   catalog: Catalog,
   spec: unknown,
@@ -840,6 +895,9 @@ export function validateSpecForCatalog(
       }
       if (element.type === "WebView" && known?.includes("html")) {
         issues.push(...webViewIssues(key, props));
+      }
+      if (element.type === "Map" && known?.includes("markers")) {
+        issues.push(...mapIssues(key, props, spec.state));
       }
       if (known) {
         for (const prop of Object.keys(props)) {

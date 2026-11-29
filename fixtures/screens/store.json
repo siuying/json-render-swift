@@ -19,7 +19,10 @@
         "address": "12 Harbour Street",
         "latitude": 51.5072,
         "longitude": -0.1276,
-        "url": "https://example.com/northside/harbour"
+        "url": "https://example.com/northside/harbour",
+        "title": "Harbour Street",
+        "systemImage": "cup.and.saucer.fill",
+        "tint": "accent"
       },
       {
         "id": "market",
@@ -29,7 +32,10 @@
         "address": "Unit 4, Market Hall",
         "latitude": 51.5155,
         "longitude": -0.0922,
-        "url": "https://example.com/northside/market"
+        "url": "https://example.com/northside/market",
+        "title": "Market Hall",
+        "systemImage": "cup.and.saucer.fill",
+        "tint": "accent"
       },
       {
         "id": "works",
@@ -39,11 +45,15 @@
         "address": "3 Canal Works",
         "latitude": 51.5246,
         "longitude": -0.0786,
-        "url": "https://example.com/northside/works"
+        "url": "https://example.com/northside/works",
+        "title": "The Roastery",
+        "systemImage": "flame.fill",
+        "tint": "warning"
       }
     ],
     "ui": {
-      "filter": "all"
+      "filter": "all",
+      "selectedStore": ""
     }
   },
   "elements": {
@@ -101,6 +111,8 @@
         "title",
         "summary",
         "filter",
+        "map",
+        "selected",
         "stores",
         "notes-title",
         "notes"
@@ -279,6 +291,45 @@
         "height": 200,
         "cornerRadius": "md",
         "accessibilityLabel": "Visiting notes"
+      },
+      "children": []
+    },
+    "map": {
+      "type": "Map",
+      "props": {
+        "latitude": 51.516,
+        "longitude": -0.1,
+        "span": 0.06,
+        "markers": {
+          "$state": "/stores"
+        },
+        "height": 220,
+        "cornerRadius": "lg",
+        "accessibilityLabel": "Map of the stores"
+      },
+      "on": {
+        "press": {
+          "action": "setState",
+          "params": {
+            "statePath": "/ui/selectedStore",
+            "value": {
+              "$datum": "/name"
+            }
+          }
+        }
+      },
+      "children": []
+    },
+    "selected": {
+      "type": "LabeledContent",
+      "props": {
+        "label": "Selected on the map",
+        "value": {
+          "$state": "/ui/selectedStore"
+        }
+      },
+      "visible": {
+        "$state": "/ui/selectedStore"
       },
       "children": []
     }
