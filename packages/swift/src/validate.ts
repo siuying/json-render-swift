@@ -5,6 +5,7 @@ import {
 } from "@json-render/core";
 import type { Catalog, Spec, UIElement } from "@json-render/core";
 import type { z } from "zod";
+import { hasInteractions, interactionIssues } from "./interaction-validate";
 import { hasNavigation, navigationIssues } from "./navigation-validate";
 import { hasPdfFormFields } from "./pdf-forms";
 import { pdfFormFieldIssues } from "./pdf-forms-validate";
@@ -17,7 +18,7 @@ export interface SwiftUISpecIssue {
   /**
    * core SpecIssue code, or "schema" | "props" | "expression" | "unsupported_expression" |
    * "unknown_prop" | "unknown_event" | "unknown_action" | "unknown_check" | "action_params" |
-   * "invalid_repeat" | "navigation" | form fields: "duplicate_field_name" | "invalid_field_name" |
+   * "invalid_repeat" | "navigation" | "interaction" | form fields: "duplicate_field_name" | "invalid_field_name" |
    * "repeated_field_name" | "duplicate_option" | "invalid_option_value"
    */
   code?: string;
@@ -732,6 +733,14 @@ export function validateSpecForCatalog(
 
   if (hasNavigation(catalog.componentNames)) {
     issues.push(...navigationIssues({ elements: spec.elements }));
+  }
+
+  if (hasInteractions(catalog.componentNames)) {
+    const rendersChildren = (type: string) => {
+      const def = components[type] as { slots?: string[] } | undefined;
+      return def === undefined || (def.slots?.length ?? 0) > 0;
+    };
+    issues.push(...interactionIssues({ elements: spec.elements }, rendersChildren));
   }
 
   return {

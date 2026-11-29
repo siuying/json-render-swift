@@ -316,7 +316,7 @@ enum GeneratedContract {
                 "label": [],
                 "systemImage": [],
             ],
-            events: ["press"],
+            events: ["press", "longPress"],
             acceptsChildren: true,
             bindable: []
         ),
@@ -444,7 +444,7 @@ enum GeneratedContract {
                 "spacing": ["none", "xs", "sm", "md", "lg", "xl"],
                 "alignment": ["leading", "center", "trailing"],
             ],
-            events: ["press"],
+            events: ["press", "longPress"],
             acceptsChildren: true,
             bindable: []
         ),
@@ -468,7 +468,7 @@ enum GeneratedContract {
                 "style": ["automatic", "plain", "inset", "grouped"],
                 "selection": [],
             ],
-            events: ["press", "delete", "refresh", "endReached"],
+            events: ["press", "longPress", "delete", "refresh", "endReached"],
             acceptsChildren: true,
             bindable: ["selection"]
         ),
@@ -590,9 +590,25 @@ enum GeneratedContract {
                 "style": ["automatic", "borderedProminent", "bordered", "borderless", "plain"],
                 "disabled": [],
                 "fullWidth": [],
+                "tint": ["primary", "secondary", "accent", "success", "warning", "danger", "background", "surface", "surfaceSecondary"],
             ],
-            events: ["press"],
+            events: ["press", "longPress"],
             acceptsChildren: false,
+            bindable: []
+        ),
+        "ContextMenu": ComponentContract(
+            props: [:],
+            events: [],
+            acceptsChildren: true,
+            bindable: []
+        ),
+        "SwipeActions": ComponentContract(
+            props: [
+                "edge": ["trailing", "leading"],
+                "allowsFullSwipe": [],
+            ],
+            events: [],
+            acceptsChildren: true,
             bindable: []
         ),
         "Form": ComponentContract(
@@ -923,7 +939,9 @@ enum GeneratedContract {
         "Badge": "{\"label\":\"New\",\"tone\":\"success\"}",
         "ProgressView": "{\"value\":{\"$state\":\"/order/progress\"},\"total\":1,\"label\":\"Preparing\",\"style\":\"linear\"}",
         "LabeledContent": "{\"label\":\"Guests\",\"value\":{\"$template\":\"${/form/guests} people\"}}",
-        "Button": "{\"label\":\"Submit\",\"systemImage\":\"Sample\",\"role\":\"cancel\",\"style\":\"borderedProminent\",\"disabled\":true,\"fullWidth\":true}",
+        "Button": "{\"label\":\"Submit\",\"systemImage\":\"Sample\",\"role\":\"cancel\",\"style\":\"borderedProminent\",\"disabled\":true,\"fullWidth\":true,\"tint\":\"primary\"}",
+        "ContextMenu": "{}",
+        "SwipeActions": "{\"edge\":\"trailing\",\"allowsFullSwipe\":true}",
         "Form": "{\"title\":\"Create Account\",\"subtitle\":\"Sample\"}",
         "Section": "{\"header\":\"Account\",\"footer\":\"Sample\"}",
         "TextField": "{\"label\":\"Email\",\"placeholder\":\"you@example.com\",\"value\":{\"$bindState\":\"/form/email\"},\"keyboard\":\"email\",\"contentType\":\"email\",\"autocapitalization\":\"never\",\"multiline\":true,\"lineLimit\":1,\"disabled\":true,\"checks\":[{\"type\":\"required\",\"message\":\"Email is required\"},{\"type\":\"email\",\"message\":\"Enter a valid email\"}],\"enabled\":null,\"validateOn\":\"blur\"}",

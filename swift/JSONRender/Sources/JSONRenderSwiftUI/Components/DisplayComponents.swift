@@ -129,17 +129,24 @@ struct DividerComponent: View {
     var body: some View { Divider() }
 }
 
-/// `Button` — `label`, `systemImage`, `role`, `style`, `disabled`, plus `fullWidth` in screens;
-/// emits `press`. Disabled with a spinner while one of its `press` host actions is running.
+/// `Button` — `label`, `systemImage`, `role`, `style`, `disabled`, plus `fullWidth` and `tint` (a
+/// colour token: the button's tint, a swipe button's background) in screens; emits `press`, and in
+/// screens `longPress` (held down; the tap that ends the hold runs nothing). Disabled with a
+/// spinner while one of its `press` host actions is running.
 struct ButtonComponent: View {
     let context: ComponentContext
     let variant: CatalogVariant
+    @Environment(\.jsonRenderTheme) private var theme
+    @State private var gate = LongPressGate()
 
     nonisolated static let formsContract = ComponentContract(
         props: ["label": [], "systemImage": [], "role": Role.names, "style": Style.names, "disabled": []],
         events: ["press"]
     )
-    nonisolated static let screenContract = formsContract.adding(["fullWidth": []])
+    nonisolated static let screenContract = ComponentContract(
+        props: formsContract.adding(["fullWidth": [], "tint": ColorToken.names]).props,
+        events: formsContract.events.union(["longPress"])
+    )
 
     private enum Role: String, CaseIterable {
         case cancel, destructive
@@ -153,6 +160,7 @@ struct ButtonComponent: View {
         let props = context.props
         let label = props.string("label") ?? ""
         Button(role: role) {
+            guard !gate.absorbsTap() else { return }
             context.emit("press")
         } label: {
             let content = HStack(spacing: 8) {
@@ -169,7 +177,11 @@ struct ButtonComponent: View {
             }
         }
         .modifier(ButtonStyleModifier(style: props.enum("style")))
+        .modifier(OptionalTint(color: variant == .screen ? props.enum("tint", as: ColorToken.self).map { theme.colors[$0] } : nil))
         .disabled(props.bool("disabled") == true || isRunning)
+        .longPressAction(variant == .screen && context.element.on["longPress"] != nil, gate: gate) {
+            context.emit("longPress")
+        }
     }
 
     private var role: ButtonRole? {

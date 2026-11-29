@@ -109,7 +109,17 @@ struct InteractionContractTests {
 
     private typealias Driver = @MainActor (InteractionHost) async throws -> Void
 
-    private static let pressButton: Driver = { try await $0.node(role: "AXButton").press() }
+    private static let pressButton: Driver = { host in
+        try await host.node(role: "AXButton").press()
+        try await holdIfOffered(host)
+    }
+
+    /// Runs the "Long press" accessibility action when a node offers one (screen components
+    /// declaring `longPress`).
+    private static let holdIfOffered: Driver = { host in
+        let hold = host.nodes().lazy.compactMap { $0.customActions.first { $0.name == "Long press" } }.first
+        try hold?.perform()
+    }
 
     private static let drivers: [String: Driver] = [
         "Button": pressButton,
@@ -135,11 +145,13 @@ struct InteractionContractTests {
         "TextField": typeAndSubmit,
         "SecureField": typeAndSubmit,
         "List": { host in
-            // Tapping a row selects it and dispatches press; delete and refresh are the row's
-            // swipe action and the list's refresh, offered as accessibility actions.
+            // Tapping a row selects it and dispatches press; delete, refresh and longPress are the
+            // row's swipe action, the list's refresh and the row's hold, offered as accessibility
+            // actions.
             try await host.node(role: "AXButton").press()
             try await host.customAction(named: "Delete").perform()
             try await host.customAction(named: "Refresh").perform()
+            try await host.customAction(named: "Long press").perform()
         },
         // The link's press runs before its push (which has no stack here).
         "NavigationLink": pressButton,

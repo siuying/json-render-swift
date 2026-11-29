@@ -94,6 +94,8 @@ struct ContractTests {
         "Tab": ["title", "systemImage", "badge", "value"],
         "ToolbarItem": ["placement"],
         "NavigationLink": ["params", "stack"],
+        // Read by the List row the group is attached to (``InteractionAttachments``).
+        "SwipeActions": ["edge", "allowsFullSwipe"],
     ]
 
     /// Compatibility: the chart model every chart shares has always read these BarChart-only

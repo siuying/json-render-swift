@@ -51,9 +51,9 @@ export const navigationComponentDefinitions = {
       systemImage: z.string().nullish(),
     }),
     slots: ["default"],
-    events: ["press"],
+    events: ["press", "longPress"],
     description:
-      'Pushes route onto the nearest NavigationStack (or the stack whose key is stack) with params, e.g. a List row: { "route": "message", "params": { "id": { "$item": "id" }, "subject": { "$item": "subject" } } }. Its children are its label (else label / systemImage); in a List it shows a disclosure chevron. on.press runs before the push.',
+      'Pushes route onto the nearest NavigationStack (or the stack whose key is stack) with params, e.g. a List row: { "route": "message", "params": { "id": { "$item": "id" }, "subject": { "$item": "subject" } } }. Its children are its label (else label / systemImage); in a List it shows a disclosure chevron. on.press runs before the push; on.longPress runs instead of the push when it is held down.',
     example: { route: "message", label: "Open", params: { id: { $item: "id" } } },
   },
 

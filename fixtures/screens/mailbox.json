@@ -1,0 +1,570 @@
+{
+  "root": "mailbox",
+  "state": {
+    "nav": {
+      "path": []
+    },
+    "mail": {
+      "messages": [
+        {
+          "id": "m1",
+          "from": "Billing",
+          "time": "9:41",
+          "subject": "Your invoice is ready",
+          "preview": "Invoice #2041 for October is attached. Payment is due in 14 days.",
+          "unread": true,
+          "pinned": false
+        },
+        {
+          "id": "m2",
+          "from": "Priya",
+          "time": "8:15",
+          "subject": "Lunch on Friday?",
+          "preview": "There's a new ramen place near the office, want to try it?",
+          "unread": true,
+          "pinned": false
+        },
+        {
+          "id": "m3",
+          "from": "Build bot",
+          "time": "Yesterday",
+          "subject": "main is green again",
+          "preview": "All 1,204 tests passed on commit 8f2c1d.",
+          "unread": false,
+          "pinned": true
+        },
+        {
+          "id": "m4",
+          "from": "Sam",
+          "time": "Monday",
+          "subject": "Slides for the review",
+          "preview": "Here are the slides, comments welcome before Thursday.",
+          "unread": false,
+          "pinned": false
+        }
+      ]
+    },
+    "ui": {
+      "status": ""
+    }
+  },
+  "elements": {
+    "mailbox": {
+      "type": "NavigationStack",
+      "props": {
+        "path": {
+          "$bindState": "/nav/path"
+        },
+        "title": "Mailbox"
+      },
+      "children": [
+        "list"
+      ]
+    },
+    "compose": {
+      "type": "Button",
+      "props": {
+        "label": "Compose",
+        "systemImage": "square.and.pencil",
+        "style": "borderedProminent",
+        "fullWidth": true
+      },
+      "children": [],
+      "on": {
+        "press": {
+          "action": "setState",
+          "params": {
+            "statePath": "/ui/status",
+            "value": {
+              "$template": "New message"
+            }
+          }
+        },
+        "longPress": {
+          "action": "setState",
+          "params": {
+            "statePath": "/ui/status",
+            "value": {
+              "$template": "New message from template"
+            }
+          }
+        }
+      }
+    },
+    "list": {
+      "type": "List",
+      "props": {
+        "style": "plain"
+      },
+      "children": [
+        "compose-section",
+        "status-section",
+        "messages"
+      ],
+      "on": {
+        "delete": [
+          {
+            "action": "setState",
+            "params": {
+              "statePath": "/ui/status",
+              "value": {
+                "$template": "Deleted ${subject}"
+              }
+            }
+          },
+          {
+            "action": "removeState",
+            "params": {
+              "statePath": "/mail/messages",
+              "index": {
+                "$index": true
+              }
+            }
+          }
+        ]
+      }
+    },
+    "compose-section": {
+      "type": "Section",
+      "props": {},
+      "children": [
+        "compose"
+      ]
+    },
+    "status-section": {
+      "type": "Section",
+      "props": {},
+      "children": [
+        "status"
+      ],
+      "visible": {
+        "$state": "/ui/status"
+      }
+    },
+    "status": {
+      "type": "Label",
+      "props": {
+        "title": {
+          "$state": "/ui/status"
+        },
+        "systemImage": "info.circle",
+        "style": "footnote",
+        "foreground": "secondary"
+      },
+      "children": []
+    },
+    "messages": {
+      "type": "Section",
+      "props": {
+        "header": "Inbox"
+      },
+      "children": [
+        "message"
+      ],
+      "repeat": {
+        "statePath": "/mail/messages",
+        "key": "id"
+      }
+    },
+    "message": {
+      "type": "VStack",
+      "props": {
+        "spacing": "xs",
+        "alignment": "leading"
+      },
+      "children": [
+        "message-top",
+        "subject",
+        "preview",
+        "message-menu",
+        "message-leading",
+        "message-trailing"
+      ]
+    },
+    "message-top": {
+      "type": "HStack",
+      "props": {
+        "spacing": "sm"
+      },
+      "children": [
+        "unread-dot",
+        "sender",
+        "pinned-icon",
+        "message-spacer",
+        "received"
+      ]
+    },
+    "unread-dot": {
+      "type": "Icon",
+      "props": {
+        "name": "circle.fill",
+        "style": "caption",
+        "foreground": "accent",
+        "accessibilityLabel": "Unread"
+      },
+      "children": [],
+      "visible": {
+        "$item": "unread"
+      }
+    },
+    "sender": {
+      "type": "Text",
+      "props": {
+        "content": {
+          "$item": "from"
+        },
+        "style": "headline"
+      },
+      "children": []
+    },
+    "pinned-icon": {
+      "type": "Icon",
+      "props": {
+        "name": "pin.fill",
+        "style": "caption",
+        "foreground": "warning",
+        "accessibilityLabel": "Pinned"
+      },
+      "children": [],
+      "visible": {
+        "$item": "pinned"
+      }
+    },
+    "message-spacer": {
+      "type": "Spacer",
+      "props": {},
+      "children": []
+    },
+    "received": {
+      "type": "Text",
+      "props": {
+        "content": {
+          "$item": "time"
+        },
+        "style": "footnote",
+        "foreground": "secondary"
+      },
+      "children": []
+    },
+    "subject": {
+      "type": "Text",
+      "props": {
+        "content": {
+          "$item": "subject"
+        },
+        "style": "subheadline"
+      },
+      "children": []
+    },
+    "preview": {
+      "type": "Text",
+      "props": {
+        "content": {
+          "$item": "preview"
+        },
+        "style": "footnote",
+        "foreground": "secondary",
+        "lineLimit": 2
+      },
+      "children": []
+    },
+    "message-menu": {
+      "type": "ContextMenu",
+      "props": {},
+      "children": [
+        "menu-read",
+        "menu-unread",
+        "menu-pin",
+        "menu-unpin",
+        "menu-divider",
+        "menu-share",
+        "menu-delete"
+      ]
+    },
+    "menu-read": {
+      "type": "Button",
+      "props": {
+        "label": "Mark as Read",
+        "systemImage": "envelope.open"
+      },
+      "children": [],
+      "on": {
+        "press": {
+          "action": "setState",
+          "params": {
+            "statePath": {
+              "$item": "unread"
+            },
+            "value": false
+          }
+        }
+      },
+      "visible": {
+        "$item": "unread"
+      }
+    },
+    "menu-unread": {
+      "type": "Button",
+      "props": {
+        "label": "Mark as Unread",
+        "systemImage": "envelope.badge"
+      },
+      "children": [],
+      "on": {
+        "press": {
+          "action": "setState",
+          "params": {
+            "statePath": {
+              "$item": "unread"
+            },
+            "value": true
+          }
+        }
+      },
+      "visible": {
+        "$item": "unread",
+        "not": true
+      }
+    },
+    "menu-pin": {
+      "type": "Button",
+      "props": {
+        "label": "Pin",
+        "systemImage": "pin"
+      },
+      "children": [],
+      "on": {
+        "press": [
+          {
+            "action": "setState",
+            "params": {
+              "statePath": {
+                "$item": "pinned"
+              },
+              "value": true
+            }
+          },
+          {
+            "action": "setState",
+            "params": {
+              "statePath": "/ui/status",
+              "value": {
+                "$template": "Pinned ${subject}"
+              }
+            }
+          }
+        ]
+      },
+      "visible": {
+        "$item": "pinned",
+        "not": true
+      }
+    },
+    "menu-unpin": {
+      "type": "Button",
+      "props": {
+        "label": "Unpin",
+        "systemImage": "pin.slash"
+      },
+      "children": [],
+      "on": {
+        "press": [
+          {
+            "action": "setState",
+            "params": {
+              "statePath": {
+                "$item": "pinned"
+              },
+              "value": false
+            }
+          },
+          {
+            "action": "setState",
+            "params": {
+              "statePath": "/ui/status",
+              "value": {
+                "$template": "Unpinned ${subject}"
+              }
+            }
+          }
+        ]
+      },
+      "visible": {
+        "$item": "pinned"
+      }
+    },
+    "menu-divider": {
+      "type": "Divider",
+      "props": {},
+      "children": []
+    },
+    "menu-share": {
+      "type": "Button",
+      "props": {
+        "label": "Share",
+        "systemImage": "square.and.arrow.up"
+      },
+      "children": [],
+      "on": {
+        "press": {
+          "action": "setState",
+          "params": {
+            "statePath": "/ui/status",
+            "value": {
+              "$template": "Shared ${subject}"
+            }
+          }
+        }
+      }
+    },
+    "menu-delete": {
+      "type": "Button",
+      "props": {
+        "label": "Delete",
+        "systemImage": "trash",
+        "role": "destructive"
+      },
+      "children": [],
+      "on": {
+        "press": [
+          {
+            "action": "setState",
+            "params": {
+              "statePath": "/ui/status",
+              "value": {
+                "$template": "Deleted ${subject}"
+              }
+            }
+          },
+          {
+            "action": "removeState",
+            "params": {
+              "statePath": "/mail/messages",
+              "index": {
+                "$index": true
+              }
+            }
+          }
+        ]
+      }
+    },
+    "message-leading": {
+      "type": "SwipeActions",
+      "props": {
+        "edge": "leading",
+        "allowsFullSwipe": true
+      },
+      "children": [
+        "swipe-pin",
+        "swipe-unpin"
+      ]
+    },
+    "swipe-pin": {
+      "type": "Button",
+      "props": {
+        "label": "Pin",
+        "systemImage": "pin",
+        "tint": "warning"
+      },
+      "children": [],
+      "on": {
+        "press": [
+          {
+            "action": "setState",
+            "params": {
+              "statePath": {
+                "$item": "pinned"
+              },
+              "value": true
+            }
+          },
+          {
+            "action": "setState",
+            "params": {
+              "statePath": "/ui/status",
+              "value": {
+                "$template": "Pinned ${subject}"
+              }
+            }
+          }
+        ]
+      },
+      "visible": {
+        "$item": "pinned",
+        "not": true
+      }
+    },
+    "swipe-unpin": {
+      "type": "Button",
+      "props": {
+        "label": "Unpin",
+        "systemImage": "pin.slash",
+        "tint": "warning"
+      },
+      "children": [],
+      "on": {
+        "press": [
+          {
+            "action": "setState",
+            "params": {
+              "statePath": {
+                "$item": "pinned"
+              },
+              "value": false
+            }
+          },
+          {
+            "action": "setState",
+            "params": {
+              "statePath": "/ui/status",
+              "value": {
+                "$template": "Unpinned ${subject}"
+              }
+            }
+          }
+        ]
+      },
+      "visible": {
+        "$item": "pinned"
+      }
+    },
+    "message-trailing": {
+      "type": "SwipeActions",
+      "props": {},
+      "children": [
+        "swipe-archive"
+      ]
+    },
+    "swipe-archive": {
+      "type": "Button",
+      "props": {
+        "label": "Archive",
+        "systemImage": "archivebox",
+        "tint": "accent"
+      },
+      "children": [],
+      "on": {
+        "press": [
+          {
+            "action": "setState",
+            "params": {
+              "statePath": "/ui/status",
+              "value": {
+                "$template": "Archived ${subject}"
+              }
+            }
+          },
+          {
+            "action": "removeState",
+            "params": {
+              "statePath": "/mail/messages",
+              "index": {
+                "$index": true
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

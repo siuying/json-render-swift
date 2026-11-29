@@ -23,6 +23,8 @@ enum NavigationElements {
     static let splitView = "NavigationSplitView"
     static let sheet = "Sheet"
     static let toolbarItem = "ToolbarItem"
+    static let contextMenu = "ContextMenu"
+    static let swipeActions = "SwipeActions"
 
     /// How a stack identifies its entries: by their `id` field.
     static let entryKey = "id"
@@ -46,8 +48,9 @@ enum NavigationElements {
     static let maxPathLength = 64
 
     /// Children a container never lays out in place: sheets are attached to their parent as a
-    /// presentation, toolbar items to the toolbar of the screen they are on.
-    static let attachmentTypes: Set<String> = [sheet, toolbarItem]
+    /// presentation, toolbar items to the toolbar of the screen they are on, a context menu to its
+    /// parent's long press and swipe actions to the `List` row they are in.
+    static let attachmentTypes: Set<String> = [sheet, toolbarItem, contextMenu, swipeActions]
 
     /// Elements that are a screen of their own: what `submit` validates by default is bounded by the
     /// nearest one (or a split-view column, ``FormSession/navigationBoundary(of:in:spec:)``). A

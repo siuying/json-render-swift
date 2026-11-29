@@ -24,7 +24,7 @@ struct ScreenModeTests {
     }
 
     @Test func everyExampleIsBundledAndValidatesAgainstTheScreenCatalog() async throws {
-        #expect(ExampleSpec.screens.count == 14)
+        #expect(ExampleSpec.screens.count == 15)
         let bridge = try JSONRenderBridge()
         let controller = makeController()
         for example in ExampleSpec.screens {
@@ -312,7 +312,7 @@ struct ScreenModeTests {
 
     @Test func selfNavigatingScreensRunFullScreen() async throws {
         let navigating = ExampleSpec.screens.filter { ScreenHost.bringsNavigation(try? $0.load()) }.map(\.id)
-        #expect(navigating == ["tabbed-app", "master-detail", "drilldown", "settings-flow"])
+        #expect(navigating == ["tabbed-app", "master-detail", "drilldown", "settings-flow", "mailbox"])
 
         let controller = makeController()
         let host = try #require(controller.screen)

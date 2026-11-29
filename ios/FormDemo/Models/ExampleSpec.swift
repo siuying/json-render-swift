@@ -31,7 +31,7 @@ struct ExampleSpec: Identifiable, Hashable, Sendable {
         ExampleSpec(id: "application-form", title: "Rental Application (fillable)", systemImage: "pencil.and.list.clipboard"),
     ]
 
-    /// The screen fixtures. The last four bring their own navigation (tabs, a split view, stacks)
+    /// The screen fixtures. The last five bring their own navigation (tabs, a split view, stacks)
     /// and run full screen.
     static let screens: [ExampleSpec] = [
         ExampleSpec(id: "dashboard", title: "Dashboard", systemImage: "gauge.with.dots.needle.33percent"),
@@ -48,6 +48,7 @@ struct ExampleSpec: Identifiable, Hashable, Sendable {
         ExampleSpec(id: "master-detail", title: "Master-detail", systemImage: "sidebar.left"),
         ExampleSpec(id: "drilldown", title: "Drill-down", systemImage: "list.bullet.indent"),
         ExampleSpec(id: "settings-flow", title: "Settings flow", systemImage: "chevron.forward.square"),
+        ExampleSpec(id: "mailbox", title: "Mailbox (swipe, context menu)", systemImage: "envelope"),
     ]
 
     static func named(_ id: String, kind: GenerationKind) -> ExampleSpec? {

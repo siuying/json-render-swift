@@ -96,17 +96,18 @@ struct SpacerComponent: View {
     }
 }
 
-/// `Card` — `spacing`, `alignment`; emits `press`. Its children stack vertically and fill the
+/// `Card` — `spacing`, `alignment`; emits `press` and `longPress` (held down). Its children stack vertically and fill the
 /// available width on a rounded surface. It applies the style modifiers itself, with md
 /// padding, a `surface` background and an `lg` corner radius by default, so that with `press`
 /// the whole card, padding included, is one tappable button.
 struct CardComponent: View {
     let context: ComponentContext
     @Environment(\.jsonRenderTheme) private var theme
+    @State private var gate = LongPressGate()
 
     nonisolated static let contract = ComponentContract(
         props: ["spacing": SpacingToken.names, "alignment": HorizontalAlignmentToken.names],
-        events: ["press"],
+        events: ["press", "longPress"],
         acceptsChildren: true
     )
 
@@ -122,13 +123,22 @@ struct CardComponent: View {
         .frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment.alignment, vertical: .center))
         .modifier(context.styleModifier(defaults: Self.styleDefaults))
 
+        let longPress = context.element.on["longPress"] != nil
         if context.element.on["press"] != nil {
             Button {
+                guard !gate.absorbsTap() else { return }
                 context.emit("press")
             } label: {
                 content.contentShape(.rect)
             }
             .buttonStyle(.plain)
+            .longPressAction(longPress, gate: gate) { context.emit("longPress") }
+        } else if longPress {
+            // One accessibility element, like a tappable card, so the action has a node to live on.
+            content
+                .contentShape(.rect)
+                .accessibilityElement(children: .combine)
+                .modifier(LongPressAction(gate: nil) { context.emit("longPress") })
         } else {
             content
         }

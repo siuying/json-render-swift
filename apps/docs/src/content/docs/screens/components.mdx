@@ -1,6 +1,6 @@
 ---
 title: Screen Components
-description: Props, events and rendering of the swiftui-screen components - NavigationStack, TabView, NavigationSplitView, Sheet, toolbars, ScrollView, stacks, Grid, Card, DisclosureGroup, List, lazy stacks, LazyVGrid, Text, Markdown, Label, Icon, Image, Badge, ProgressView and Button.
+description: Props, events and rendering of the swiftui-screen components - NavigationStack, TabView, NavigationSplitView, Sheet, toolbars, ScrollView, stacks, Grid, Card, DisclosureGroup, List, lazy stacks, LazyVGrid, Text, Markdown, Label, Icon, Image, Badge, ProgressView, Button, ContextMenu and SwipeActions.
 ---
 
 import ComponentTable from "../../../components/ComponentTable.astro";
@@ -114,7 +114,7 @@ Flexible space in a `VStack` or `HStack` that pushes its siblings apart, e.g. a 
 
 Groups related content. It stacks its children vertically (`alignment` `"leading"` and `spacing` `"sm"` by default), fills the available width, and draws a `"surface"` background with `"md"` padding and an `"lg"` corner radius. The `padding`, `background` and `cornerRadius` modifiers replace those defaults.
 
-With an `on.press` binding the whole card, padding included, is a single button (plain style). Don't put `Button`s or inputs inside a tappable card.
+With an `on.press` binding the whole card, padding included, is a single button (plain style). Don't put `Button`s or inputs inside a tappable card. `on.longPress` runs when the card is held down; a [`ContextMenu`](#contextmenu) child shows a menu instead.
 
 ```json
 {
@@ -152,7 +152,10 @@ A SwiftUI `List`. It scrolls by itself, so it is a screen's root, never inside a
 | Style | `"automatic"` (the default), `"inset"`, `"plain"` or `"grouped"` (inset grouped on iOS, inset on macOS). |
 | Tap a row | `on.press`: each row becomes a plain button, and `$item` / `$index` in the params are the tapped row's. Don't put buttons or inputs in the rows of a tappable list. |
 | Selection | Bind `selection` with `$bindState`. Tapping a row stores its value and highlights it with an `accent` tint: the item's `repeat.key` field as it is in state (`7` stays a number), the index for an item without a key, or the element key of a row outside a repeat. At most one visible row is highlighted. Rows whose value equals the stored one exactly come first (`1` does not match `"1"`); only when none does, a row whose value converts to the same text matches (`"7"` selects a row keyed `7`). When several rows match (a row keyed `1` and a row without a key at index 1, or duplicate keys), the row the user tapped stays highlighted, otherwise the first in list order. |
+| Hold a row | `on.longPress` runs when a row is held down, with the row's `$item` / `$index`, and is also a "Long press" accessibility action. Not with rows that have a `ContextMenu`. |
 | Swipe to delete | `on.delete` adds a trailing destructive swipe action (and a "Delete" accessibility action); `$index` is the swiped row's, so `removeState` with `{ "$index": true }` deletes it. |
+| More swipe buttons | [`SwipeActions`](#swipeactions) children of the row element add leading or trailing buttons. Delete comes first on the trailing edge. |
+| Row menu | A [`ContextMenu`](#contextmenu) child of the row element is the whole row's menu. |
 | Pull to refresh | `on.refresh`: the refresh indicator stays until the action chain finishes. Also a "Refresh" accessibility action. |
 | Load more | `on.endReached`: see [Loading more](/json-render-swift/screens/lists/#loading-more). |
 
@@ -284,7 +287,51 @@ A label with its value on the trailing side, e.g. "Total" and "$42.00".
 
 <ComponentTable catalog="swiftui-screen" name="Button" />
 
-The forms `Button` plus `fullWidth`: `true` stretches the label, and the bordered background with it, across the available width. Use it for a call to action at the bottom of a screen.
+The forms `Button` plus `fullWidth`, `tint` and `on.longPress`. `fullWidth: true` stretches the label, and the bordered background with it, across the available width; use it for a call to action at the bottom of a screen. `tint` is a colour token for the button: the fill of a prominent button, or the background of a swipe button. `on.longPress` runs when the button is held down for half a second, with a light haptic; the tap that ends the hold doesn't run `on.press`. It is also a "Long press" accessibility action.
+
+Buttons in a toolbar, a `Menu`, a `ContextMenu` or `SwipeActions` are shown by the system as plain buttons: holding them runs `on.press`, never `on.longPress`, and the validator warns about it.
+
+### ContextMenu
+
+<ComponentTable catalog="swiftui-screen" name="ContextMenu" />
+
+A menu shown when its parent is held down. Put it as a child of the element it belongs to (a `Card`, a stack, a `NavigationLink`, or the row element of a `List`); it is not laid out there. Its children are `Button`s and `Divider`s: each button shows its `label` and `systemImage`, `role: "destructive"` makes it red, and `visible` hides it. Inside a repeat, `$item` and `$index` in the buttons are the row's item.
+
+```json
+{
+  "message": { "type": "VStack", "props": {}, "children": ["subject", "message-menu"] },
+  "message-menu": { "type": "ContextMenu", "props": {}, "children": ["menu-pin", "menu-divider", "menu-delete"] },
+  "menu-pin": {
+    "type": "Button",
+    "props": { "label": "Pin", "systemImage": "pin" },
+    "visible": { "$item": "pinned", "not": true },
+    "on": { "press": { "action": "setState", "params": { "statePath": { "$item": "pinned" }, "value": true } } }
+  },
+  "menu-divider": { "type": "Divider", "props": {} },
+  "menu-delete": {
+    "type": "Button",
+    "props": { "label": "Delete", "systemImage": "trash", "role": "destructive" },
+    "on": { "press": { "action": "removeState", "params": { "statePath": "/mail/messages", "index": { "$index": true } } } }
+  }
+}
+```
+
+The menu's buttons are also the parent's accessibility actions, so VoiceOver users reach them by name. A menu opens on a long press, so its parent (or a `List` whose rows have one) has no `on.longPress`. The parent needs children of its own to hold the menu: a `Text` can't, so wrap it in a stack. Only the first `ContextMenu` child is used. A menu preview is not supported.
+
+### SwipeActions
+
+<ComponentTable catalog="swiftui-screen" name="SwipeActions" />
+
+Buttons revealed by swiping a `List` row. Put it as a child of the row element (the element repeated in the `List` or in a `Section` of it); it is not laid out there.
+
+| Prop | Meaning |
+|---|---|
+| `edge` | `"trailing"` (the default; swipe left) or `"leading"` (swipe right). |
+| `allowsFullSwipe` | Whether a full swipe runs the first button. Defaults to `true`. |
+
+Its children are `Button`s: `label`, `systemImage`, `tint` (the button's background, e.g. `"warning"`), `role: "destructive"` and `visible`. The first button is the outermost one. When the `List` has `on.delete`, its Delete button comes first on the trailing edge and the group's buttons follow it. One group per edge is used: the first one.
+
+Only `List` rows can be swiped. In a `LazyVStack`, `VStack` or grid use a `ContextMenu` instead; the validator reports `SwipeActions` anywhere else as an error. The buttons are also the row's accessibility actions.
 
 ## Next
 

@@ -1,15 +1,17 @@
 import SwiftUI
 
 /// `List` — `style` (automatic, plain, inset, grouped), `selection` (bindable); emits `press`,
-/// `delete`, `refresh` and `endReached` (when its last visible row appears, the last row of its
+/// `longPress`, `delete`, `refresh` and `endReached` (when its last visible row appears, the last row of its
 /// last `Section` when it ends with one).
 ///
 /// Each child is a row, except `Section` children, whose children are rows under a header.
 /// Rows are tappable when the list declares `press` or `selection`: a tap stores the row's
 /// selection value (its repeat key value, its index without a key, or the element key of a
 /// static row) and dispatches `press` with the row's `$item` / `$index`. At most one row is
-/// highlighted for the stored value (``FormSession/selectedListRow(list:value:tapped:)``). `delete` adds a
-/// swipe action and `refresh` pull to refresh (both also offered as accessibility actions);
+/// highlighted for the stored value (``FormSession/selectedListRow(list:value:tapped:)``). `longPress`
+/// runs when a row is held down; `delete` adds a swipe action, before the trailing buttons of the
+/// row element's `SwipeActions` children; `refresh` adds pull to refresh (each also offered as an
+/// accessibility action); a `ContextMenu` child of the row element is the whole row's menu;
 /// `endReached` runs when the last row appears (see ``ElementChildren``).
 ///
 /// In the sidebar of a `NavigationSplitView` a list with `selection` selects natively
@@ -26,7 +28,7 @@ struct ListComponent: View {
 
     nonisolated static let contract = ComponentContract(
         props: ["style": Style.names, "selection": []],
-        events: ["press", "delete", "refresh", "endReached"],
+        events: ["press", "longPress", "delete", "refresh", "endReached"],
         acceptsChildren: true,
         bindable: ["selection"]
     )
@@ -58,6 +60,8 @@ struct ListRows {
     let list: ComponentContext
     let selection: Binding<JSONValue?>?
     let pressable: Bool
+    /// The list declares `longPress`: holding a row dispatches it.
+    var longPressable = false
     let deletable: Bool
     /// The one row highlighted for the stored selection.
     var selectedRow: InstancePath?
@@ -119,6 +123,11 @@ struct ListRows {
         dispatch("delete", row: row)
     }
 
+    func longPress(row: InstanceLifetime) {
+        guard row.isLive else { return }
+        dispatch("longPress", row: row)
+    }
+
     /// The native selection of a sidebar list, by row path: reads the row `selection` selects
     /// (``FormSession/selectedListRow(list:value:tapped:)``: the one the rows highlight) and, when
     /// the platform selects a row, looks the path up among the list's planned rows
@@ -173,11 +182,15 @@ extension EnvironmentValues {
     @Entry var jsonRenderListRowIsSelected = false
     /// Set inside a `List` row (a `NavigationLink` row shows a disclosure indicator).
     @Entry var jsonRenderInListRow = false
+    /// Inside a `List` row: the row element's path (the row attaches that element's context menu).
+    @Entry var jsonRenderListRowPath: InstancePath?
     /// Set inside the sidebar column of a `NavigationSplitView`: a `List` there selects natively.
     @Entry var jsonRenderInSidebar = false
 }
 
-/// Makes a rendered element a `List` row: tappable, highlighted when selected, deletable.
+/// Makes a rendered element a `List` row: tappable, highlighted when selected, held down
+/// (`longPress`), with the row element's `ContextMenu` around the whole row and its swipe buttons
+/// (`SwipeActions` children, after the list's Delete on the trailing edge).
 struct ListRowModifier: ViewModifier {
     let rows: ListRows
     let key: String
@@ -185,18 +198,24 @@ struct ListRowModifier: ViewModifier {
     let parent: InstancePath
     let scope: RenderPlan.ItemScope?
     @Environment(\.jsonRenderTheme) private var theme
+    @State private var gate = LongPressGate()
 
     func body(content: Content) -> some View {
         let path = parent.appending(key, item: item)
         let row = rows.list.session.lifetime(at: path)
         let value = rows.selectionValue(key: key, item: item, parent: parent, scope: scope)
         let selected = rows.selectedRow == path
+        let attachments = InteractionAttachments(at: path, session: rows.list.session)
         if rows.nativeSelection != nil {
             content
                 .environment(\.jsonRenderListRowIsSelected, selected)
-                .modifier(DeleteSwipe(rows: rows, row: row))
+                .longPressAction(rows.longPressable) { rows.longPress(row: row) }
+                .modifier(RowSwipeActions(rows: rows, row: row, path: path, attachments: attachments))
+                .modifier(ContextMenuAttachment(menu: attachments.contextMenu, parent: path))
         } else {
             tappableRow(content, row: row, value: value, selected: selected)
+                .modifier(RowSwipeActions(rows: rows, row: row, path: path, attachments: attachments))
+                .modifier(ContextMenuAttachment(menu: attachments.contextMenu, parent: path))
         }
     }
 
@@ -205,6 +224,7 @@ struct ListRowModifier: ViewModifier {
         ZStack(alignment: .leading) {
             if rows.pressable {
                 Button {
+                    guard !gate.absorbsTap() else { return }
                     rows.tap(row: row, value: value)
                 } label: {
                     content.frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
@@ -215,25 +235,45 @@ struct ListRowModifier: ViewModifier {
                 content.environment(\.jsonRenderListRowIsSelected, selected)
             }
         }
+        .longPressAction(rows.longPressable, gate: gate) { rows.longPress(row: row) }
         .listRowBackground(selected ? theme.colors[.accent].opacity(0.18) : nil)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .modifier(DeleteSwipe(rows: rows, row: row))
     }
 }
 
-/// A row's swipe-to-delete action, when the list declares `delete`.
-private struct DeleteSwipe: ViewModifier {
+/// A row's swipe buttons: on the trailing edge the list's Delete (when it declares `delete`)
+/// followed by the row's trailing `SwipeActions` buttons, on the leading edge its leading ones. The
+/// first button of an edge is outermost and runs on a full swipe, unless the edge's group sets
+/// `allowsFullSwipe` to false. Both edges are always attached (empty when unused), so the row's
+/// structure stays the same.
+///
+/// The group's buttons are plain SwiftUI `Button`s (``AttachedButton``) rather than rendered elements:
+/// on iOS a swipe action runs only for a `Button` the list can read directly, not one wrapped in an
+/// element's modifiers.
+private struct RowSwipeActions: ViewModifier {
     let rows: ListRows
     let row: InstanceLifetime
+    let path: InstancePath
+    let attachments: InteractionAttachments
+    @Environment(\.jsonRenderTheme) private var theme
+    @Environment(\.jsonRenderDialogRoot) private var dialogRoot
 
     func body(content: Content) -> some View {
-        content.swipeActions(edge: .trailing, allowsFullSwipe: true) {
-            if rows.deletable {
-                Button("Delete", systemImage: "trash", role: .destructive) {
-                    rows.delete(row: row)
+        let session = rows.list.session
+        let trailing = attachments.trailing.map { AttachedButton.items(of: $0.child, in: path, session: session, dialogRoot: dialogRoot) } ?? []
+        let leading = attachments.leading.map { AttachedButton.items(of: $0.child, in: path, session: session, dialogRoot: dialogRoot) } ?? []
+        content
+            .swipeActions(edge: .trailing, allowsFullSwipe: attachments.trailing?.allowsFullSwipe ?? true) {
+                if rows.deletable {
+                    Button("Delete", systemImage: "trash", role: .destructive) {
+                        rows.delete(row: row)
+                    }
                 }
+                ForEach(trailing) { $0.view(theme: theme) }
             }
-        }
+            .swipeActions(edge: .leading, allowsFullSwipe: attachments.leading?.allowsFullSwipe ?? true) {
+                ForEach(leading) { $0.view(theme: theme) }
+            }
     }
 }
 
@@ -247,6 +287,7 @@ extension ListComponent {
             list: context,
             selection: selection,
             pressable: selectable || element.on["press"] != nil,
+            longPressable: element.on["longPress"] != nil,
             deletable: element.on["delete"] != nil,
             memory: memory
         )

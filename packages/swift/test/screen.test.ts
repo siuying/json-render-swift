@@ -40,6 +40,8 @@ const NEW_COMPONENTS = [
   "Sheet",
   "ToolbarItem",
   "Menu",
+  "ContextMenu",
+  "SwipeActions",
   "ScrollView",
   "ZStack",
   "Grid",
@@ -94,8 +96,9 @@ describe("screen catalog", () => {
     const screens = componentContracts(screenComponentDefinitions, {}, modifiers);
     const changed: Record<string, string[]> = {
       Text: ["weight", "alignment", "lineLimit", "contentTransition", "-color"],
-      Button: ["fullWidth"],
+      Button: ["fullWidth", "tint"],
     };
+    const addedEvents: Record<string, string[]> = { Button: ["longPress"] };
     for (const contract of screens) {
       const form = forms[contract.name];
       if (!form) continue;
@@ -104,7 +107,7 @@ describe("screen catalog", () => {
       const added = keys.filter((k) => !formKeys.includes(k));
       const removed = formKeys.filter((k) => !keys.includes(k)).map((k) => `-${k}`);
       expect([...added, ...removed], contract.name).toEqual(changed[contract.name] ?? []);
-      expect(contract.events, contract.name).toEqual(form.events);
+      expect(contract.events, contract.name).toEqual([...form.events, ...(addedEvents[contract.name] ?? [])]);
       expect(contract.acceptsChildren, contract.name).toBe(form.acceptsChildren);
     }
   });
@@ -318,7 +321,7 @@ describe("repeat", () => {
   });
 
   it("collections declare their events and the List selection binding", () => {
-    expect(screenComponentDefinitions.List.events).toEqual(["press", "delete", "refresh", "endReached"]);
+    expect(screenComponentDefinitions.List.events).toEqual(["press", "longPress", "delete", "refresh", "endReached"]);
     for (const name of ["LazyVStack", "LazyHStack", "LazyVGrid"] as const) {
       expect(screenComponentDefinitions[name].events).toEqual(["endReached"]);
     }

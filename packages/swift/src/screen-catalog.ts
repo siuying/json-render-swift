@@ -95,9 +95,9 @@ const layoutComponents = {
       alignment: horizontalAlignment,
     }),
     slots: ["default"],
-    events: ["press"],
+    events: ["press", "longPress"],
     description:
-      'Groups related content: stacks children vertically (leading, spacing "sm" by default) and fills the available width, on a "surface" background with "md" padding and "lg" cornerRadius; padding, background and cornerRadius override those. With on.press the whole card is tappable; then do not put Buttons or inputs inside it.',
+      'Groups related content: stacks children vertically (leading, spacing "sm" by default) and fills the available width, on a "surface" background with "md" padding and "lg" cornerRadius; padding, background and cornerRadius override those. With on.press the whole card is tappable; then do not put Buttons or inputs inside it. on.longPress runs when it is held down; a ContextMenu child shows a menu instead.',
     example: { spacing: "sm" },
   },
 
@@ -130,9 +130,9 @@ const collectionComponents = {
       selection: z.union([z.string(), z.number()]).nullish(),
     }),
     slots: ["default"],
-    events: ["press", "delete", "refresh", "endReached"],
+    events: ["press", "longPress", "delete", "refresh", "endReached"],
     description:
-      'A scrolling list of rows (SwiftUI List); it scrolls by itself, so use it as the root and never inside a ScrollView or stack. Each child is a row; Section children group rows under a header. Put "repeat" on the List (or on a Section inside it) for one row per item. With on.press a row is tappable and $item / $index in the params are the tapped row\'s; bind selection with { "$bindState": "/ui/selectedId" } to highlight one row and store its repeat key value (its index without a key). on.delete adds swipe-to-delete (params use the swiped row\'s $index); on.refresh runs on pull to refresh; on.endReached runs when the last row appears (load more). style "automatic" (default), "inset", "plain" or "grouped".',
+      'A scrolling list of rows (SwiftUI List); it scrolls by itself, so use it as the root and never inside a ScrollView or stack. Each child is a row; Section children group rows under a header. Put "repeat" on the List (or on a Section inside it) for one row per item. With on.press a row is tappable and $item / $index in the params are the tapped row\'s; bind selection with { "$bindState": "/ui/selectedId" } to highlight one row and store its repeat key value (its index without a key). on.longPress runs when a row is held down (same $item / $index). on.delete adds swipe-to-delete (params use the swiped row\'s $index); give a row more swipe buttons with SwipeActions children of the row element, and a menu with a ContextMenu child. on.refresh runs on pull to refresh; on.endReached runs when the last row appears (load more). style "automatic" (default), "inset", "plain" or "grouped".',
     example: { style: "inset", selection: { $bindState: "/ui/selectedId" } },
   },
 
@@ -281,9 +281,28 @@ const actionComponents = {
     ...formComponents.Button,
     props: formComponents.Button.props.extend({
       fullWidth: z.boolean().nullish(),
+      tint: colorToken.nullish(),
     }),
+    events: ["press", "longPress"],
     description:
-      'Tappable button; bind on.press to an action. style "borderedProminent" for the primary action, "bordered" for secondary ones. fullWidth: true stretches the button (e.g. a bottom call to action). systemImage is an SF Symbol name.',
+      'Tappable button; bind on.press to an action. style "borderedProminent" for the primary action, "bordered" for secondary ones. fullWidth: true stretches the button (e.g. a bottom call to action). systemImage is an SF Symbol name. tint is a colour token for the button (a swipe button\'s background). on.longPress runs when it is held down.',
+  },
+
+  ContextMenu: {
+    props: z.object({}),
+    slots: ["default"],
+    description:
+      'A menu shown when its parent is held down (a Card, a stack, a NavigationLink or a List row). Its children are Buttons (on.press, role "destructive", systemImage, visible) and Dividers. Put it as a child of the element it belongs to; it is not laid out there. Inside a repeat, $item in the Buttons is the row\'s item. An element with a ContextMenu has no on.longPress.',
+  },
+
+  SwipeActions: {
+    props: z.object({
+      edge: z.enum(["trailing", "leading"]).nullish(),
+      allowsFullSwipe: z.boolean().nullish(),
+    }),
+    slots: ["default"],
+    description:
+      'Buttons revealed by swiping a List row: a child of the row element (the element repeated in a List or Section), not laid out there. edge "trailing" (default, swipe left) or "leading" (swipe right). Its children are Buttons with label, systemImage, tint (e.g. "accent", "warning") and role "destructive"; the first one is outermost and, with allowsFullSwipe (default true), runs on a full swipe. Only List rows swipe: in a LazyVStack or VStack use a ContextMenu instead. The List\'s on.delete Delete button comes first on the trailing edge, before these.',
   },
 };
 
