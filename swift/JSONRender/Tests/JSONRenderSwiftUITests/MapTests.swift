@@ -40,6 +40,23 @@ struct MapTests {
         #expect(MapComponent.pins(nil).isEmpty)
     }
 
+    @Test func aMarkersIdentityIsItsUniqueIDElseItsPosition() {
+        let pins = MapComponent.pins([
+            marker(1, 1, ["id": "harbour"]),
+            marker(2, 2, ["id": 7]),
+            marker(3, 3),
+            marker(4, 4, ["id": "harbour"]),
+            marker(5, 5, ["id": ["nested": true]]),
+        ])
+        #expect(pins.map(\.id) == [.id("harbour"), .id(7), .position(2), .position(3), .position(4)], "duplicates and non-scalar ids fall back")
+        #expect(pins.map(\.index) == [0, 1, 2, 3, 4])
+
+        // Reordered: the same ids, new positions; $datum.index follows the array.
+        let reordered = MapComponent.pins([marker(2, 2, ["id": 7]), marker(1, 1, ["id": "harbour"])])
+        #expect(reordered.map(\.id) == [.id(7), .id("harbour")])
+        #expect(reordered.map { $0.datum["index"] } == [0, 1])
+    }
+
     @Test func theCameraFollowsTheCentreOrFramesTheMarkers() {
         let pins = MapComponent.pins([marker(1, 1)])
         let center = MapComponent.Coordinate(latitude: 51.5, longitude: -0.1)!

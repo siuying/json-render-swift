@@ -200,8 +200,8 @@ extension View {
 }
 
 /// One visible child of a `ContextMenu` or `SwipeActions` element, resolved in its own scope (inside
-/// a repeat, the row's item): a `Button`, a `Divider` or (in a context menu only) a `ShareLink`, shown
-/// as a SwiftUI `ShareLink` (``ShareLinkComponent/view(props:policy:)``). Shown as a plain SwiftUI `Button` rather
+/// a repeat, the row's item): a `Button`, a `Divider` or (in a context menu only) a `ShareLink`, drawn by
+/// the registry's `ShareLink` renderer (``ShareItem``) and left out when the registry has none. Shown as a plain SwiftUI `Button` rather
 /// than a rendered element: menus and swipe actions read their buttons directly, and on iOS one
 /// wrapped in an element's modifiers shows but doesn't run. Other types are left out.
 ///
@@ -299,9 +299,13 @@ struct AttachedButton: Identifiable {
     }
 
     @MainActor @ViewBuilder
-    func view(theme: JSONRenderTheme, swipe: Bool = false, urlPolicy: JSONRenderURLPolicy = .standard) -> some View {
+    func view(theme: JSONRenderTheme, swipe: Bool = false, share: ShareItem = .none) -> some View {
         if let context, isShare {
-            ShareLinkComponent.view(props: context.props, policy: urlPolicy)
+            switch share {
+            case .builtIn(let policy): ShareLinkComponent.view(props: context.props, policy: policy)
+            case .host(let renderer): renderer(context)
+            case .none: EmptyView()
+            }
         } else if let context {
             let props = context.props
             let label = props.string("label") ?? ""
@@ -351,17 +355,20 @@ struct ContextMenuAttachment: ViewModifier {
     @Environment(FormSession.self) private var session
     @Environment(\.jsonRenderTheme) private var theme
     @Environment(\.jsonRenderDialogRoot) private var dialogRoot
-    @Environment(\.jsonRenderURLPolicy) private var urlPolicy
+    @Environment(\.jsonRenderSharePolicy) private var sharePolicy
+    @Environment(\.jsonRenderRegistry) private var registry
 
     func body(content: Content) -> some View {
         let spec = session.spec
         let menu = session.planNode(at: parent)?.children.first { spec?.elements[$0.key]?.type == NavigationElements.contextMenu }
-        let items = menu.map { AttachedButton.items(of: $0, in: parent, session: session, dialogRoot: dialogRoot, allowsShare: true) } ?? []
+        let share = ShareItem(registry: registry, policy: sharePolicy)
+        let items = menu.map {
+            AttachedButton.items(of: $0, in: parent, session: session, dialogRoot: dialogRoot, allowsShare: share != nil)
+        } ?? []
         let theme = theme
-        let urlPolicy = urlPolicy
         content
             .contextMenu {
-                ForEach(items) { $0.view(theme: theme, urlPolicy: urlPolicy) }
+                ForEach(items) { $0.view(theme: theme, share: share ?? .none) }
             }
             .accessibilityActions {
                 ForEach(items) { $0.accessibilityAction() }
@@ -374,6 +381,21 @@ struct ContextMenuAttachment: ViewModifier {
     static func applies(to context: ComponentContext, isRow: Bool) -> Bool {
         guard !isRow, context.rendersChildren, let spec = context.session.storedSpecValue else { return false }
         return context.element.children.contains { spec.elements[$0]?.type == NavigationElements.contextMenu }
+    }
+}
+
+/// How a context menu draws its `ShareLink` items, by the registry it renders with: the built-in
+/// renderer (with the share policy), the host's own renderer for `ShareLink`, or none (the type is
+/// unregistered, so the items are left out).
+enum ShareItem {
+    case builtIn(JSONRenderSharePolicy)
+    case host(ComponentRegistry.Renderer)
+    case none
+
+    /// `nil` when `registry` has no `ShareLink` renderer.
+    init?(registry: ComponentRegistry, policy: JSONRenderSharePolicy) {
+        guard let renderer = registry.renderer(for: "ShareLink") else { return nil }
+        self = registry.contracts["ShareLink"] != nil ? .builtIn(policy) : .host(renderer)
     }
 }
 

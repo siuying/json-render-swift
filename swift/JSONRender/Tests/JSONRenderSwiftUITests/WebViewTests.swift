@@ -84,7 +84,7 @@ struct WebViewTests {
 
         let scripted = WebPageFactory.configuration(for: .html("<p>x</p>"), policy: JSONRenderWebViewPolicy(allowsJavaScript: true))
         #expect(scripted.defaultNavigationPreferences.allowsContentJavaScript)
-        #expect(scripted.userContentController.userScripts.map(\.source) == [WebPageFactory.noGeolocationScript])
+        #expect(scripted.userContentController.userScripts.map(\.source) == [WebPageFactory.noSensorsScript])
     }
 
     @Test func navigationsStayWithinThePolicyAndLinksOpenOutside() {
@@ -111,36 +111,202 @@ struct WebViewTests {
         #expect(verdict("about:blank", html: true) == .allow)
         #expect(verdict("about:srcdoc", main: false, html: true) == .allow)
         #expect(verdict("https://example.com/a", html: true) == .cancel, "a meta refresh away from the html")
-        #expect(verdict("https://example.com/frame", main: false, html: true) == .allow)
+        #expect(verdict("https://example.com/frame", main: false, html: true) == .cancel, "no remote frame in fixed html")
         #expect(verdict("file:///etc/hosts", main: false, html: true) == .cancel)
         #expect(WebNavigationDecider.isBlank(URL(string: "about:blank#top")!))
         #expect(!WebNavigationDecider.isBlank(URL(string: "about:blankx")!))
     }
 
-    @Test func fixedHTMLLoadsAndAMetaRefreshGoesNowhere() async throws {
-        var opened: [URL] = []
-        let content = WebViewComponent.Content.html(#"<meta http-equiv="refresh" content="0;url=https://example.com/"><p id="note">Hello</p>"#)
-        let page = WebPageFactory.page(for: content, policy: .standard) { opened.append($0) }
-        if case .html(let html) = content {
-            for try await _ in page.load(html: html, baseURL: WebPageFactory.blank) {}
+    // MARK: Live WebKit
+
+    /// Records the `openURL` action's urls.
+    private final class Opened {
+        var urls: [String] = []
+    }
+
+    /// A session with one `WebView` element, and a router updated for it like the element does.
+    private func routed(
+        confirmsLinks: Bool = false, urlPolicy: JSONRenderURLPolicy = .standard
+    ) -> (session: FormSession, router: WebLinkRouter, opened: Opened) {
+        let props: [String: JSONValue] = ["html": "<p>x</p>"]
+        let session = FormSession(spec: screenSpec(["root": ["type": "WebView", "props": .object(props)]]))
+        let opened = Opened()
+        session.actions.register("openURL") { params, _ in opened.urls.append(params["url"]?.stringValue ?? "") }
+        let context = ComponentContext(
+            key: "root", element: Element(type: "WebView", props: props), props: Props(props), session: session, bindings: [:]
+        )
+        let router = WebLinkRouter()
+        router.update(context: context, urlPolicy: urlPolicy, confirmsLinks: confirmsLinks)
+        return (session, router, opened)
+    }
+
+    /// A page built as the element builds it (rule list first), loaded to the end.
+    private func load(
+        _ content: WebViewComponent.Content, policy: JSONRenderWebViewPolicy = .standard, router: WebLinkRouter
+    ) async throws -> WebPage {
+        let rules = try await WebContentRules.list(for: content, policy: policy)
+        let page = WebPageFactory.page(for: content, policy: policy, rules: rules, router: router)
+        switch content {
+        case .url(let url): for try await _ in page.load(url) {}
+        case .html(let html): for try await _ in page.load(html: html, baseURL: WebPageFactory.blank) {}
         }
+        return page
+    }
+
+    private static let link = #"<a id="go" href="https://example.com/next">Go</a>"#
+
+    @Test func fixedHTMLLoadsAndAMetaRefreshGoesNowhere() async throws {
+        let (_, router, opened) = routed()
+        let page = try await load(.html(#"<meta http-equiv="refresh" content="0;url=https://example.com/"><p id="note">Hello</p>"#), router: router)
         try await Task.sleep(for: .milliseconds(500))
         #expect(page.url?.absoluteString == "about:blank", "\(page.url?.absoluteString ?? "nil")")
         let text = try await page.callJavaScript("return document.getElementById('note').textContent") as? String
         #expect(text == "Hello")
-        let scripts = try await page.callJavaScript("return typeof window.open") as? String
-        #expect(scripts == "function", "the app can still evaluate script; page scripts are what is off")
-        #expect(opened.isEmpty)
+        #expect(opened.urls.isEmpty)
+    }
+
+    /// Fixed HTML reaches no server: not by subresources, frames, prefetch, preconnect or (with
+    /// JavaScript, under a policy that would allow any page) scripts. The server counts connections.
+    @Test(arguments: [false, true])
+    func fixedHTMLMakesNoOutboundLoads(javaScript: Bool) async throws {
+        let server = try await LocalHTTPServer()
+        defer { server.stop() }
+        let base = "http://127.0.0.1:\(server.port)"
+        let ws = "ws://127.0.0.1:\(server.port)"
+        let html = """
+        <html><head>
+        <link rel="preconnect" href="\(base)/preconnect"><link rel="dns-prefetch" href="\(base)/dns">
+        <link rel="prefetch" href="\(base)/prefetch"><link rel="preload" as="image" href="\(base)/preload">
+        <link rel="stylesheet" href="\(base)/style.css"><style>@import url("\(base)/import.css");
+        body { background: url("\(base)/background.png"); } @font-face { font-family: X; src: url("\(base)/font.woff"); }</style>
+        <script src="\(base)/script.js"></script>
+        </head><body style="font-family: X">
+        <img src="\(base)/img.png"><img srcset="\(base)/srcset.png 2x"><video poster="\(base)/poster.png" src="\(base)/video.mp4"></video>
+        <iframe src="\(base)/frame"></iframe><iframe srcdoc="<img src='\(base)/srcdoc.png'>"></iframe>
+        <object data="\(base)/object"></object><embed src="\(base)/embed">
+        <form action="\(base)/form" method="post"><input name="a" value="b"></form>
+        <script>
+        fetch("\(base)/fetch").catch(() => {});
+        new Image().src = "\(base)/image-js.png";
+        try { navigator.sendBeacon("\(base)/beacon", "x"); } catch (_) {}
+        try { new WebSocket("\(ws)/socket"); } catch (_) {}
+        try { const x = new XMLHttpRequest(); x.open("GET", "\(base)/xhr"); x.send(); } catch (_) {}
+        try { document.forms[0].submit(); } catch (_) {}
+        </script>
+        </body></html>
+        """
+        let anyPage = JSONRenderWebViewPolicy(id: "any-page", allowsJavaScript: javaScript) { _ in .allow }
+        let (_, router, _) = routed(confirmsLinks: javaScript)
+        let page = try await load(.html(html), policy: anyPage, router: router)
+        try await Task.sleep(for: .seconds(2))
+        #expect(server.connections == 0, "requests: \(server.paths)")
+        #expect(page.url?.absoluteString == "about:blank")
+        if javaScript {
+            let ran = try await page.callJavaScript("return document.body != null") as? Bool
+            #expect(ran == true)
+        }
+    }
+
+    @Test func allowedHostsBlockSubresourcesFromOtherHosts() async throws {
+        let server = try await LocalHTTPServer()
+        defer { server.stop() }
+        let policy = JSONRenderWebViewPolicy(allowedSchemes: ["http"], allowedHosts: ["localhost"])
+        let (_, router, _) = routed()
+        _ = try await load(.url(URL(string: "http://localhost:\(server.port)/embed")!), policy: policy, router: router)
+        try await Task.sleep(for: .seconds(1))
+        #expect(server.paths.contains("/embed"))
+        #expect(server.paths.contains("/from-same"), "the allowed host loads: \(server.paths)")
+        #expect(!server.paths.contains("/from-ip"), "another host is blocked: \(server.paths)")
+    }
+
+    @Test func ruleListsCompileOnceAndAFailureThrows() async throws {
+        #expect(WebContentRules.json(for: .url(URL(string: "https://example.com")!), policy: .standard) == nil, "any host: no rules")
+        let hosts = try #require(WebContentRules.json(for: .url(URL(string: "https://a.example.com")!), policy: JSONRenderWebViewPolicy(allowedHosts: ["example.com"])))
+        #expect(hosts.contains("ignore-previous-rules"))
+        let first = try await WebContentRules.list(json: hosts)
+        let second = try await WebContentRules.list(json: hosts)
+        #expect(first === second)
+        await #expect(throws: (any Error).self) { try await WebContentRules.list(json: "[{\"trigger\": {}}]") }
+    }
+
+    @Test func serverRedirectsAreCheckedByThePolicy() async throws {
+        let server = try await LocalHTTPServer()
+        defer { server.stop() }
+        let policy = JSONRenderWebViewPolicy(id: "no-blocked") { url in url.path().hasPrefix("/blocked") ? .reject : .allow }
+        let (_, router, _) = routed()
+        let allowed = try await load(.url(server.url("/redirect?to=/ok")), policy: policy, router: router)
+        #expect(allowed.url?.path() == "/ok")
+        await #expect(throws: (any Error).self) {
+            _ = try await load(.url(server.url("/redirect?to=/blocked")), policy: policy, router: router)
+        }
+        #expect(!server.paths.contains("/blocked"), "\(server.paths)")
     }
 
     @Test func aTappedLinkOpensOutsideAndTheWebViewStays() async throws {
-        var opened: [URL] = []
-        let page = WebPageFactory.page(for: .html("<a id=\"go\" href=\"https://example.com/next\">Go</a>"), policy: .standard) { opened.append($0) }
-        for try await _ in page.load(html: "<a id=\"go\" href=\"https://example.com/next\">Go</a>", baseURL: WebPageFactory.blank) {}
+        let (_, router, opened) = routed()
+        let page = try await load(.html(Self.link), router: router)
+        _ = try await page.callJavaScript("document.getElementById('go').click()")
+        #expect(await eventually(timeout: .seconds(3)) { opened.urls == ["https://example.com/next"] }, "\(opened.urls)")
+        #expect(page.url?.absoluteString == "about:blank")
+    }
+
+    @Test func linksUseTheCurrentURLPolicyAndALiveElement() async throws {
+        let (session, router, opened) = routed()
+        let page = try await load(.html(Self.link), router: router)
+        // The host changes its URL policy while the page is mounted: the next tap uses the new one.
+        let context = try #require(router.context)
+        router.update(context: context, urlPolicy: JSONRenderURLPolicy(allowedSchemes: []), confirmsLinks: false)
         _ = try await page.callJavaScript("document.getElementById('go').click()")
         try await Task.sleep(for: .milliseconds(300))
-        #expect(page.url?.absoluteString == "about:blank")
-        #expect(opened.map(\.absoluteString) == ["https://example.com/next"], "a link activation goes to onLink, not the web view")
+        #expect(opened.urls.isEmpty, "rejected by the current policy")
+
+        // The element leaves the spec: nothing opens any more.
+        try await Task.sleep(for: .seconds(1.1))
+        router.update(context: context, urlPolicy: .standard, confirmsLinks: false)
+        session.spec = screenSpec(["other": ["type": "Text", "props": ["content": "gone"]]], root: "other")
+        #expect(!router.isLive)
+        _ = try await page.callJavaScript("document.getElementById('go').click()")
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(opened.urls.isEmpty)
+    }
+
+    @Test func withJavaScriptAScriptedLinkNeedsTheUsersConfirmation() async throws {
+        let scripted = JSONRenderWebViewPolicy(allowsJavaScript: true)
+        let (session, router, opened) = routed(confirmsLinks: true)
+        let page = try await load(.html(Self.link + "<script>document.getElementById('go').click()</script>"), policy: scripted, router: router)
+        #expect(await eventually(timeout: .seconds(3)) { session.confirmation != nil }, "the page's own click asks first")
+        #expect(session.confirmation?.message == "example.com/next")
+        #expect(opened.urls.isEmpty)
+        session.resolveConfirmation(false)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(opened.urls.isEmpty, "cancelled: nothing opens")
+
+        try await Task.sleep(for: .seconds(1.1))
+        _ = try await page.callJavaScript("document.getElementById('go').click()")
+        #expect(await eventually(timeout: .seconds(3)) { session.confirmation != nil })
+        session.resolveConfirmation(true)
+        #expect(await eventually(timeout: .seconds(3)) { opened.urls == ["https://example.com/next"] })
+    }
+
+    @Test func withJavaScriptCameraMicrophoneAndLocationAreDenied() async throws {
+        let server = try await LocalHTTPServer()
+        defer { server.stop() }
+        let scripted = JSONRenderWebViewPolicy(id: "local-js", allowsJavaScript: true) { _ in .allow }
+        let (_, router, _) = routed(confirmsLinks: true)
+        let page = try await load(.url(server.url("/media")), policy: scripted, router: router)
+        let media = try await page.callJavaScript("""
+        if (!navigator.mediaDevices) return "unavailable";
+        const timeout = new Promise(resolve => setTimeout(() => resolve("timeout"), 3000));
+        const asked = navigator.mediaDevices.getUserMedia({ video: true, audio: true }).then(() => "granted", error => error.name);
+        return await Promise.race([asked, timeout]);
+        """) as? String
+        #expect(media == "NotAllowedError", "\(media ?? "nil")")
+        let location = try await page.callJavaScript("""
+        const timeout = new Promise(resolve => setTimeout(() => resolve("timeout"), 3000));
+        const asked = new Promise(resolve => navigator.geolocation.getCurrentPosition(() => resolve("granted"), error => resolve(String(error.code))));
+        return await Promise.race([asked, timeout]);
+        """) as? String
+        #expect(location == "1")
     }
 
     @Test func linksOpenAtMostOnceASecond() {

@@ -542,8 +542,29 @@ function linkURLIssues(key: string, props: Record<string, unknown>): SwiftUISpec
   ];
 }
 
-/** The limits a `ShareLink` renders within, in characters (`ShareLinkComponent` in Swift). */
+/**
+ * The limits a `ShareLink` renders within, in Unicode scalars (code points), each with a ceiling of
+ * three UTF-8 bytes per scalar (`ShareLinkComponent.Limit` in Swift counts the same way).
+ */
 export const shareLimits = { text: 4000, subject: 200, message: 1000 } as const;
+
+/**
+ * The UTF-8 length of `value` in bytes, counted without `TextEncoder` (JavaScriptCore, which runs the
+ * bridge, has none). A lone surrogate counts as the 3-byte replacement character.
+ */
+export function utf8Length(value: string): number {
+  let bytes = 0;
+  for (const char of value) {
+    const code = char.codePointAt(0) ?? 0;
+    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+  }
+  return bytes;
+}
+
+/** Whether `value` is within a share limit of `scalars` code points and `3 * scalars` UTF-8 bytes. */
+export function withinShareLimit(value: string, scalars: number): boolean {
+  return [...value].length <= scalars && utf8Length(value) <= scalars * 3;
+}
 
 /**
  * A `ShareLink`'s props: exactly one of `url` and `text`, a literal url that is https, and literal
@@ -565,17 +586,17 @@ function shareLinkIssues(key: string, props: Record<string, unknown>): SwiftUISp
   if (typeof url === "string" && !/^https:\/\/[^/?#\s]+/i.test(url)) {
     issues.push({
       severity: "warning",
-      message: `Element "${key}" (ShareLink) url "${url.slice(0, 80)}" is not an https URL. Share https links; with the default URL policy, other schemes than http, https and mailto render the button disabled.`,
+      message: `Element "${key}" (ShareLink) url "${url.slice(0, 80)}" is not an https URL. With the default share policy only https URLs are shared; others render the button disabled.`,
       path: at("url"),
       code: "props",
     });
   }
   for (const [prop, limit] of Object.entries(shareLimits)) {
     const value = props[prop];
-    if (typeof value === "string" && [...value].length > limit) {
+    if (typeof value === "string" && !withinShareLimit(value, limit)) {
       issues.push({
         severity: "error",
-        message: `Element "${key}" (ShareLink) ${prop} is ${[...value].length} characters; the limit is ${limit}, and a longer one renders the button disabled.`,
+        message: `Element "${key}" (ShareLink) ${prop} is ${[...value].length} code points (${utf8Length(value)} UTF-8 bytes); the limit is ${limit} code points and ${limit * 3} bytes, and a longer one renders the button disabled.`,
         path: at(prop),
         code: "props",
       });
@@ -612,7 +633,7 @@ function webViewIssues(key: string, props: Record<string, unknown>): SwiftUISpec
     });
   }
   const html = props.html;
-  if (typeof html === "string" && new TextEncoder().encode(html).length > webViewMaxHTMLBytes) {
+  if (typeof html === "string" && utf8Length(html) > webViewMaxHTMLBytes) {
     issues.push({
       severity: "error",
       message: `Element "${key}" (WebView) html is over ${webViewMaxHTMLBytes} bytes, so it is not shown. Keep web content short.`,

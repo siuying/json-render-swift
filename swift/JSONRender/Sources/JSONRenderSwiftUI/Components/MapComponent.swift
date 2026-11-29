@@ -7,9 +7,9 @@ import SwiftUI
 ///
 /// `markers` (`[{ latitude, longitude, title?, systemImage?, tint?, id? }]`, often `{ "$state": "/places" }`)
 /// are shown as MapKit markers: the first ``maxMarkers`` with valid coordinates; others are skipped.
-/// A marker's `systemImage` is its glyph and `tint` (a colour token) its colour. With `on.press`, a
-/// tapped marker runs it with the marker as `$datum` (its fields plus `index`, its position in
-/// `markers`). A centre out of range frames the markers instead; with neither the map shows
+/// A marker's `systemImage` is its glyph and `tint` (a colour token) its colour; a unique `id` is its
+/// identity on the map (``PinID``), else its position. With `on.press`, a tapped marker runs it with
+/// the marker as `$datum` (its fields plus `index`, its position in `markers` when it was tapped). A centre out of range frames the markers instead; with neither the map shows
 /// "Map unavailable".
 ///
 /// The map is a still preview unless `interactive` is `true` (pan, zoom, rotate), so it doesn't take
@@ -43,8 +43,18 @@ struct MapComponent: View {
     /// The heights a map takes; `height` is clamped to them.
     static let heightRange: ClosedRange<Double> = 80...2_000
 
+    /// A marker's identity on the map: its `id` (a string or number) when it has a unique one, so a
+    /// marker keeps its annotation (and its selection) when the array is reordered or items are
+    /// inserted before it; otherwise its position in `markers`.
+    enum PinID: Hashable {
+        case id(JSONValue)
+        case position(Int)
+    }
+
     /// One marker to show.
     struct Pin: Equatable {
+        let id: PinID
+        /// Its position in `markers` (also `$datum.index`).
         let index: Int
         let coordinate: Coordinate
         let title: String
@@ -116,6 +126,7 @@ struct MapComponent: View {
     /// The markers to show: objects with valid coordinates, the first ``maxMarkers`` of them.
     static func pins(_ markers: [JSONValue]?) -> [Pin] {
         var pins: [Pin] = []
+        var ids: Set<JSONValue> = []
         for (index, marker) in (markers ?? []).enumerated() {
             guard pins.count < maxMarkers else { break }
             guard case .object(var fields) = marker,
@@ -125,8 +136,12 @@ struct MapComponent: View {
             let symbol = fields["systemImage"]?.stringValue.flatMap { SymbolImage.exists($0) ? $0 : nil }
             let tint = fields["tint"]?.stringValue.flatMap(ColorToken.init(rawValue:))
             fields["index"] = .number(Double(index))
+            var id = PinID.position(index)
+            if let value = fields["id"], value.stringValue != nil || value.doubleValue != nil, ids.insert(value).inserted {
+                id = .id(value)
+            }
             pins.append(Pin(
-                index: index, coordinate: coordinate, title: String(title.prefix(200)), systemImage: symbol, tint: tint,
+                id: id, index: index, coordinate: coordinate, title: String(title.prefix(200)), systemImage: symbol, tint: tint,
                 datum: .object(fields)
             ))
         }
@@ -146,12 +161,12 @@ private struct MapCanvas: View {
     let press: (MapComponent.Pin) -> Void
 
     @State private var position: MapCameraPosition = .automatic
-    @State private var selection: Int?
+    @State private var selection: MapComponent.PinID?
 
     var body: some View {
         Map(position: $position, interactionModes: interactive ? .all : [], selection: pressable ? $selection : .constant(nil)) {
-            ForEach(pins, id: \.index) { pin in
-                marker(pin).tag(pin.index)
+            ForEach(pins, id: \.id) { pin in
+                marker(pin).tag(pin.id)
             }
             if showsUserLocation {
                 UserAnnotation()
@@ -160,10 +175,10 @@ private struct MapCanvas: View {
         .mapStyle(mapStyle)
         .onAppear { position = Self.position(for: camera) }
         .onChange(of: camera) { _, camera in position = Self.position(for: camera) }
-        .onChange(of: selection) { _, index in
-            guard let index else { return }
+        .onChange(of: selection) { _, id in
+            guard let id else { return }
             selection = nil
-            if let pin = pins.first(where: { $0.index == index }) { press(pin) }
+            if let pin = pins.first(where: { $0.id == id }) { press(pin) }
         }
     }
 

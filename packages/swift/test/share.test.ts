@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { screenCatalog, screenComponentDefinitions, swiftUIScreenRules, validateSpecForCatalog } from "../src/index";
+import { utf8Length, withinShareLimit } from "../src/validate";
 
 function validate(elements: Record<string, unknown>, state: Record<string, unknown> = {}) {
   return validateSpecForCatalog(screenCatalog, { root: "root", elements, state });
@@ -47,6 +48,18 @@ describe("ShareLink", () => {
       ["error", "props", "/elements/root/props/subject"],
       ["error", "props", "/elements/root/props/message"],
     ]);
+  });
+
+  it("counts code points with a UTF-8 byte ceiling, as the Swift renderer does", () => {
+    const decomposed = "e\u0301";
+    expect(found(share({ text: decomposed.repeat(2000) }))).toEqual([]);
+    expect(found(share({ text: decomposed.repeat(2000) + "a" }))).toEqual([["error", "props", "/elements/root/props/text"]]);
+    expect(found(share({ text: "😀".repeat(3000) }))).toEqual([]);
+    expect(found(share({ text: "😀".repeat(3001) }))).toEqual([["error", "props", "/elements/root/props/text"]]);
+    expect(withinShareLimit("ab", 1)).toBe(false);
+    for (const sample of ["a", "é", "€", "😀", "e\u0301", "\ud800"]) {
+      expect(utf8Length(sample), sample).toBe(Buffer.from(sample, "utf8").length);
+    }
   });
 
   it("is a valid ContextMenu item, but not a swipe button", () => {

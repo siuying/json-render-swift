@@ -355,7 +355,7 @@ const actionComponents = {
       message: z.string().nullish(),
     }),
     description:
-      'A button that opens the system share sheet with one item: url (an https link) or text (at most 4000 characters), never both. subject and message go with it where the receiving app uses them (an email subject and body). label defaults to "Share" and systemImage to "square.and.arrow.up". Put it in a ToolbarItem, a Menu or a ContextMenu, or on its own in a stack. A url the app\'s policy does not allow, or text over the limit, renders it disabled.',
+      'A button that opens the system share sheet with one item: url (an https link) or text (at most 4000 characters), never both. subject and message go with it where the receiving app uses them (an email subject and body). label defaults to "Share" and systemImage to "square.and.arrow.up". Put it in a ToolbarItem, a Menu or a ContextMenu, or on its own in a stack. A url other than https (unless the app allows more), or text over the limit, renders it disabled.',
     example: { label: "Share store", url: { $state: "/store/url" }, subject: { $state: "/store/name" } },
   },
 

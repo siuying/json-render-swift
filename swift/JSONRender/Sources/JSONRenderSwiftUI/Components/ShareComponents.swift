@@ -5,45 +5,45 @@ import SwiftUI
 /// it where the receiving app uses them (a mail subject and body).
 ///
 /// The share sheet opens without asking the app, so what is shared is decided when the button is
-/// drawn. A `url` goes through the environment's ``JSONRenderURLPolicy`` with the source
-/// ``JSONRenderURLPolicy/Source/share``: only `.allow` shares it. The policy is asked each time the
-/// button is drawn, so a custom policy must decide without side effects; `.handled` and `.reject`
-/// both render the button disabled. A url that is missing, not absolute or longer than 2,048 bytes,
-/// text longer than ``maxTextLength`` characters, a subject or message over its limit, or both or
-/// neither of `url` and `text`, also render it disabled: nothing is shared and nothing fails.
+/// drawn, by the environment's ``JSONRenderSharePolicy`` (pure: `https` URLs and text by default).
+/// The URL policy, which may act on a URL, is never asked. A share the policy refuses, a url that is
+/// missing, not absolute or longer than 2,048 bytes, text, a subject or a message over its
+/// ``Limit``, or both or neither of `url` and `text`, render the button disabled: nothing is shared
+/// and nothing fails.
 ///
 /// It works wherever a `Button` is drawn as an element (a stack, a `ToolbarItem`, a `Menu`), and as an
-/// item of a `ContextMenu` (``AttachedButton``). Swipe actions don't take it.
+/// item of a `ContextMenu` (``AttachedButton``), drawn there by the registry's `ShareLink` renderer.
+/// Swipe actions don't take it.
 struct ShareLinkComponent: View {
     let context: ComponentContext
-    @Environment(\.jsonRenderURLPolicy) private var policy
+    @Environment(\.jsonRenderSharePolicy) private var policy
 
     nonisolated static let contract = ComponentContract(props: [
         "label": [], "systemImage": [], "url": [], "text": [], "subject": [], "message": [],
     ])
 
-    /// The longest `text` shared, in characters.
-    static let maxTextLength = 4_000
-    /// The longest `subject`, in characters.
-    static let maxSubjectLength = 200
-    /// The longest `message`, in characters.
-    static let maxMessageLength = 1_000
+    /// A length limit, counted the same way here and in the TypeScript validator: Unicode scalars
+    /// (code points), and at most three UTF-8 bytes per allowed scalar.
+    struct Limit: Sendable {
+        let scalars: Int
+        var bytes: Int { scalars * 3 }
+
+        func admits(_ string: String) -> Bool {
+            string.unicodeScalars.count <= scalars && string.utf8.count <= bytes
+        }
+    }
+
+    /// The longest `text`: 4,000 scalars, 12,000 UTF-8 bytes.
+    static let textLimit = Limit(scalars: 4_000)
+    /// The longest `subject`: 200 scalars, 600 bytes.
+    static let subjectLimit = Limit(scalars: 200)
+    /// The longest `message`: 1,000 scalars, 3,000 bytes.
+    static let messageLimit = Limit(scalars: 1_000)
     /// The default label and symbol.
     static let defaultLabel = "Share"
     static let defaultSymbol = "square.and.arrow.up"
 
-    /// What one share shares.
-    enum Item: Equatable {
-        case url(URL)
-        case text(String)
-    }
-
-    /// A share the props describe: its item, subject and message.
-    struct Share: Equatable {
-        let item: Item
-        let subject: String?
-        let message: String?
-    }
+    typealias Request = JSONRenderSharePolicy.Request
 
     var body: some View {
         Self.view(props: context.props, policy: policy)
@@ -52,7 +52,7 @@ struct ShareLinkComponent: View {
     /// The share button for `props`: a `ShareLink` when ``share(_:policy:)`` allows one, else a disabled
     /// button with the same label.
     @MainActor @ViewBuilder
-    static func view(props: Props, policy: JSONRenderURLPolicy) -> some View {
+    static func view(props: Props, policy: JSONRenderSharePolicy) -> some View {
         let label = ShareLabel(title: props.string("label"), systemImage: props.string("systemImage"))
         if let share = share(props, policy: policy) {
             let subject = share.subject.map { Text($0) }
@@ -66,34 +66,30 @@ struct ShareLinkComponent: View {
         }
     }
 
-    /// The share `props` describe, if every part is within its limits and `policy` allows the url.
-    @MainActor
-    static func share(_ props: Props, policy: JSONRenderURLPolicy) -> Share? {
-        guard let share = parse(props) else { return nil }
-        if case .url(let url) = share.item, policy.decision(for: url, from: .share) != .allow { return nil }
-        return share
+    /// The share `props` describe, if every part is within its limit and `policy` allows it.
+    static func share(_ props: Props, policy: JSONRenderSharePolicy) -> Request? {
+        guard let request = parse(props), policy.allows(request) else { return nil }
+        return request
     }
 
-    /// The share `props` describe before the URL policy: exactly one of `url` and `text`, each part
-    /// within its limit. An empty subject or message is none.
-    static func parse(_ props: Props) -> Share? {
-        let text = props.string("text")
-        let urlString = props.string("url")
-        let item: Item
-        switch (urlString, text) {
+    /// The share `props` describe before the policy: exactly one of `url` and `text`, each part within
+    /// its limit. An empty subject or message is none.
+    static func parse(_ props: Props) -> Request? {
+        let item: Request.Item
+        switch (props.string("url"), props.string("text")) {
         case (let string?, nil):
             guard let url = LinkComponent.target(string) else { return nil }
             item = .url(url)
         case (nil, let text?):
-            guard !text.isEmpty, text.count <= maxTextLength else { return nil }
+            guard !text.isEmpty, textLimit.admits(text) else { return nil }
             item = .text(text)
         default:
             return nil
         }
         let subject = nonEmpty(props.string("subject"))
         let message = nonEmpty(props.string("message"))
-        guard (subject?.count ?? 0) <= maxSubjectLength, (message?.count ?? 0) <= maxMessageLength else { return nil }
-        return Share(item: item, subject: subject, message: message)
+        guard subject.map(subjectLimit.admits) ?? true, message.map(messageLimit.admits) ?? true else { return nil }
+        return Request(item: item, subject: subject, message: message)
     }
 
     private static func nonEmpty(_ string: String?) -> String? {
