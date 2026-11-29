@@ -1060,7 +1060,9 @@ component. Components:
   `ToolbarItem` and `Menu` (see [Navigation](#navigation)).
 
 Screen-only props: `VStack`/`HStack` `spacing` takes tokens, `Text` gains `weight`/`alignment`/`lineLimit` and drops
-`color` (colour it with `foreground`), `Button` gains `fullWidth`. Screen-only actions: `push`, `pop`, `popToRoot`,
+`color` (colour it with `foreground`), `Button` gains `fullWidth`. `Picker` options gain `systemImage` (a symbol before the label;
+alone in a segment, with the label as its VoiceOver label), and a segmented `Picker` outside a `Form` shows no title
+(the forms catalog always shows it, since its pickers are in a `Form`). Screen-only actions: `push`, `pop`, `popToRoot`,
 `selectTab`, `present`, `dismiss`; `submit` takes `scope`. They act as such in a session with
 [screen semantics](#screen-semantics), which rendering with `ComponentRegistry.screen` gives.
 

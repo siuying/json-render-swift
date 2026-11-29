@@ -92,6 +92,10 @@ run theirs when it is cleared), and a cascade budget stops an `appear` that keep
 `JSONRenderURLPolicy` (source `.link`) and the `openURL` action, like a `Markdown` link; a URL the policy can't
 open renders disabled. See `fixtures/screens/help.json` and the docs' Actions page.
 
+A screen `Picker` with `style: "segmented"` bound to UI state switches what a screen shows, such as a filter above
+a list: outside a `Form` it has no title (VoiceOver still reads its label), and an option's `systemImage` makes an
+icon segment, read by the option's label. See `fixtures/screens/store.json` and the docs' Screen Components page.
+
 Four of the screen fixtures in `fixtures/screens` (`tabbed-app`, `master-detail`, `drilldown`, `feed`):
 
 <p>

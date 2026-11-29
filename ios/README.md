@@ -222,9 +222,9 @@ shows their effect.
 
 Examples (Examples menu or `-screen-example <id>`): `dashboard`, `profile`, `onboarding`,
 `settings`, `feed`, `gallery`, `todos`, `inbox`, `contacts`, `delivery` (animation), `help` (loads its articles
-on `appear`, `Link`s to terms and support), and the five apps `tabbed-app`,
-`master-detail`, `drilldown`, `settings-flow` and `mailbox` (swipe actions, context menu, long press), which run full
-screen.
+on `appear`, `Link`s to terms and support), and the six apps `tabbed-app`,
+`master-detail`, `drilldown`, `settings-flow`, `mailbox` (swipe actions, context menu, long press) and `store` (a
+segmented filter above the store cards), which run full screen.
 
 ![Screens mode](../docs/screenshots/screens-mode-empty.png)
 ![Replaying the dashboard stream](../docs/screenshots/screens-mode-streaming.png)
@@ -238,7 +238,7 @@ screen.
 | `-mode form\|document\|screen` | Initial mode (default `form`) |
 | `-example <id>` | Load form `registration`, `event-rsvp`, `feedback-survey`, `shipping-address`, `sales-review`, `chart-data-options`, `chart-interactions`, `chart-composition` or `chart-live` |
 | `-pdf-example <id>` | Load document `invoice`, `report`, `resume`, `letter`, `statement`, `sales-report` or `application-form` |
-| `-screen-example <id>` | Load screen `dashboard`, `profile`, `onboarding`, `settings`, `feed`, `gallery`, `todos`, `inbox`, `contacts`, `delivery`, `help`, `tabbed-app`, `master-detail`, `drilldown`, `settings-flow` or `mailbox` (the last five run full screen) |
+| `-screen-example <id>` | Load screen `dashboard`, `profile`, `onboarding`, `settings`, `feed`, `gallery`, `todos`, `inbox`, `contacts`, `delivery`, `help`, `tabbed-app`, `master-detail`, `drilldown`, `settings-flow`, `mailbox` or `store` (the last six run full screen) |
 | `-replay [id]` | Play a recorded stream of the initial mode (default: the first; documents also have `application-form`; screens: `dashboard` (default), `tabbed-app`, `master-detail`, `drilldown`, `settings-flow`, `feed`, `todos`) |
 | `-tab ui\|json\|jsonl\|log` | Initial tab of the initial mode (`log`: screens) |
 | `-inline` | Screens: don't run a screen with its own navigation full screen; the workspace shows its "Run full screen" card |
