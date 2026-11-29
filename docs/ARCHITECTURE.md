@@ -205,7 +205,7 @@ is hidden. An element hidden by its own or an ancestor's `visible` takes no part
 |---|---|---|
 | `maxDepth` | 16 | levels that render, the root's included |
 | `maxElements` | 10,000 | element instances counted depth-first from the root, hidden ones included, an element once per place it appears; the same number bounds child references that render nothing (repeated, missing or cyclic keys) |
-| `maxNestedFrames` | 8 | `frame` style modifiers applied along one path (screen registry); a frame nested deeper is ignored and logged at debug level in DEBUG builds |
+| `maxNestedFrames` | 8 | `frame` and `aspectRatio` style modifiers applied along one path (screen registry), an element with both counting once; one nested deeper is ignored and logged at debug level in DEBUG builds |
 | `maxCascadeRuns` | 1,000 | watcher runs one cascade may start in total (see [Watchers](#watchers)) |
 
 The first three are traversal ceilings; `maxCascadeRuns` bounds work. All are normalized on every write (`maxDepth`,
@@ -899,17 +899,30 @@ code `navigation`: as errors (`valid: false`) a push or link naming a literal st
   `NavigationStack` and a `Sheet` put theirs inside the navigation they create). `Sheet.style` is `sheet`,
   `fullScreenCover` (iOS) or `popover`; `detents` apply on iOS.
 - `ContextMenu` and `SwipeActions` children are attachments too. They are planned like any child, so inside a repeat
-  their buttons are planned per item and resolve `$item` and `$index` against the row. `AttachedChildren` gives an
-  element its first `ContextMenu` as `.contextMenu`; a `List` row's element is skipped there (the env value
-  `jsonRenderListRowPath` names it) and `ListRowModifier` attaches the menu around the whole row instead, with the
-  row's swipe groups (`InteractionAttachments`: the first group per edge). Both edges always get a `.swipeActions`
-  (empty when unused); the trailing one holds the list's Delete first, then the group's buttons. Menu and swipe items
-  are not rendered as elements: `AttachedButton` resolves each visible `Button` (and `Divider`) into a plain SwiftUI
-  `Button` with a `ComponentContext` to dispatch `press` from, because on iOS a button wrapped in an element's
-  modifiers shows in a swipe action or menu but never runs. The same buttons are the parent's
-  `accessibilityActions`. `longPress` (`LongPressAction`) is a simultaneous `LongPressGesture` with a light haptic and
-  a "Long press" accessibility action; a `LongPressGate` makes the tap that ends the hold run nothing. Toolbar items
-  become system bar buttons, which ignore the gesture.
+  their buttons are planned per item and resolve `$item` and `$index` against the row. Neither switches
+  `AttachedChildren` on (it is applied for `Sheet` and `ToolbarItem` children only, `presentationTypes`).
+  - A `List` row's `ListRowModifier` always applies the row's `ContextMenuAttachment` (an empty menu while there is
+    none) and both `.swipeActions` edges (empty when unused), so a row's first menu or swipe group streaming in
+    doesn't rebuild the row. The row's element (`jsonRenderListRowPath` names it) gets no menu of its own.
+  - Elsewhere `ElementView` applies `ContextMenuAttachment` only to elements listing a `ContextMenu` child, and so
+    rebuilds such an element once when its first menu arrives. Applying an empty menu everywhere would be stable but
+    is not neutral: on iOS the innermost `.contextMenu` takes a long press even when it is empty, so a stack inside a
+    Card would hide the Card's menu over its area, and an empty one on a `List` hides every row's menu.
+  - `InteractionAttachments` resolves each swipe group's `edge` and `allowsFullSwipe` in the group's scope and takes
+    the first visible group per edge; a value that doesn't resolve turns full swipe off. The trailing edge holds the
+    list's Delete first, then the group's buttons, under the group's full-swipe policy.
+  - Menu and swipe items are not rendered as elements: `AttachedButton` resolves each visible `Button` (and
+    `Divider`) into a plain SwiftUI `Button` carrying only the tint and disabled state, because on iOS a button with
+    other modifiers around it (an element's, or even `accessibilityLabel`) shows in a swipe action or menu but never
+    runs, or leaves the menu empty. Its activation checks again that the item is visible, enabled and not running
+    (`ButtonComponent.isRunning`). The menu's accessibility actions are separate buttons named by
+    `accessibilityLabel` (else `label`), without disabled or `accessibilityHidden` items.
+- `longPress` (`LongPressAction`) is a `LongPressGesture` sequenced before a `DragGesture`, recognised beside the
+  view's own gestures, with a light haptic and a "Long press" accessibility action. `LongPressGate` follows each touch
+  sequence: going down clears it, recognising the hold marks it, and the sequence ending (lifted, dragged off,
+  cancelled; seen when the gesture's `@GestureState` resets) clears it shortly after, unless a newer touch began. The
+  button's tap asks it, so the tap ending a held touch runs nothing however long the hold was, and a cancelled hold
+  never swallows the next tap. Toolbar items become system bar buttons, which ignore the gesture.
 - Presentation content (a pushed destination, a sheet, a tab) resets the `jsonRenderInsideForm` and list-row
   environment.
 - The session's alerts and confirmations are presented by one presenter, chosen by one rule
@@ -1006,14 +1019,16 @@ Screen-only props: `VStack`/`HStack` `spacing` takes tokens, `Text` gains `weigh
 ### Styling
 
 Styling is a fixed token set (spacing `none, xs, sm, md, lg, xl`; corner radius `none, sm, md, lg, xl, full`; colours
-`primary, secondary, accent, success, warning, danger, background, surface, surfaceSecondary`; border widths
+`primary, secondary, accent, success, warning, danger, background, surface, surfaceSecondary, separator`; border widths
 `thin, regular, thick`; shadows `none, sm, md, lg`) and fourteen modifier props every screen component accepts. Twelve
 are applied by the renderer outside the component in this order: `padding`, `aspectRatio` (a ratio box),
 `frame` (fixed `width`/`height`, min/max points or `"fill"`, alignment), `background`, `border`, `cornerRadius`
 (clips), `shadow`, `offset`, `foreground`, `opacity`, `accessibilityLabel`, `accessibilityHidden`; `animation` and
 `transition` wrap the whole element (see [Animation](#animation)). Values resolve through `JSONRenderTheme`
 (environment, host-themeable); `full` is always a capsule. Unknown tokens and malformed values read as absent; sizes
-are clamped to finite, non-negative points, border widths to 0–20, ratios to 0.1–10 and offsets to ±1,000. The
+are clamped to finite, non-negative points, ratios to 0.1–10 and offsets to ±1,000. The `border`, `aspectRatio` and
+`offset` objects are strict like the validator's: an unknown member (or, for `border`, a width outside 0–20) drops
+the prop. The
 prompt describes the modifiers once; `docs/system-prompt-screen.sample.txt` is checked in and tested for freshness.
 
 The order decides what each layer covers:
@@ -1025,12 +1040,15 @@ flowchart LR
 
 - The aspect ratio box (`AspectRatioLayout`) holds the padded content and the frame sizes the box, so `maxHeight`
   bounds a ratio and a fixed frame fixes it. The box, not the content, sets the size, so an `Image` keeps its size
-  through loading, loaded and failed states; the content is proposed the box and clipped to it.
+  through loading, loaded and failed states; the content is proposed the box and clipped to it. With nothing offered
+  on either axis the box takes the content's ideal width, except for a remote `Image`, whose ideal size changes with
+  its phase: that box is a fixed 100 points wide.
 - `width`/`height` become the axis's min and max of the one flexible frame, so min/max/fixed combinations always
   satisfy min ≤ max and count as one frame.
 - Background and border are drawn in the corner radius shape (`ElementShape`, an insettable rounded rectangle or
-  capsule) inside the clip; the border is a `strokeBorder` over the content, inside the edge, so it never changes
-  size and the clip never cuts it.
+  capsule) inside the clip; the border is the ring between the shape and the shape inset by the width
+  (`BorderRing`, filled even-odd) over the content, inside the edge, so it never changes size and the clip never
+  cuts it. A width of half the short side or more fills the shape, where a stroke would collapse to nothing.
 - The shadow comes after the clip, so it shows outside the rounded shape. The offset comes after the shadow, so the
   shadow moves with the element; it changes drawing only, never layout.
 

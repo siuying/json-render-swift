@@ -404,7 +404,7 @@ export const spacingTokens: readonly ["none", "xs", "sm", "md", "lg", "xl"];
 export const cornerRadiusTokens: readonly ["none", "sm", "md", "lg", "xl", "full"];
 export const colorTokens: readonly [
   "primary", "secondary", "accent", "success", "warning", "danger",
-  "background", "surface", "surfaceSecondary",
+  "background", "surface", "surfaceSecondary", "separator",
 ];
 export const alignmentTokens: readonly [
   "topLeading", "top", "topTrailing", "leading", "center", "trailing",
@@ -571,7 +571,7 @@ A `ContextMenu` or `SwipeActions` element is attached to its parent rather than 
 
 | Path | Severity | Reported when |
 |---|---|---|
-| `/elements/<swipe>` | error | A `SwipeActions` whose parent is not a `List` row (a child of a `List`, or of a `Section` in one). |
+| `/elements/<swipe>` | error | A `SwipeActions` whose parent is not a `List` row everywhere it is listed: a row is a non-`Section` child of a `List`, or of a `Section` in one (sections nest). A `Section` itself is a group, not a row, and a row element also listed by a stack is not a row there. |
 | `/elements/<attachment>/children/<i>` | error | A `ContextMenu` child that isn't a `Button` or `Divider`, or a `SwipeActions` child that isn't a `Button`. |
 | `/elements/<attachment>` | error | The parent's type has no children (e.g. `Text`), so the attachment is never shown. |
 | `/elements/<key>/on/longPress` | error | `on.longPress` on an element with a `ContextMenu` child, or on a `List` whose rows have one. |

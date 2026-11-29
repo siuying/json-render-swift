@@ -22,6 +22,11 @@ public struct JSONRenderTheme: Sendable, Hashable {
         borderWidth: TokenValues<BorderWidthToken, CGFloat> = Self.defaultBorderWidth,
         shadows: TokenValues<ShadowToken, Shadow> = Self.defaultShadows
     )
+    public init(
+        spacing: TokenValues<SpacingToken, CGFloat>,
+        cornerRadius: TokenValues<CornerRadiusToken, CGFloat>,
+        colors: TokenValues<ColorToken, Color>
+    )
 
     public static let standard: JSONRenderTheme
     public static let defaultSpacing: TokenValues<SpacingToken, CGFloat>
@@ -46,9 +51,10 @@ public struct JSONRenderTheme: Sendable, Hashable {
 | `spacing` | `TokenValues<SpacingToken, CGFloat>` | Points per spacing token. |
 | `cornerRadius` | `TokenValues<CornerRadiusToken, CGFloat>` | Corner radius in points per token. The value of `full` is never read: `full` always rounds to a capsule. |
 | `colors` | `TokenValues<ColorToken, Color>` | The colour per token. |
-| `borderWidth` | `TokenValues<BorderWidthToken, CGFloat>` | Border width in points per token. Negative values count as 0 and values above 20 as 20. |
+| `borderWidth` | `TokenValues<BorderWidthToken, CGFloat>` | Border width in points per token. Negative values count as 0 and values above 20 as 20; a width of half the element's short side or more fills its shape. |
 | `shadows` | `TokenValues<ShadowToken, Shadow>` | The shadow per token. A negative radius counts as 0. |
 | `init(spacing:cornerRadius:colors:borderWidth:shadows:)` | | A theme. Each token set you leave out takes its default. |
+| `init(spacing:cornerRadius:colors:)` | | A theme with the default border widths and shadows. The same as the initializer above; it stays so code that refers to it by this name, such as `JSONRenderTheme.init(spacing:cornerRadius:colors:)`, keeps compiling. |
 | `standard` | `JSONRenderTheme` | `JSONRenderTheme()`: every token at its default. The default value of `EnvironmentValues.jsonRenderTheme`. |
 | `defaultSpacing`, `defaultCornerRadius`, `defaultColors`, `defaultBorderWidth`, `defaultShadows` | | The default token sets, for building a theme that changes only some tokens. |
 
@@ -79,6 +85,7 @@ public struct JSONRenderTheme: Sendable, Hashable {
 | `background` | iOS: `UIColor.systemBackground`. macOS: `NSColor.windowBackgroundColor`. |
 | `surface` | iOS: `UIColor.secondarySystemBackground`. macOS: `NSColor.controlBackgroundColor`. |
 | `surfaceSecondary` | iOS: `UIColor.tertiarySystemBackground`. macOS: `NSColor.underPageBackgroundColor`. |
+| `separator` | iOS: `UIColor.separator`. macOS: `NSColor.separatorColor`. The default `border` colour. |
 
 | `BorderWidthToken` | `borderWidth` (points) |
 |---|---|
@@ -141,7 +148,7 @@ public enum CornerRadiusToken: String, CaseIterable, Sendable {
 }
 
 public enum ColorToken: String, CaseIterable, Sendable {
-    case primary, secondary, accent, success, warning, danger, background, surface, surfaceSecondary
+    case primary, secondary, accent, success, warning, danger, background, surface, surfaceSecondary, separator
 }
 
 public enum BorderWidthToken: String, CaseIterable, Sendable {
