@@ -1052,7 +1052,8 @@ component. Components:
   `DisclosureGroup` (bindable `isExpanded`);
 - display: `Markdown` (inline; links run the `openURL` action when the `JSONRenderURLPolicy` allows them), `Link`
   (the same for one link; disabled when a scheme-based policy rejects its URL), `Label`,
-  `Icon`, `Image` (SF Symbol, bundled asset name or `https` URL), `Badge`, `ProgressView`;
+  `Icon`, `Image` (SF Symbol, bundled asset name or `https` URL), `Badge`, `ProgressView`, `WebView` (an `https` page or
+  fixed HTML behind `JSONRenderWebViewPolicy`; see [Web content](#web-content));
 - actions: `Button`, `ShareLink` (one `url` or `text` to the system share sheet; also a `ContextMenu` item), `ContextMenu`, `SwipeActions`;
 - collections: `List` (`style`, bindable `selection`; `press`, `delete`, `refresh`, `endReached`), `LazyVStack`,
   `LazyHStack` and `LazyVGrid` (fixed `columns` 1 to 6, or adaptive `minColumnWidth`), each with `endReached`;
@@ -1171,7 +1172,8 @@ flowchart TD
 ### URLs and images
 
 URLs from specs are untrusted. `JSONRenderURLPolicy` (environment, `.jsonRenderURLPolicy(_:)`) decides each link by
-`Source` (`markdownLink`, links tapped in `Markdown`; `link`, a tapped `Link`; `share`, the URL a `ShareLink` shares) as `allow`, `reject` (inert, a warning is logged) or `handled` (the
+`Source` (`markdownLink`, links tapped in `Markdown`; `link`, a tapped `Link`; `share`, the URL a `ShareLink` shares;
+`webView`, a link tapped in a `WebView`) as `allow`, `reject` (inert, a warning is logged) or `handled` (the
 host took it). Default: `http`, `https`, `mailto`, case-insensitive. A `ShareLink` asks for `share` when it is drawn (the system sheet
 opens without a callback), so any policy, a closure too, decides it then; only `allow` shares, otherwise the button is
 disabled. Shared text is capped at 4,000 characters, a subject at 200 and a message at 1,000. The explicit `openURL` action is not filtered: a
@@ -1214,6 +1216,41 @@ accepted, its own memory `URLCache`) and a per-task delegate that asks the image
 authentication challenges other than server trust. While loading, the frame shows a `ProgressView` on
 `surfaceSecondary`. The validator reports `name` together with `url` as an error, and warns about an `Image` with no
 source and about a literal `url` that is not `https`.
+
+### Web content
+
+`WebView` (`url` or `html`, `height`) wraps WebKit's SwiftUI `WebView(page)` around a `WebPage` built per element
+(`WebPageFactory`), rebuilt when the content or the policy's id changes. `JSONRenderWebViewPolicy`
+(`.jsonRenderWebViewPolicy(_:)`) decides which pages load: `https` with a host by default, `allowedHosts`, a closure, or
+`.disabled` (a placeholder, no `WebPage` at all); `allowsHTML` and `allowsJavaScript` opt in or out.
+
+The page's configuration is fixed: `WKWebsiteDataStore.nonPersistent()` per page, `deviceSensorAuthorization` denying
+everything, `allowsContentJavaScript` from the policy (with JavaScript on, a document-start user script replaces
+`navigator.geolocation`), and for `html` no subresource loads and an `about:blank` base URL. A `SilentDialogs` presenter
+drops alerts and cancels confirms, prompts and file pickers; the SwiftUI view turns off link previews, back/forward
+gestures and element fullscreen.
+
+```mermaid
+flowchart TD
+    action["navigation action"] --> dl{"download, or no URL?"}
+    dl -- yes --> cancel["cancel"]
+    dl -- no --> link{"link activated?"}
+    link -- yes --> open["cancel; URL policy (.webView),<br/>openURL action, ≤ 1 per second"]
+    link -- no --> win{"new window or form?"}
+    win -- yes --> cancel
+    win -- no --> blank{"about:blank / about:srcdoc?"}
+    blank -- yes --> allow["allow"]
+    blank -- no --> html{"html content, main frame?"}
+    html -- yes --> cancel
+    html -- no --> policy{"JSONRenderWebViewPolicy"}
+    policy -- allow --> allow
+    policy -- reject --> cancel
+```
+
+Responses WebKit can't show are cancelled. The element is `height` points tall (default 300, clamped to 50-2,000),
+shows a `ProgressView` until the load's events finish, and "Couldn't load this page" when the load throws (a refused
+redirect included). `html` is capped at 100,000 UTF-8 bytes and a `url` at 2,048. The validator reports both or neither
+of `url` and `html` and oversized html as errors, a literal non-`https` url and `<script>` in html as warnings.
 
 ### Component registries
 

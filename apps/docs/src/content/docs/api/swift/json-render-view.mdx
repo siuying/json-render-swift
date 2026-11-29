@@ -139,6 +139,7 @@ extension EnvironmentValues {
     @Entry public var jsonRenderImageBundle: Bundle = .main
     @Entry public var jsonRenderImagePolicy: JSONRenderImagePolicy = .standard
     @Entry public var jsonRenderImageLoader: JSONRenderImageLoader = .default
+    @Entry public var jsonRenderWebViewPolicy: JSONRenderWebViewPolicy = .standard
 }
 
 extension View {
@@ -147,16 +148,18 @@ extension View {
     public func jsonRenderImageBundle(_ bundle: Bundle) -> some View
     public func jsonRenderImagePolicy(_ policy: JSONRenderImagePolicy) -> some View
     public func jsonRenderImageLoader(_ loader: JSONRenderImageLoader) -> some View
+    public func jsonRenderWebViewPolicy(_ policy: JSONRenderWebViewPolicy) -> some View
 }
 ```
 
 | Value | Description |
 |---|---|
 | `jsonRenderTheme` | The values behind the screen style tokens: spacing, corner radii and colours. See [JSONRenderTheme](/json-render-swift/api/swift/theme/). |
-| `jsonRenderURLPolicy` | Which links from the spec are used: tapped `Markdown` links and `Link`s (`http`, `https` and `mailto` by default). See [JSONRenderURLPolicy](#jsonrenderurlpolicy). |
+| `jsonRenderURLPolicy` | Which links from the spec are used: tapped `Markdown` links, `Link`s and links in a `WebView`, and `ShareLink` URLs (`http`, `https` and `mailto` by default). See [JSONRenderURLPolicy](#jsonrenderurlpolicy). |
 | `jsonRenderImageBundle` | The bundle the screen `Image` component loads its `name` from (default `Bundle.main`), for assets in a framework or package. Names that look like paths or URLs are refused. |
 | `jsonRenderImagePolicy` | Which `Image` URLs load (`https` by default). See [JSONRenderImagePolicy](#jsonrenderimagepolicy). |
 | `jsonRenderImageLoader` | What fetches the `url` of a screen `Image` once the image policy allows it. See [JSONRenderImageLoader](#jsonrenderimageloader). |
+| `jsonRenderWebViewPolicy` | What a `WebView` may show (`https` pages and fixed HTML, no JavaScript, by default), or `.disabled` for none. See [JSONRenderWebViewPolicy](#jsonrenderwebviewpolicy). |
 
 ## JSONRenderURLPolicy
 
@@ -170,6 +173,7 @@ public struct JSONRenderURLPolicy: Sendable {
         public static let markdownLink: Self
         public static let link: Self
         public static let share: Self
+        public static let webView: Self
     }
     public enum Decision: Sendable, Hashable { case allow, reject, handled }
     public typealias Decide = @MainActor @Sendable (_ url: URL, _ source: Source) -> Decision
@@ -210,7 +214,7 @@ JSONRenderView(session: session)
     })
 ```
 
-`allowedSchemes` holds the lowercased schemes of a scheme-based policy, and is empty for a policy made with a closure. `Source` tells the policy where the URL came from; `markdownLink` is a link tapped in `Markdown` content and `link` a tapped [`Link`](/json-render-swift/screens/components/#link); both run the spec's `openURL` action when allowed. A scheme-based policy also decides, while rendering, which `Link`s are disabled; a policy made with a closure is called only when a link is tapped. `share` is the URL of a [`ShareLink`](/json-render-swift/screens/components/#sharelink). The share sheet opens without asking the app, so every policy, a closure too, is asked for `share` each time the button is drawn, and only `allow` shares the URL: decide `share` without side effects. More sources may be added, so check `source` before acting on a URL, and `switch` over sources with a `default`. `Image` URLs never reach this policy: they go through [`JSONRenderImagePolicy`](#jsonrenderimagepolicy). The explicit `openURL` action is not filtered by the policy: a host `openURL` handler or [`FormSession.urlOpener`](/json-render-swift/api/swift/form-session/#properties) decides what it opens. [Hosting screens](/json-render-swift/screens/hosting/) puts the policy together with the other controls a host has over a generated spec.
+`allowedSchemes` holds the lowercased schemes of a scheme-based policy, and is empty for a policy made with a closure. `Source` tells the policy where the URL came from; `markdownLink` is a link tapped in `Markdown` content and `link` a tapped [`Link`](/json-render-swift/screens/components/#link); both run the spec's `openURL` action when allowed. A scheme-based policy also decides, while rendering, which `Link`s are disabled; a policy made with a closure is called only when a link is tapped. `share` is the URL of a [`ShareLink`](/json-render-swift/screens/components/#sharelink). The share sheet opens without asking the app, so every policy, a closure too, is asked for `share` each time the button is drawn, and only `allow` shares the URL: decide `share` without side effects. `webView` is a link tapped inside a [`WebView`](/json-render-swift/screens/components/#webview): the web view never navigates in place, and an allowed link runs the `openURL` action. More sources may be added, so check `source` before acting on a URL, and `switch` over sources with a `default`. `Image` URLs never reach this policy: they go through [`JSONRenderImagePolicy`](#jsonrenderimagepolicy). Nor do the pages a `WebView` loads: they go through [`JSONRenderWebViewPolicy`](#jsonrenderwebviewpolicy). The explicit `openURL` action is not filtered by the policy: a host `openURL` handler or [`FormSession.urlOpener`](/json-render-swift/api/swift/form-session/#properties) decides what it opens. [Hosting screens](/json-render-swift/screens/hosting/) puts the policy together with the other controls a host has over a generated spec.
 
 ## JSONRenderImagePolicy
 
@@ -234,6 +238,36 @@ Decides which `Image` URLs load. A rejected URL is never fetched; the image show
 `standard` allows `https` URLs that have a host, from any host. `none` allows nothing. A scheme-based policy allows URLs whose scheme is in `allowedSchemes` (case-insensitive) and that have a host; when `allowedHosts` is set, the host must be one of them or a subdomain of one (`"example.com"` also allows `cdn.example.com`). A policy made with a closure decides each URL itself.
 
 An image loads again when the policy changes. Scheme-based policies compare by value; a closure policy is identified by `id`, which is new for each instance unless you pass one, so store the policy or give it a fixed `id`.
+
+## JSONRenderWebViewPolicy
+
+```swift
+public struct JSONRenderWebViewPolicy: Sendable {
+    public enum Decision: Sendable, Hashable { case allow, reject }
+    public typealias Decide = @MainActor @Sendable (_ url: URL) -> Decision
+
+    public let isEnabled: Bool
+    public let allowsJavaScript: Bool
+    public let allowsHTML: Bool
+    public let allowedSchemes: Set<String>
+    public let allowedHosts: Set<String>?
+    public init(allowedSchemes: Set<String> = ["https"], allowedHosts: Set<String>? = nil,
+                allowsHTML: Bool = true, allowsJavaScript: Bool = false)
+    public init(id: String = UUID().uuidString, allowsHTML: Bool = true, allowsJavaScript: Bool = false,
+                _ decide: @escaping Decide)
+    public static let standard: JSONRenderWebViewPolicy
+    public static let disabled: JSONRenderWebViewPolicy
+    @MainActor public func decision(for url: URL) -> Decision
+}
+```
+
+Decides what a [`WebView`](/json-render-swift/screens/components/#webview) element shows. The policy is asked for every page the web view would show: its `url`, each server redirect and each frame. A refused page is never loaded; the element shows "Couldn't load this page" and a warning is logged.
+
+`standard` allows `https` URLs that have a host, from any host, and fixed `html`, with JavaScript off. A scheme-based policy allows URLs whose scheme is in `allowedSchemes` and that have a host; with `allowedHosts`, the host must be one of them or a subdomain of one. A policy made with a closure decides each URL itself. `allowsHTML: false` refuses the `html` prop, and `allowsJavaScript: true` lets pages run scripts. `disabled` shows nothing: every `WebView` renders "Web content is turned off" and contacts no server.
+
+Whatever the policy, a web view keeps its data in a non-persistent store of its own, shows no link previews, popups, dialogs or file pickers, downloads nothing, and gets no camera, microphone, motion or location access. Links tapped in it go through [`JSONRenderURLPolicy`](#jsonrenderurlpolicy) with the source `.webView`. [Hosting › Web content](/json-render-swift/screens/hosting/#web-content) describes the security model.
+
+A web view loads again when the policy changes. Scheme-based policies compare by value; a closure policy is identified by `id`, which is new for each instance unless you pass one, so store the policy or give it a fixed `id`.
 
 ## JSONRenderImageLoader
 

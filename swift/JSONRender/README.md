@@ -96,6 +96,11 @@ open renders disabled. See `fixtures/screens/help.json` and the docs' Actions pa
 or a `ContextMenu`. A shared URL goes through `JSONRenderURLPolicy` with the source `.share` when the button is drawn;
 text is capped at 4,000 characters. A share it can't make renders disabled.
 
+`WebView` (`url` or `html`, `height`, default 300 points) shows an `https` page or fixed HTML. What it loads is
+`JSONRenderWebViewPolicy`'s to decide (`https` pages and HTML without JavaScript by default; `.disabled` turns web views
+off). Each one has its own non-persistent data store, fixed HTML loads nothing from the network, and a tapped link goes
+through `JSONRenderURLPolicy` (source `.webView`) and the `openURL` action instead of navigating.
+
 A screen `Picker` with `style: "segmented"` bound to UI state switches what a screen shows, such as a filter above
 a list: outside a `Form` it has no title (VoiceOver still reads its label), and an option's `systemImage` makes an
 icon segment, read by the option's label. See `fixtures/screens/store.json` and the docs' Screen Components page.
@@ -159,6 +164,7 @@ or rebound) lose their validation state; hidden-but-present fields keep it.
 | `RenderLimits` (`session.renderLimits`) | `maxDepth` (16), `maxElements` (10,000), `maxNestedFrames` (8, applied `frame` and `aspectRatio` modifiers along one path): what is past them isn't rendered, validated or watched; `isRenderTruncated` reports it, DEBUG builds draw a placeholder and every build logs a warning. `maxCascadeRuns` (1,000): watcher runs one change can set off in total. |
 | `JSONRenderTheme`, `TokenValues`, `SpacingToken`, `CornerRadiusToken`, `ColorToken`, `BorderWidthToken`, `ShadowToken` | The values of the screen style tokens (spacing, corner radii, colours, border widths and shadows); install with `.jsonRenderTheme(_:)`, read with `@Environment(\.jsonRenderTheme)`. |
 | `JSONRenderURLPolicy` | Decides what happens to links tapped in `Markdown` and `Link`, and which URLs a `ShareLink` shares (default: `http`, `https`, `mailto` only); install with `.jsonRenderURLPolicy(_:)`. The `openURL` action itself is not filtered: override it with a handler. |
+| `JSONRenderWebViewPolicy` | Decides what `WebView` elements show (default: `https` pages and fixed HTML, JavaScript off; `.disabled` for none); install with `.jsonRenderWebViewPolicy(_:)`. |
 | `JSONRenderImagePolicy` | Decides which `Image` URLs load (default: `https` only; `allowedHosts` limits the hosts); install with `.jsonRenderImagePolicy(_:)`. Also applied to every redirect the built-in loader follows. |
 | `JSONRenderImageLoader` | Fetches the bytes of an allowed `Image` `url`; install with `.jsonRenderImageLoader(_:)`. `.default` uses its own `URLSession` (no cookies or credentials, its own 20 MB memory cache, 15 s request timeout, 10 MB per image); `.disabled` loads nothing. The renderer loads four images at a time, gives up after the loader's `timeout` (20 s), refuses images over 40 megapixels, decodes at the displayed size (at most 2,048 pixels, about 16 MB per image) and shares no decoded images between views. |
 | `.jsonRenderImageBundle(_:)` | The bundle `Image` looks up named images in (the main bundle by default). `Image` never loads files. |
