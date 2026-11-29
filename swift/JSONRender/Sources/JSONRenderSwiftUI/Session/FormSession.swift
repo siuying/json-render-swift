@@ -6,6 +6,7 @@ import AppKit
 #endif
 import Observation
 import OSLog
+import SwiftUI
 
 /// The runtime for one rendered spec: state, validation, actions and presentation.
 ///
@@ -75,13 +76,30 @@ public final class FormSession {
             let oldSpec = storedSpec
             if let newValue, let oldSpec, newValue.hasSameContent(as: oldSpec) { return }
             if newValue == nil, oldSpec == nil { return }
-            // Not the generated setter: it would compare the specs structurally to decide
-            // whether to notify, walking the whole element map.
-            withMutation(keyPath: \.spec) { storedSpec = newValue }
-            specDidChange(from: oldSpec)
+            // A spec update never animates, even when it is made from a store observer (inside
+            // the commit's marked transaction) or in a host's `withAnimation`: the assignment and
+            // the reconciliation run in a transaction of their own, unmarked and unanimated.
+            withTransaction(Self.specUpdateTransaction) {
+                // Not the generated setter: it would compare the specs structurally to decide
+                // whether to notify, walking the whole element map.
+                withMutation(keyPath: \.spec) { storedSpec = newValue }
+                transitionParents = Self.transitionParents(in: newValue)
+                specDidChange(from: oldSpec)
+            }
         }
     }
     @ObservationIgnored private var storedSpec: Spec?
+    /// The transaction spec updates run in: no animation, animations disabled, not a state change.
+    /// Each set explicitly, so none is taken from an enclosing transaction.
+    private static var specUpdateTransaction: Transaction {
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        transaction.jsonRenderStateChange = false
+        transaction.jsonRenderAnimationOff = true
+        return transaction
+    }
+    /// The keys of elements listing a child with a `transition` prop (``transitioningChildren(of:)``).
+    @ObservationIgnored var transitionParents: Set<String> = []
     /// The spec without observing it.
     var storedSpecValue: Spec? { storedSpec }
 
@@ -193,6 +211,8 @@ public final class FormSession {
     /// Plan instances whose visibility watcher dispatch and currentness checks evaluated
     /// (instrumentation for the scaling tests, DEBUG builds only).
     @ObservationIgnored var watcherMountChecks = 0
+    /// Children checked for ``transitioningChildren(of:)`` (instrumentation for the tests).
+    @ObservationIgnored var transitionMembershipChecks = 0
     /// Plans built (instrumentation for the scaling tests, DEBUG builds only).
     @ObservationIgnored var planBuilds = 0
     /// Watchers and watch entries watcher dispatch looked at (instrumentation for the scaling
@@ -217,6 +237,7 @@ public final class FormSession {
     ) {
         hasScreenSemantics = screenSemantics
         storedSpec = spec
+        transitionParents = Self.transitionParents(in: spec)
         self.validators = validators
         self.renderLimits = renderLimits
         planningLimits = renderLimits

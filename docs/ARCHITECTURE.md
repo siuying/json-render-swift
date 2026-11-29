@@ -1020,22 +1020,31 @@ everything the subtree reads:
 
 - `StateStore` runs every commit (the write, the session hook's re-plan and the host observers) inside
   `withTransaction(\.jsonRenderStateChange, true)`. The key-path form keeps the enclosing transaction, so a host's
-  `withAnimation { store.set(…) }` keeps its animation. `StateStore.withoutAnimation(_:)` leaves commits unmarked:
-  the session's seeding (`spec.state` on a new spec or a streamed patch) and continuous input
-  (`ComponentContext.binding(…, animates: false)`, used by text fields and `Slider`). Spec changes are not store commits,
-  so they are never marked.
+  `withAnimation { store.set(…) }` keeps its animation. `StateStore.withoutAnimation(_:)` sets a task-local
+  (`StateStore.animatesWrites`) under which commits run with the key cleared to `false` (not just unset, since the write
+  may sit inside another commit's marked transaction). Being task-local, it reaches the chains started inside it:
+  continuous input (`ComponentContext.binding(…, animates: false)`, used by text fields and `Slider`) wraps the write,
+  its validation and its `change` emit, so the `change` chain and the watchers the commit starts don't animate either.
+- Spec assignment (the assignment and the whole reconciliation, seeding included) runs in a transaction with every
+  relevant key set explicitly: no animation, `disablesAnimations`, not a state change, animation off. An empty
+  `Transaction()` would not do: keys it leaves unset are taken from the enclosing transaction.
 - `ElementView` (screen registries) applies `ElementMotionModifier` and `.transition(…)` to every rendered element,
   with neutral values when the props are unset (no transaction change; `.opacity`, SwiftUI's default transition), so
   neither prop changes structural identity. The modifier's `.transaction` sets the element's curve on marked
-  transactions (`none` sets `nil`). Ancestors' transaction closures run first, so the nearest `animation` wins.
+  transactions, and records `none` as `jsonRenderAnimationOff` (a curve clears it). Ancestors' transaction closures run
+  first, so the nearest `animation` wins. Nothing is injected when the transaction has `disablesAnimations`.
 - A view being inserted has no transaction of its own to change (its `.transaction` closures don't run, and modifiers
   on a `Group` are copied onto the inserted child), so a `transition` without an animated ancestor is the parent's
-  job: the parent lists its planned children that set `transition` with whether each renders now
-  (`transitioningChildren`, computed only when a child sets `transition`), and a `.transaction(value:)` on that list
-  sets `.default` on a marked transaction that has no animation yet.
+  job: `TransitionFallback` keys a `.transaction(value:)` on the set of planned children that render now with a
+  `transition` resolving to a token (`transitioningChildren(of:)`; a set, so reordering is no change). It sets
+  `.default` on a marked transaction with no animation, no `jsonRenderAnimationOff` and no `disablesAnimations`. The
+  parent computes it only when the spec lists a child with a `transition` prop under it (`transitionParents`, built per
+  spec), and walks only its planned children, so it is bounded by the render limits. `JSONRenderView` does the same
+  for a root with `visible` and `transition`.
 - Reduce Motion: the element's curve is not applied (changes jump unless the host animates them) and every transition
   becomes `.opacity`.
-- `Text` `contentTransition: "numericText"` applies `.contentTransition(.numericText(value:))`, only when set (on a leaf
+- `Text` `contentTransition: "numericText"` applies `.contentTransition(.numericText(value:))` when the content
+  resolves to a number, `.numericText()` otherwise (no direction guessed from formatted text), only when set (on a leaf
   Text, so switching it rebuilds nothing below).
 
 ```mermaid

@@ -78,11 +78,20 @@ struct TextComponent: View {
                     alignment: props.enum("alignment", as: HorizontalAlignmentToken.self)?.textAlignment,
                     lineLimit: props.int("lineLimit")
                 ))
-                .modifier(NumericTextTransition(
-                    isEnabled: props.string("contentTransition") == "numericText",
-                    value: props.string("content").flatMap { Double($0.filter { $0.isNumber || $0 == "." || $0 == "-" }) }
-                ))
+                .modifier(Self.numericTransition(props))
         }
+    }
+}
+
+extension TextComponent {
+    /// `contentTransition`, with the content's number when it resolves to one (a `$state` bound
+    /// to a number); only read when the prop is set.
+    static func numericTransition(_ props: Props) -> NumericTextTransition {
+        guard props.string("contentTransition") == "numericText" else { return NumericTextTransition(isEnabled: false, value: nil) }
+        if case .number(let value)? = props.values["content"], value.isFinite {
+            return NumericTextTransition(isEnabled: true, value: value)
+        }
+        return NumericTextTransition(isEnabled: true, value: nil)
     }
 }
 

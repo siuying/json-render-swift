@@ -61,28 +61,12 @@ struct ElementView: View, Equatable {
                 // Always applied (neutral without motion props), so they never change identity.
                 let motion = ElementMotion(props: context.props.values)
                 component(context, type: element.type)
-                    .modifier(ElementMotionModifier(motion: motion, transitioningChildren: transitioningChildren(context)))
+                    .modifier(ElementMotionModifier(motion: motion))
+                    .modifier(TransitionFallback(members: session.transitioningChildren(of: context.path)))
                     .modifier(ElementTransition(motion: motion))
             } else {
                 component(context, type: element.type)
             }
-        }
-    }
-
-    /// The planned children that set `transition` and whether each renders now, so this
-    /// element can animate them coming and going (``ElementMotionModifier``). Empty, without
-    /// observing anything, when no child sets `transition`.
-    private func transitioningChildren(_ context: ComponentContext) -> [ElementMotionModifier.Child] {
-        guard let spec = session.spec,
-              context.element.children.contains(where: { spec.elements[$0]?.props["transition"] != nil }),
-              let node = session.planNode(at: context.path) else { return [] }
-        return node.children.compactMap { child in
-            guard spec.elements[child.key]?.props["transition"] != nil else { return nil }
-            let shown = session.visibleInstance(
-                key: child.key, item: child.item, scope: child.scope, itemFilter: child.itemFilter,
-                parent: context.path, readsItem: false
-            ) != nil
-            return .init(id: child.id, isShown: shown)
         }
     }
 
@@ -261,5 +245,55 @@ extension FormSession {
               itemFilter.map({ Visibility.evaluate($0, state: store, scope: repeatScope) }) ?? true
         else { return nil }
         return VisibleInstance(element: element, itemScope: itemScope, repeatScope: repeatScope)
+    }
+}
+
+extension FormSession {
+    /// The planned children of the instance at `path` that render now with a `transition` (one
+    /// resolving to a transition token), for ``TransitionFallback``. Reads nothing, and so
+    /// observes nothing, unless the element lists a child with a `transition` prop; then it goes
+    /// through the planned children only (bounded by the render limits), checking visibility
+    /// only for the children with that prop.
+    func transitioningChildren(of path: InstancePath) -> Set<InstancePath.Step> {
+        guard let key = path.steps.last?.key, transitionParents.contains(key),
+              let spec = storedSpecValue, let node = planNode(at: path) else { return [] }
+        var members: Set<InstancePath.Step> = []
+        for child in node.children {
+            guard let raw = spec.elements[child.key]?.props["transition"] else { continue }
+            #if DEBUG
+            transitionMembershipChecks += 1
+            #endif
+            if let visible = visibleInstance(
+                key: child.key, item: child.item, scope: child.scope, itemFilter: child.itemFilter, parent: path,
+                readsItem: false
+            ), Self.resolvesTransition(raw, of: visible, store: store) {
+                members.insert(child.id)
+            }
+        }
+        return members
+    }
+
+    /// Whether the root renders now with a `transition` (``JSONRenderView`` animates it like a
+    /// parent animates its children).
+    func rootIsTransitioning() -> Bool {
+        guard let spec = storedSpecValue, let root = spec.root, let raw = spec.elements[root]?.props["transition"],
+              let visible = visibleInstance(key: root, item: nil, scope: nil, itemFilter: nil, parent: .empty)
+        else { return false }
+        return Self.resolvesTransition(raw, of: visible, store: store)
+    }
+
+    private static func resolvesTransition(_ raw: JSONValue, of visible: VisibleInstance, store: StateStore) -> Bool {
+        let resolved = Expressions.resolveProps(["transition": raw], state: store, scope: visible.repeatScope)
+        return ElementMotion(props: resolved).transition != nil
+    }
+
+    /// The keys of elements listing a child with a `transition` prop.
+    static func transitionParents(in spec: Spec?) -> Set<String> {
+        guard let spec else { return [] }
+        var parents: Set<String> = []
+        for (key, element) in spec.elements where element.children.contains(where: { spec.elements[$0]?.props["transition"] != nil }) {
+            parents.insert(key)
+        }
+        return parents
     }
 }

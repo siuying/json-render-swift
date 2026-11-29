@@ -129,39 +129,49 @@ struct ElementMotion: Equatable {
 extension Transaction {
     /// Set on the transaction of a ``StateStore`` commit that may animate (see ``ElementMotion``).
     @Entry var jsonRenderStateChange = false
+    /// Set by an element with `"animation": "none"`: nothing inside it adds an animation unless a
+    /// nearer element sets a curve (which clears it).
+    @Entry var jsonRenderAnimationOff = false
 }
 
-/// Animates state changes in an element's subtree with its `animation`, and gives the default
-/// curve to a marked change that shows, hides, adds or removes one of its children with a
-/// `transition` when no ancestor animates it.
+/// Animates state changes in an element's subtree with its `animation`.
 ///
-/// It is the parent's job because SwiftUI gives a view being inserted no transaction of its own
-/// to change: the change happens in the container around it.
+/// Leaves the transaction alone when it isn't a marked state change, when the host disabled
+/// animations (`disablesAnimations`), and under Reduce Motion.
 struct ElementMotionModifier: ViewModifier {
-    /// A child that sets `transition`.
-    struct Child: Equatable {
-        let id: InstancePath.Step
-        let isShown: Bool
-    }
-
     let motion: ElementMotion
-    /// The children that set `transition`, and whether each renders now.
-    let transitioningChildren: [Child]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         let scope = motion.scopeAnimation(reduceMotion: reduceMotion)
+        content.transaction { transaction in
+            guard transaction.jsonRenderStateChange, !transaction.disablesAnimations,
+                  case .some(let animation) = scope else { return }
+            transaction.animation = animation
+            transaction.jsonRenderAnimationOff = animation == nil
+        }
+    }
+}
+
+/// Gives the default curve to a marked state change that adds or removes a member of
+/// `members` (the children rendering now with a `transition`) when nothing above animates it:
+/// no ancestor set a curve, `none`, or `disablesAnimations`, and Reduce Motion is off.
+///
+/// It is the parent's job (applied around the container the children render in) because
+/// SwiftUI gives a view being inserted no transaction of its own to change.
+struct TransitionFallback: ViewModifier {
+    /// The children shown now that have a `transition`, by instance. A set, so reordering them
+    /// is no change.
+    let members: Set<InstancePath.Step>
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
         let reduceMotion = reduceMotion
-        // The outer closure runs first: the element's own curve (inner) wins over the default.
-        content
-            .transaction { transaction in
-                guard transaction.jsonRenderStateChange, case .some(let animation) = scope else { return }
-                transaction.animation = animation
-            }
-            .transaction(value: transitioningChildren) { transaction in
-                guard !reduceMotion, transaction.jsonRenderStateChange, transaction.animation == nil else { return }
-                transaction.animation = .default
-            }
+        content.transaction(value: members) { transaction in
+            guard !reduceMotion, transaction.jsonRenderStateChange, !transaction.disablesAnimations,
+                  !transaction.jsonRenderAnimationOff, transaction.animation == nil else { return }
+            transaction.animation = .default
+        }
     }
 }
 
@@ -176,8 +186,10 @@ struct ElementTransition: ViewModifier {
     }
 }
 
-/// `Text` `contentTransition: "numericText"`: digits roll when the change animates.
-struct NumericTextTransition: ViewModifier {
+/// `Text` `contentTransition: "numericText"`: digits roll when the change animates. `value`
+/// (the content when it is a number) gives the roll its direction; text content has none, since
+/// guessing a number from formatted text (`9,95`) can read it wrongly.
+struct NumericTextTransition: ViewModifier, Equatable {
     let isEnabled: Bool
     let value: Double?
 

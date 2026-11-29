@@ -56,8 +56,9 @@ public final class StateStore {
     @ObservationIgnored private(set) var lastSerial: UInt64 = 0
     /// How many commits are notifying now.
     @ObservationIgnored private(set) var commitDepth = 0
-    /// How many ``withoutAnimation(_:)`` calls are running.
-    @ObservationIgnored private var unanimatedDepth = 0
+    /// `false` inside ``withoutAnimation(_:)``. Task-local, so the chains a write starts there
+    /// (watchers, an input's `change` action) inherit it and their writes don't animate either.
+    @TaskLocal nonisolated static var animatesWrites = true
 
     public init(initialState: JSONValue = .object([:])) {
         storage = initialState.objectValue != nil ? initialState : .object([:])
@@ -143,20 +144,22 @@ public final class StateStore {
 
     // MARK: Private
 
-    /// Runs `body` with its commits left unmarked, so they don't animate (seeding state from the
-    /// spec, continuous input such as typing).
+    /// Runs `body` with its commits unmarked, so they don't animate (seeding state from the spec,
+    /// continuous input such as typing), and so do the action and watcher chains it starts.
     func withoutAnimation<T>(_ body: () throws -> T) rethrows -> T {
-        unanimatedDepth += 1
-        defer { unanimatedDepth -= 1 }
-        return try body()
+        try Self.$animatesWrites.withValue(false) { try body() }
     }
 
     /// A commit, its session reconciliation and its observers run in a transaction marked as a
     /// state change (``Transaction/jsonRenderStateChange``), so elements with an `animation`
     /// animate what it changes. An enclosing transaction (the host's `withAnimation`) is kept.
     private func commit(_ next: JSONValue, changed pointers: [String], refreshing refreshed: [String]) {
-        if unanimatedDepth > 0 {
-            apply(next, changed: pointers, refreshing: refreshed)
+        if !Self.animatesWrites {
+            // Cleared, not just left unset: the write may run inside a marked transaction (an
+            // observer of another commit).
+            withTransaction(\.jsonRenderStateChange, false) {
+                apply(next, changed: pointers, refreshing: refreshed)
+            }
         } else {
             withTransaction(\.jsonRenderStateChange, true) {
                 apply(next, changed: pointers, refreshing: refreshed)

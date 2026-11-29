@@ -376,4 +376,286 @@ struct AnimatedTransactionTests {
         #expect(session.store.peek(at: "/items")?.arrayValue?.count == 1)
         #expect(recorder.animated)
     }
+
+    // MARK: Review regressions
+
+    @Test func noneIsHonouredByANestedTransitionFallback() throws {
+        // A `none` scope, a plain stack, then a card with a transition: no default curve.
+        let recorder = Recorder()
+        let session = FormSession(spec: screenSpec([
+            "root": ["type": "VStack", "props": ["animation": "none"], "children": ["stack"]],
+            "stack": ["type": "ProbeStack", "children": ["card"]],
+            "card": ["type": "VStack", "props": ["transition": "moveTop"], "visible": ["$state": "/ui/open"], "children": ["probe"]],
+            "probe": ["type": "Probe", "props": ["value": "Details"]],
+        ], state: ["ui": ["open": false]]))
+        let host = host(session, recorder)
+        defer { host.close() }
+
+        recorder.reset()
+        session.store.set(true, at: "/ui/open")
+        host.layout()
+        #expect(recorder.appeared.count == 1)
+        #expect(!recorder.entries.isEmpty)
+        #expect(!recorder.animated)
+    }
+
+    @Test func aNearerCurveInsideNoneStillAnimates() throws {
+        let recorder = Recorder()
+        let session = FormSession(spec: screenSpec([
+            "root": ["type": "VStack", "props": ["animation": "none"], "children": ["stack"]],
+            "stack": ["type": "ProbeStack", "props": ["animation": "snappy"], "children": ["card"]],
+            "card": ["type": "VStack", "props": ["transition": "moveTop"], "visible": ["$state": "/ui/open"], "children": ["probe"]],
+            "probe": ["type": "Probe", "props": ["value": "Details"]],
+        ], state: ["ui": ["open": false]]))
+        let host = host(session, recorder)
+        defer { host.close() }
+
+        session.store.set(true, at: "/ui/open")
+        host.layout()
+        #expect(recorder.appeared.count == 1)
+        #expect(recorder.animated)
+    }
+
+    @Test func aSpecPatchFromAStoreObserverDoesNotAnimate() throws {
+        let recorder = Recorder()
+        var elements: [String: JSONValue] = [
+            "root": ["type": "ProbeStack", "props": ["animation": "smooth"], "children": ["first"]],
+            "first": ["type": "Probe", "props": ["value": "First"]],
+        ]
+        let session = FormSession(spec: screenSpec(elements, state: ["trigger": 0, "seed": 1]))
+        let host = host(session, recorder)
+        defer { host.close() }
+
+        // The observer patches the spec (same root: a new element and a new seed value) inside
+        // the marked transaction of the commit it observes.
+        elements["root"] = ["type": "ProbeStack", "props": ["animation": "smooth"], "children": ["first", "second"]]
+        elements["second"] = ["type": "Probe", "props": ["value": ["$state": "/seed"]]]
+        let patched = screenSpec(elements, state: ["trigger": 0, "seed": 2])
+        session.store.addObserver { change in
+            if change.pointers == ["/trigger"] { session.spec = patched }
+        }
+        recorder.reset()
+        session.store.set(1, at: "/trigger")
+        host.layout()
+        #expect(session.spec?.elements["second"] != nil)
+        #expect(recorder.appeared.count == 1)
+        #expect(!recorder.entries.isEmpty)
+        #expect(!recorder.animated)
+    }
+
+    @Test func aSpecUpdateInsideWithAnimationDoesNotAnimate() throws {
+        let recorder = Recorder()
+        var elements: [String: JSONValue] = [
+            "root": ["type": "ProbeStack", "children": ["first"]],
+            "first": ["type": "Probe", "props": ["value": "First"]],
+        ]
+        let session = FormSession(spec: screenSpec(elements))
+        let host = host(session, recorder)
+        defer { host.close() }
+
+        elements["root"] = ["type": "ProbeStack", "children": ["first", "second"]]
+        elements["second"] = ["type": "Probe", "props": ["value": "Second"]]
+        recorder.reset()
+        withAnimation { session.spec = screenSpec(elements) }
+        host.layout()
+        #expect(recorder.appeared.count == 1)
+        #expect(!recorder.animated)
+    }
+
+    @Test func typingDoesNotAnimateThroughWatchersOrChangeActions() async throws {
+        let recorder = Recorder()
+        let session = FormSession(spec: screenSpec([
+            "root": ["type": "VStack", "props": ["animation": "smooth"], "children": ["field", "watched", "changed"]],
+            "field": [
+                "type": "Probe", "props": ["text": ["$bindState": "/text"]],
+                "on": ["change": ["action": "setState", "params": ["statePath": "/changed", "value": "yes"]]],
+                "watch": ["/text": ["action": "setState", "params": ["statePath": "/watched", "value": "yes"]]],
+            ],
+            "watched": ["type": "Probe", "props": ["value": ["$state": "/watched"]]],
+            "changed": ["type": "Probe", "props": ["value": ["$state": "/changed"]]],
+        ], state: ["text": "", "watched": "no", "changed": "no"]))
+        let host = host(session, recorder)
+        defer { host.close() }
+        // The field's context (the recorder keeps the last probe's).
+        let context = ComponentContext(
+            key: "field", element: try #require(session.spec?.elements["field"]), props: Props([:]), session: session,
+            bindings: ["text": "/text"], path: InstancePath(keys: ["root", "field"])
+        )
+        recorder.reset()
+        context.textBinding("text").wrappedValue = "h"
+        for _ in 0..<20 where session.store.peek(at: "/watched") != "yes" || session.store.peek(at: "/changed") != "yes" {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        host.layout()
+        #expect(session.store.peek(at: "/watched") == "yes")
+        #expect(session.store.peek(at: "/changed") == "yes")
+        #expect(!recorder.entries.isEmpty)
+        #expect(!recorder.animated)
+
+        // The same chains after a discrete write do animate.
+        session.store.set("no", at: "/watched")
+        session.store.set("no", at: "/changed")
+        host.layout()
+        recorder.reset()
+        context.binding("text", finishesEditing: true).wrappedValue = "hi"
+        for _ in 0..<20 where session.store.peek(at: "/watched") != "yes" || session.store.peek(at: "/changed") != "yes" {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        host.layout()
+        #expect(recorder.animated)
+    }
+
+    @Test func reorderingRowsWithATransitionDoesNotAnimate() throws {
+        let recorder = Recorder()
+        let session = FormSession(spec: screenSpec([
+            "root": ["type": "ProbeStack", "repeat": ["statePath": "/items", "key": "id"], "children": ["row"]],
+            "row": ["type": "Probe", "props": ["value": ["$item": "title"], "transition": "moveLeading"]],
+        ], state: ["items": [["id": "a", "title": "A"], ["id": "b", "title": "B"]]]))
+        let host = host(session, recorder)
+        defer { host.close() }
+
+        recorder.reset()
+        session.store.set([["id": "b", "title": "B"], ["id": "a", "title": "A"]], at: "/items")
+        host.layout()
+        #expect(!recorder.entries.isEmpty)
+        #expect(!recorder.animated)
+    }
+
+    @Test func aNullTransitionGetsNoDefaultCurve() throws {
+        for transition: JSONValue in [.null, ["$state": "/unset"], "spin"] {
+            let recorder = Recorder()
+            let session = FormSession(spec: revealSpec(cardProps: ["transition": transition]))
+            let host = host(session, recorder)
+            session.store.set(true, at: "/ui/open")
+            host.layout()
+            #expect(recorder.appeared.count == 1)
+            #expect(!recorder.animated, "transition \(transition)")
+            host.close()
+        }
+        // A transition bound to state resolves.
+        let recorder = Recorder()
+        let session = FormSession(spec: screenSpec([
+            "root": ["type": "ProbeStack", "children": ["card"]],
+            "card": ["type": "VStack", "props": ["transition": ["$state": "/ui/transition"]], "visible": ["$state": "/ui/open"], "children": ["probe"]],
+            "probe": ["type": "Probe", "props": ["value": "Details"]],
+        ], state: ["ui": ["open": false, "transition": "scale"]]))
+        let host = host(session, recorder)
+        defer { host.close() }
+        session.store.set(true, at: "/ui/open")
+        host.layout()
+        #expect(recorder.animated)
+    }
+
+    @Test func disablesAnimationsWinsOverSpecCurves() throws {
+        var disabled = Transaction()
+        disabled.disablesAnimations = true
+
+        let recorder = Recorder()
+        let session = FormSession(spec: spec(parentProps: ["animation": "smooth"]))
+        let host = host(session, recorder)
+        defer { host.close() }
+        recorder.reset()
+        withTransaction(disabled) { session.store.set(5, at: "/count") }
+        host.layout()
+        #expect(!recorder.entries.isEmpty)
+        #expect(!recorder.animated)
+
+        let revealRecorder = Recorder()
+        let reveal = FormSession(spec: revealSpec(cardProps: ["transition": "moveTop"]))
+        let revealHost = self.host(reveal, revealRecorder)
+        defer { revealHost.close() }
+        withTransaction(disabled) { reveal.store.set(true, at: "/ui/open") }
+        revealHost.layout()
+        #expect(revealRecorder.appeared.count == 1)
+        #expect(!revealRecorder.animated)
+    }
+
+    final class RootLog: @unchecked Sendable {
+        var animated: [Bool] = []
+    }
+
+    @Test func aRootWithATransitionAnimatesComingAndGoing() throws {
+        for transition: JSONValue in ["moveBottom", .null] {
+            let log = RootLog()
+            let recorder = Recorder()
+            let session = FormSession(spec: screenSpec([
+                "root": ["type": "Probe", "props": ["value": "Root", "transition": transition], "visible": ["$state": "/ui/open"]],
+            ], state: ["ui": ["open": false]]))
+            let registry = registry(recorder)
+            let host = ScreenHosting.Host(NavigationStack {
+                JSONRenderView(session: session)
+                    .jsonRenderRegistry(registry)
+                    .environment(\.jsonRenderRootTransactionProbe) { log.animated.append($0) }
+            })
+            log.animated = []
+            session.store.set(true, at: "/ui/open")
+            host.layout()
+            #expect(recorder.appeared.count == 1)
+            #expect(log.animated.contains(true) == (transition != .null), "shown, transition \(transition)")
+
+            log.animated = []
+            session.store.set(false, at: "/ui/open")
+            host.layout()
+            #expect(log.animated.contains(true) == (transition != .null), "hidden, transition \(transition)")
+            host.close()
+        }
+    }
+
+    @Test func theOldBindingSignatureStillExists() throws {
+        let session = FormSession(spec: screenSpec(["root": ["type": "Probe"]]))
+        let context = ComponentContext(key: "root", element: try #require(session.spec?.elements["root"]), props: Props([:]),
+                                       session: session, bindings: [:])
+        let old: (String, Bool, Bool) -> Binding<JSONValue?> = context.binding(_:emitsChange:finishesEditing:)
+        let new: (String, Bool, Bool, Bool) -> Binding<JSONValue?> = context.binding(_:emitsChange:finishesEditing:animates:)
+        _ = old("value", false, false)
+        _ = new("value", false, false, false)
+    }
+
+    @Test func numericTextDirectionComesOnlyFromNumbers() {
+        #expect(TextComponent.numericTransition(Props(["content": "9,95"])) == NumericTextTransition(isEnabled: false, value: nil))
+        #expect(TextComponent.numericTransition(Props(["content": "9,95", "contentTransition": "numericText"]))
+                == NumericTextTransition(isEnabled: true, value: nil))
+        #expect(TextComponent.numericTransition(Props(["content": 9.95, "contentTransition": "numericText"]))
+                == NumericTextTransition(isEnabled: true, value: 9.95))
+        #expect(TextComponent.numericTransition(Props(["content": "10", "contentTransition": "interpolate"])).isEnabled == false)
+    }
+
+    @Test func pickerLikeWritesAnimate() throws {
+        // A control that commits each change (Picker, DatePicker, Toggle): the default binding.
+        let recorder = Recorder()
+        let session = FormSession(spec: screenSpec([
+            "root": ["type": "VStack", "props": ["animation": "smooth"], "children": ["probe"]],
+            "probe": ["type": "Probe", "props": ["text": ["$bindState": "/choice"]]],
+        ], state: ["choice": "a"]))
+        let host = host(session, recorder)
+        defer { host.close() }
+        recorder.reset()
+        try #require(recorder.context).binding("text", finishesEditing: true).wrappedValue = "b"
+        host.layout()
+        #expect(recorder.animated)
+    }
+
+    @Test func transitionMembershipIsBoundedByThePlan() throws {
+        let items: [JSONValue] = (0..<5_000).map { ["id": .string("i\($0)"), "title": .string("Row \($0)")] }
+        let recorder = Recorder()
+        let session = FormSession(spec: screenSpec([
+            "root": ["type": "VStack", "children": ["list", "plain"]],
+            "list": ["type": "LazyVStack", "repeat": ["statePath": "/items", "key": "id"], "children": ["row"]],
+            "row": ["type": "Probe", "props": ["value": ["$item": "title"], "transition": "opacity"]],
+            "plain": ["type": "VStack", "children": ["other"]],
+            "other": ["type": "Probe", "props": ["value": ["$state": "/other"]]],
+        ], state: ["items": .array(items), "other": "x"]), renderLimits: RenderLimits(maxElements: 500))
+        let host = host(session, recorder)
+        defer { host.close() }
+        let planned = session.planNode(at: InstancePath(keys: ["root", "list"]))?.children.count ?? 0
+        #expect(planned > 0 && planned < 5_000, "the limits cut the list")
+        #expect(session.transitionMembershipChecks <= planned * 3)
+
+        // Editing a row's data or unrelated state checks no membership again.
+        let checks = session.transitionMembershipChecks
+        session.store.set("Renamed", at: "/items/0/title")
+        session.store.set("y", at: "/other")
+        host.layout()
+        #expect(session.transitionMembershipChecks == checks)
+    }
 }

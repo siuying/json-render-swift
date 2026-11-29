@@ -96,7 +96,7 @@ withAnimation(.smooth) {
 }
 ```
 
-Inside an element with `animation`, the element's curve replaces the host's. Seeding state from the spec (a new spec, streamed patches) and typing in a text field or dragging a slider are not marked, so they never pick up an element's animation.
+Inside an element with `animation`, the element's curve replaces the host's; a host transaction with `disablesAnimations` keeps every spec curve out. Spec updates (a new spec, streamed patches, the state they seed) never animate, even inside `withAnimation` or from a change observer. Typing in a text field or dragging a slider, and the `change` actions and watchers they start, are not marked either.
 
 ## Change observers
 

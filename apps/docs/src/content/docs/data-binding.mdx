@@ -223,7 +223,7 @@ The Swift types are `RepeatScope`, `RepeatConfig` and `Element.repeat`, and `Exp
 
 ## Two-way binding
 
-Input components read and write their value through `ComponentContext.binding(_:emitsChange:finishesEditing:animates:)`:
+Input components read and write their value through `ComponentContext.binding(_:emitsChange:finishesEditing:)`:
 
 - When the prop is `{ "$bindState": "/p" }`, the binding reads `/p` from the store and writes edits to `/p`.
 - When the prop isn't bound, the binding keeps the value in element-local storage, starting from the prop's resolved value. The control works, but the value isn't in state, can't be submitted and isn't validated.

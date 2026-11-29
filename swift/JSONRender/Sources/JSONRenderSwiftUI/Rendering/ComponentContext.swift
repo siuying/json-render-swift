@@ -3,7 +3,7 @@ import SwiftUI
 /// Everything a component renderer needs to draw one element.
 ///
 /// Props are already resolved against state (and, inside a `repeat`, the element's item).
-/// Inputs read and write their value through ``binding(_:emitsChange:finishesEditing:animates:)``, which
+/// Inputs read and write their value through ``binding(_:emitsChange:finishesEditing:)``, which
 /// targets the `$bindState` pointer, the item field of a `$bindItem` prop, or, when the prop is
 /// not bound, a value the session keeps for this element instance, so it survives the views
 /// being rebuilt.
@@ -99,10 +99,17 @@ public struct ComponentContext {
     ///   - emitsChange: dispatch the element's `change` event after each write.
     ///   - finishesEditing: treat each write as the end of editing (validates
     ///     `validateOn: "blur"` fields); use for controls without a focus state.
-    ///   - animates: whether a write animates inside an element with `animation`; pass `false`
-    ///     for continuous input (typing, dragging), so the screen follows it without lag.
+    public func binding(_ prop: String, emitsChange: Bool = true, finishesEditing: Bool = false) -> Binding<JSONValue?> {
+        binding(prop, emitsChange: emitsChange, finishesEditing: finishesEditing, animates: true)
+    }
+
+    /// ``binding(_:emitsChange:finishesEditing:)`` that can opt out of animation.
+    ///
+    /// - Parameter animates: `false` for continuous input (typing, dragging): the write, the
+    ///   validation it runs and the `change` action and watchers it starts don't animate inside an
+    ///   element with `animation`, so the screen follows the input without lag.
     public func binding(
-        _ prop: String, emitsChange: Bool = true, finishesEditing: Bool = false, animates: Bool = true
+        _ prop: String, emitsChange: Bool = true, finishesEditing: Bool = false, animates: Bool
     ) -> Binding<JSONValue?> {
         let renderedPointer = bindings[prop]
         let session = session
@@ -124,22 +131,20 @@ public struct ComponentContext {
                 return pointer().map { session.store.value(at: $0) } ?? props[prop]
             },
             set: { newValue in
-                guard lifetime.isLive else { return }
-                if let local {
-                    guard local.set(newValue ?? .null, for: prop) else { return }
-                } else if let pointer = pointer() {
-                    if animates {
+                let write = {
+                    guard lifetime.isLive else { return }
+                    if let local {
+                        guard local.set(newValue ?? .null, for: prop) else { return }
+                    } else if let pointer = pointer() {
                         session.write(as: lifetime) { session.store.set(newValue, at: pointer) }
                     } else {
-                        session.store.withoutAnimation {
-                            session.write(as: lifetime) { session.store.set(newValue, at: pointer) }
-                        }
+                        return
                     }
-                } else {
-                    return
+                    if finishesEditing { didFinishEditing() }
+                    if emitsChange { emit("change") }
                 }
-                if finishesEditing { didFinishEditing() }
-                if emitsChange { emit("change") }
+                // The `change` chain and the watchers start inside, so they inherit the policy.
+                if animates { write() } else { session.store.withoutAnimation(write) }
             }
         )
     }
