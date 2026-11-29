@@ -122,6 +122,17 @@ Four of the screen fixtures in `fixtures/screens` (`tabbed-app`, `master-detail`
   <img src="../../docs/screenshots/screens/feed.png" width="190" alt="A team feed of posts with like buttons">
 </p>
 
+Four more show the newer components and props: `store` (a segmented filter, a Map with store markers, a
+ShareLink and a WebView with fixed HTML), `mailbox` (swipe actions, context menus and long press), `delivery`
+(animated progress and transitions) and `profile` (a remote avatar with a border, shadow and fixed size):
+
+<p>
+  <img src="../../docs/screenshots/screens/store.png" width="190" alt="A Stores screen: a segmented filter, a map of London with three store markers, store cards with opening hours and visiting notes">
+  <img src="../../docs/screenshots/screens/mailbox.png" width="190" alt="A Mailbox list with a Compose button, unread dots and a pinned message">
+  <img src="../../docs/screenshots/screens/delivery.png" width="190" alt="An order screen with a delivery progress bar, a Packed, Shipped, Delivered segmented control and a bag counter">
+  <img src="../../docs/screenshots/screens/profile.png" width="190" alt="A profile with a round avatar, a verified badge, an About card and Message and Follow buttons">
+</p>
+
 ## Streaming from an LLM
 
 ```swift
