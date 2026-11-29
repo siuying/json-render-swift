@@ -244,7 +244,7 @@ public struct JSONRenderImageLoader: Sendable {
     }
     public typealias Load = @Sendable (_ request: Request) async throws -> Data
 
-    public var timeout: Duration
+    public let timeout: Duration
     public init(id: String = UUID().uuidString, timeout: Duration = .seconds(20), _ load: @escaping Load)
     public static let `default`: JSONRenderImageLoader
     public static let session: URLSession
@@ -256,7 +256,7 @@ public struct JSONRenderImageLoader: Sendable {
 
 Fetches the bytes of a screen `Image` `url` after the [image policy](#jsonrenderimagepolicy) allows it. `request.permits(_:)` runs the environment's image policy on another URL; a loader that follows redirects itself should call it for each destination.
 
-The renderer calls `load` off the main actor when the image appears, at most four loads at a time across the app. It decodes the bytes with ImageIO at the size the image is shown (images over 40 million pixels are refused; none is decoded larger than 2,048 pixels on its longest side), keeps up to 48 MB of decoded images, and shows the failure state when `load` throws, takes longer than `timeout`, or returns data that is not an image. The load is cancelled when the image leaves the screen, or its `url`, the image policy or the loader changes; a loader that ignores cancellation finishes in the background and its result is dropped. An image loads again when the loader changes; a loader is identified by `id`, so store it or give it a fixed `id`.
+The renderer calls `load` off the main actor when the image appears, at most four loads at a time across the app. It decodes the bytes with ImageIO at the size the image is shown (images over 40 million pixels are refused; none is decoded larger than 2,048 pixels on its longest side, so a decoded image takes at most about 16 MB), keeps sources up to 4 MB to decode again when the image's size changes, and shows the failure state when `load` throws, takes longer than `timeout`, or returns data that is not an image. The load is cancelled when the image leaves the screen, or its `url`, the image policy or the loader changes; a loader that ignores cancellation finishes in the background and its result is dropped. An image loads again when the loader changes; a loader is identified by its `id` and `timeout`, so store it or give it a fixed `id`. Decoded images are never shared between views, since what a loader returns can depend on the user it authenticates as; cache responses in the loader if you need to.
 
 | Loader | Behaviour |
 |---|---|

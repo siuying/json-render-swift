@@ -1029,24 +1029,24 @@ server without a tap, so link policies, which may route URLs on `handled`, never
 any host unless `allowedHosts` is set. URLs over 2,048 UTF-8 bytes, as written or once percent-encoded, are refused
 first.
 
-`RemoteImage` loads in a `.task(id:)` keyed by the URL, the policy's and the loader's ids, and the laid-out size in
-pixels (rounded up to 64). A change of URL, policy or loader cancels the running load and hides the previous result; a
-change of size only decodes again, keeping the current image until the new one is ready. Loads go through a shared
-limiter (four at a time) and a decoded-image cache (`NSCache`, 48 MB, keyed by loader, URL, size and content mode).
+`RemoteImage` loads in a `.task(id:)` keyed by the URL, the policy's id, the loader's id and timeout, and the laid-out
+size in pixels (rounded up to 64). A change of URL, policy or loader cancels the running load and hides the previous
+result. A change of size or content mode decodes again from the source bytes the view kept (sources up to 4 MB), or loads
+them again; the current image stays meanwhile and stays if that fails. Loads and decodes go through a shared limiter
+(four at a time). There is no shared decoded-image cache: a loader's answer can depend on the policy and on the user it
+authenticates as, so pixels live only in the view that loaded them (at most 2,048 × 2,048 pixels each).
 
 ```mermaid
 flowchart LR
     url["Image url"] --> policy{"JSONRenderImagePolicy"}
     policy -- reject --> failed["failure state:<br/>systemName or photo symbol"]
-    policy -- allow --> cache{"decoded cache"}
-    cache -- hit --> shown["resizable Image,<br/>contentMode fit / fill"]
-    cache -- miss --> limiter["limiter<br/>(4 at a time)"]
+    policy -- allow --> limiter["limiter<br/>(4 at a time)"]
     limiter --> loader["JSONRenderImageLoader<br/>(off the main actor, timeout)"]
     loader -- "redirect" --> policy
     loader -- "error / timeout" --> failed
     loader -- bytes --> decode["ImageIO: ≤ 40 MP,<br/>decoded at the shown size, ≤ 2,048 px"]
     decode -- "not an image" --> failed
-    decode --> shown
+    decode --> shown["resizable Image,<br/>contentMode fit / fill"]
 ```
 
 The built-in loader uses its own `URLSession` (ephemeral, no cookie or credential storage, cookies neither sent nor

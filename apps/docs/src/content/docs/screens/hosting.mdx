@@ -167,14 +167,16 @@ JSONRenderView(session: session)
 
 For previews, snapshots or an offline mode, `.jsonRenderImageLoader(.disabled)` loads nothing and every remote image shows its failure state.
 
-The loader returns the image's bytes. A loader that follows redirects itself should check each destination with `request.permits(url)`, which runs the environment's image policy. Loaders should honour task cancellation: a load is cancelled when the image leaves the screen, or when its `url`, the image policy or the loader changes. When one of those changes, the previous image is no longer shown and the image loads again. Policies and loaders made with a closure are told apart by their `id`, which is new for every instance unless you pass one, so store them (as above) or give them a fixed `id`; otherwise every image reloads whenever the view that creates them re-renders. Policies built from schemes and hosts compare by value.
+The loader returns the image's bytes. A loader that follows redirects itself should check each destination with `request.permits(url)`, which runs the environment's image policy. Loaders should honour task cancellation: a load is cancelled when the image leaves the screen, or when its `url`, the image policy or the loader changes. When one of those changes (for a loader, its `id` or `timeout`), the previous image is no longer shown and the image loads again. Policies and loaders made with a closure are told apart by their `id`, which is new for every instance unless you pass one, so store them (as above) or give them a fixed `id`; otherwise every image reloads whenever the view that creates them re-renders. Policies built from schemes and hosts compare by value.
 
 The renderer:
 
 - loads and decodes at most four images at a time, across all screens;
 - gives up on a load after the loader's `timeout` (20 seconds by default);
-- refuses images over 40 million pixels, and decodes the rest at the size they are shown (the frame times the screen scale, at most 2,048 pixels on the longest side);
-- keeps up to 48 MB of decoded images, so images that scroll back into view show without another load.
+- refuses images over 40 million pixels, and decodes the rest at the size they are shown (the frame times the screen scale, at most 2,048 pixels on the longest side), so one decoded image takes at most about 16 MB;
+- keeps a source of up to 4 MB with its image, to decode it again when the image's size changes without loading it again. A larger source is loaded again for a new size; if that load fails, the image already shown stays.
+
+Decoded images are not shared between views or cached across screens: what a loader returns can depend on the policy and on the user it authenticates as. An image's bitmap lives as long as its view; in a `List` or lazy stack, as long as SwiftUI keeps that row. Images that appear again load again, from the built-in loader's memory cache when the response allows caching.
 
 Loading an image tells its server that the screen was shown, and from which IP address, like a tracking pixel in an email. If that matters for your app, limit `allowedHosts` to servers you trust, or proxy images through your own server in a loader.
 
@@ -223,7 +225,7 @@ The render limits bound what the session plans, and the cascade budget how many 
 | Stack path length | 64 entries | `push` refuses to grow a path past it. A path written as state (seed, `setState`, a stream) is not capped, but only the entries within `maxElements` are planned. |
 | Array padding | 10,000 items | A state write more than 10,000 items past an array's end, or at a negative index, changes nothing. |
 | List declarations | 200,000 visits; 64 tokens per `statePath` | Working out which arrays are lists when a spec is assigned. Past either, the session stops and treats every array as a list the stream changed. |
-| Screen remote images | URLs of 2,048 bytes; 10 MB, 40 megapixels and 20 s per image; 4 loads at a time; decoded at the displayed size (at most 2,048 pixels); 48 MB of decoded images kept | An `Image` `url`. The byte cap and request timeout belong to the default `JSONRenderImageLoader`; the rest apply to any loader. |
+| Screen remote images | URLs of 2,048 bytes; 10 MB, 40 megapixels and 20 s per image; 4 loads at a time; decoded at the displayed size (at most 2,048 pixels, about 16 MB per image); sources up to 4 MB kept per image | An `Image` `url`. The byte cap and request timeout belong to the default `JSONRenderImageLoader`; the rest apply to any loader. Nothing bounds how many images are on screen at once. |
 | PDF documents | 500 pages; elements nested 32 deep and 20,000 elements; 10 MB, 40 megapixels and 10 s per image, 50 MB of images per document, 4 loads at a time | `PDFRenderer`. Pages and images are set in `PDFRenderer.Options`; the element budgets are fixed. What is cut is reported in the render result. |
 
 The library doesn't bound these:
