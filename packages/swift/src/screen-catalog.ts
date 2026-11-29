@@ -184,9 +184,10 @@ const displayComponents = {
       weight: z.enum(["regular", "medium", "semibold", "bold"]).nullish(),
       alignment: horizontalAlignment,
       lineLimit: z.number().int().positive().nullish(),
+      contentTransition: z.enum(["numericText"]).nullish(),
     }),
     description:
-      'Plain text. style is the text style ("largeTitle" ... "footnote"); colour it with the foreground modifier. alignment aligns wrapped lines; lineLimit truncates. content may be { "$template": "Hi ${/user/name}" }.',
+      'Plain text. style is the text style ("largeTitle" ... "footnote"); colour it with the foreground modifier. alignment aligns wrapped lines; lineLimit truncates. content may be { "$template": "Hi ${/user/name}" }. contentTransition "numericText" rolls changing digits (counters, totals) when the change animates.',
     example: {
       content: "Welcome back",
       style: "title",

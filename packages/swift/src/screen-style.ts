@@ -41,10 +41,54 @@ export const alignmentTokens = [
   "bottomTrailing",
 ] as const;
 
+/**
+ * Animation curves for the `animation` modifier; `none` turns animation off inside an animated
+ * ancestor.
+ */
+export const animationTokens = [
+  "default",
+  "smooth",
+  "snappy",
+  "bouncy",
+  "easeInOut",
+  "linear",
+  "none",
+] as const;
+
+/** How an element enters and leaves when its `visible` rule or its repeat item comes and goes. */
+export const transitionTokens = [
+  "opacity",
+  "scale",
+  "slide",
+  "moveTop",
+  "moveBottom",
+  "moveLeading",
+  "moveTrailing",
+] as const;
+
+/** Bounds of an animation's `duration`, in seconds. */
+export const animationDurationRange = { min: 0.05, max: 2 } as const;
+
 export const spacingToken = z.enum(spacingTokens);
 export const cornerRadiusToken = z.enum(cornerRadiusTokens);
 export const colorToken = z.enum(colorTokens);
 export const alignmentToken = z.enum(alignmentTokens);
+
+export const animationToken = z.enum(animationTokens);
+export const transitionToken = z.enum(transitionTokens);
+
+/** A curve token, or { curve?, duration? } with the duration in seconds. */
+const animation = z.union([
+  animationToken,
+  z.strictObject({
+    curve: animationToken.nullish(),
+    duration: z
+      .number()
+      .min(animationDurationRange.min)
+      .max(animationDurationRange.max)
+      .nullish(),
+  }),
+]);
 
 /** A spacing token, or points (stack spacing kept numeric for parity with the forms catalog). */
 export const spacingValue = z.union([spacingToken, z.number()]);
@@ -70,7 +114,7 @@ const frame = z.strictObject({
 /**
  * Modifier props every screen component accepts. The renderer applies them in this order,
  * outside the component: padding, frame, background, cornerRadius (clips), foreground,
- * opacity, accessibility.
+ * opacity, accessibility. `animation` and `transition` wrap the element as a whole.
  */
 export const styleModifierProps = {
   padding: z.union([spacingToken, edgePadding]).nullish(),
@@ -81,6 +125,8 @@ export const styleModifierProps = {
   opacity: z.number().min(0).max(1).nullish(),
   accessibilityLabel: z.string().nullish(),
   accessibilityHidden: z.boolean().nullish(),
+  animation: animation.nullish(),
+  transition: transitionToken.nullish(),
 };
 
 export type StyleModifierName = keyof typeof styleModifierProps;
@@ -100,6 +146,8 @@ export const styleModifierDescriptions: Record<StyleModifierName, string> = {
   opacity: "0 to 1",
   accessibilityLabel: "what VoiceOver reads for the element",
   accessibilityHidden: "true hides decorative elements from VoiceOver",
+  animation: `curve token, or { curve?, duration? } with duration in seconds (${animationDurationRange.min} to ${animationDurationRange.max}): state changes inside the element animate (changed values, rows added or removed, children shown or hidden by visible). "none" stops animation inside an animated ancestor`,
+  transition: `how the element appears and disappears when its visible rule changes (with the curve of the nearest animated ancestor, else "default") or, for a repeated child, when its item is added or removed (set animation on the repeat element)`,
 };
 
 interface DefinitionWithProps {

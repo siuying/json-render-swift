@@ -27,7 +27,8 @@ struct StyleIdentityTests {
     private static let modifiers: [(String, JSONValue)] = [
         ("padding", "md"), ("padding", ["top": "lg"]), ("frame", ["maxWidth": "fill"]),
         ("background", "surface"), ("cornerRadius", "lg"), ("foreground", "accent"), ("opacity", 0.5),
-        ("accessibilityLabel", "Group"), ("accessibilityHidden", true),
+        ("accessibilityLabel", "Group"), ("accessibilityHidden", true), ("animation", "smooth"),
+        ("animation", ["curve": "snappy", "duration": 0.3]), ("transition", "scale"),
     ]
 
     private func spec(parentProps: [String: JSONValue]) -> Spec {

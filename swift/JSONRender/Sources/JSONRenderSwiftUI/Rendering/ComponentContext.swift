@@ -3,7 +3,7 @@ import SwiftUI
 /// Everything a component renderer needs to draw one element.
 ///
 /// Props are already resolved against state (and, inside a `repeat`, the element's item).
-/// Inputs read and write their value through ``binding(_:emitsChange:finishesEditing:)``, which
+/// Inputs read and write their value through ``binding(_:emitsChange:finishesEditing:animates:)``, which
 /// targets the `$bindState` pointer, the item field of a `$bindItem` prop, or, when the prop is
 /// not bound, a value the session keeps for this element instance, so it survives the views
 /// being rebuilt.
@@ -99,7 +99,11 @@ public struct ComponentContext {
     ///   - emitsChange: dispatch the element's `change` event after each write.
     ///   - finishesEditing: treat each write as the end of editing (validates
     ///     `validateOn: "blur"` fields); use for controls without a focus state.
-    public func binding(_ prop: String, emitsChange: Bool = true, finishesEditing: Bool = false) -> Binding<JSONValue?> {
+    ///   - animates: whether a write animates inside an element with `animation`; pass `false`
+    ///     for continuous input (typing, dragging), so the screen follows it without lag.
+    public func binding(
+        _ prop: String, emitsChange: Bool = true, finishesEditing: Bool = false, animates: Bool = true
+    ) -> Binding<JSONValue?> {
         let renderedPointer = bindings[prop]
         let session = session
         let props = props
@@ -124,7 +128,13 @@ public struct ComponentContext {
                 if let local {
                     guard local.set(newValue ?? .null, for: prop) else { return }
                 } else if let pointer = pointer() {
-                    session.write(as: lifetime) { session.store.set(newValue, at: pointer) }
+                    if animates {
+                        session.write(as: lifetime) { session.store.set(newValue, at: pointer) }
+                    } else {
+                        session.store.withoutAnimation {
+                            session.write(as: lifetime) { session.store.set(newValue, at: pointer) }
+                        }
+                    }
                 } else {
                     return
                 }

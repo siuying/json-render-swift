@@ -470,7 +470,7 @@ public final class FormSession {
 
     private func seeding(_ body: () -> Void) {
         suppressWatchers = true
-        withoutFieldValidation(body)
+        store.withoutAnimation { withoutFieldValidation(body) }
         suppressWatchers = false
     }
 

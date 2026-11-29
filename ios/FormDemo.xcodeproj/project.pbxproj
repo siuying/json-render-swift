@@ -23,6 +23,7 @@
 		24CB758288AD9E8CF7A98C45 /* ReplayStream.swift in Sources */ = {isa = PBXBuildFile; fileRef = 386A0002B3D67E072CB20E83 /* ReplayStream.swift */; };
 		294FFD0D6CCA9EED722D6879 /* OpenAIError.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0698A45A3E22C5F059913181 /* OpenAIError.swift */; };
 		2B6B77141F3FDE8894231598 /* contacts.json in Resources */ = {isa = PBXBuildFile; fileRef = FA7F86524A72CCCBA9944999 /* contacts.json */; };
+		D1E7A0C2B3F4A5D6E7F80911 /* delivery.json in Resources */ = {isa = PBXBuildFile; fileRef = D1E7A0C2B3F4A5D6E7F80912 /* delivery.json */; };
 		2FBE13A1F34674D54870B450 /* SubmissionSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5021B52D4A9C490EABA3C628 /* SubmissionSheet.swift */; };
 		306F1C126EB985BE87E2F41D /* DocumentPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 807B1D98D6A70A1DF0712A79 /* DocumentPreview.swift */; };
 		34D8DFDBFF65E0A6C5F7F33F /* todos.json in Resources */ = {isa = PBXBuildFile; fileRef = 1C2503B1BADD63AA42277B38 /* todos.json */; };
@@ -220,6 +221,7 @@
 		F8D86F063DBDDF2567F01A7E /* FormDemoUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = FormDemoUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		F97C9234B84A8AC0C1CBF89D /* PDFExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PDFExport.swift; sourceTree = "<group>"; };
 		FA7F86524A72CCCBA9944999 /* contacts.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = contacts.json; sourceTree = "<group>"; };
+		D1E7A0C2B3F4A5D6E7F80912 /* delivery.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = delivery.json; sourceTree = "<group>"; };
 		FBDC967177F717DA2953DD6F /* demo-intake-edit.jsonl */ = {isa = PBXFileReference; path = "demo-intake-edit.jsonl"; sourceTree = "<group>"; };
 		FE0933513FB6CC693FA1DC9C /* resume.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = resume.json; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -317,6 +319,7 @@
 			isa = PBXGroup;
 			children = (
 				FA7F86524A72CCCBA9944999 /* contacts.json */,
+				D1E7A0C2B3F4A5D6E7F80912 /* delivery.json */,
 				95883F908BB1DA266A8B4720 /* dashboard.json */,
 				00F9E71E0ECBE5CED64650C7 /* dashboard.jsonl */,
 				6E1DD7FFC10B17BF5396D30F /* drilldown.json */,
@@ -598,6 +601,7 @@
 				031A25F6D3666E1C00EC6373 /* chart-interactions.json in Resources */,
 				5EAFF997D65BB7D8076CEA30 /* chart-live.json in Resources */,
 				2B6B77141F3FDE8894231598 /* contacts.json in Resources */,
+				D1E7A0C2B3F4A5D6E7F80911 /* delivery.json in Resources */,
 				E9BCDDF52C58258BD0E23413 /* dashboard.json in Resources */,
 				576C957FC92E3D8F5FBF7981 /* dashboard.jsonl in Resources */,
 				F7ACCC80DE809BB323C5B001 /* demo-intake-edit.jsonl in Resources */,

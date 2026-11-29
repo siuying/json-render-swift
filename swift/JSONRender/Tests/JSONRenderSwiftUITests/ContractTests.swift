@@ -53,6 +53,14 @@ struct ContractTests {
         #expect(CornerRadiusToken.allCases.map(\.rawValue) == GeneratedContract.cornerRadiusTokens)
         #expect(ColorToken.allCases.map(\.rawValue) == GeneratedContract.colorTokens)
         #expect(AlignmentToken.allCases.map(\.rawValue) == GeneratedContract.alignmentTokens)
+        #expect(AnimationCurveToken.allCases.map(\.rawValue) == GeneratedContract.animationTokens)
+        #expect(TransitionToken.allCases.map(\.rawValue) == GeneratedContract.transitionTokens)
+        #expect(AnimationSpec.durationRange == GeneratedContract.animationDuration)
+        #expect(GeneratedContract.styleModifiers["transition"] == TransitionToken.names)
+        #expect(GeneratedContract.styleModifiers["animation"] == AnimationCurveToken.names)
+        let animation = GeneratedContract.styleModifierFields["animation"] ?? [:]
+        #expect(animation.keys.sorted() == ["curve", "duration"])
+        #expect(animation["curve"] == AnimationCurveToken.names)
     }
 
     /// Chart rows for the catalog examples' `$state` data.

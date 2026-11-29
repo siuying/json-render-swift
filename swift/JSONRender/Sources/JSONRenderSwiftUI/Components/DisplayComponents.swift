@@ -51,7 +51,7 @@ private enum FontWeightToken: String, CaseIterable {
 }
 
 /// `Text` — `content`, `style`, plus `color` (forms; `.primary` when unset) or `weight`,
-/// `alignment`, `lineLimit` (screens, where the text inherits the foreground style, e.g. from a
+/// `alignment`, `lineLimit`, `contentTransition` (screens, where the text inherits the foreground style, e.g. from a
 /// `foreground` modifier).
 struct TextComponent: View {
     let context: ComponentContext
@@ -62,6 +62,7 @@ struct TextComponent: View {
     ])
     nonisolated static let screenContract = formsContract.removing("color").adding([
         "weight": FontWeightToken.names, "alignment": HorizontalAlignmentToken.names, "lineLimit": [],
+        "contentTransition": ["numericText"],
     ])
 
     var body: some View {
@@ -76,6 +77,10 @@ struct TextComponent: View {
                 .modifier(TextLayout(
                     alignment: props.enum("alignment", as: HorizontalAlignmentToken.self)?.textAlignment,
                     lineLimit: props.int("lineLimit")
+                ))
+                .modifier(NumericTextTransition(
+                    isEnabled: props.string("contentTransition") == "numericText",
+                    value: props.string("content").flatMap { Double($0.filter { $0.isNumber || $0 == "." || $0 == "-" }) }
                 ))
         }
     }

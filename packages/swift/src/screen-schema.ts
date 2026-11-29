@@ -18,6 +18,8 @@ import {
   spacingTokens,
   styleModifierDescriptions,
   styleModifierNames,
+  animationTokens,
+  transitionTokens,
 } from "./screen-style";
 import { swiftUISchemaDefinition } from "./schema";
 
@@ -39,6 +41,7 @@ export const swiftUIScreenRules = [
   'Buttons and tappable Cards (on.press) run actions. The primary Button uses style "borderedProminent" (with fullWidth: true at the bottom of a screen); others use "bordered" or "borderless". Use openURL for links, showAlert for short messages, setState to change UI state and submit to send entered values to the app.',
   'Seed every state path the screen reads or binds in /state, with a typed value. Keep screen data under descriptive roots (/user, /order, /stats), entered values under /form/<camelCaseField>, and UI state such as expanded DisclosureGroups under /ui/<name>.',
   'Inputs follow the form rules: add checks with friendly messages to fields the user must fill in (validateOn "blur" on TextField/SecureField), and send entered values with a Button whose on.press is { "action": "submit", "params": { "data": { "$state": "/form" } } }.',
+  'Animate sparingly, only where motion explains a change: a section that expands or a detail Card revealed by a Toggle, rows added to or removed from a list, a ProgressView or a total that updates. Put animation on the nearest container that holds both the control and what changes (on the repeat element for list rows), and transition on the element that appears. Do not animate a whole screen root. Nothing animates while the screen streams in.',
   "Give Images and Icons that carry meaning an accessibilityLabel; set accessibilityHidden: true on decorative ones.",
   "Use only the components, props and actions listed above. Omit optional props you do not need rather than setting them to null.",
   'Element keys are unique, short and descriptive ("header", "stats-grid", "checkout").',
@@ -345,6 +348,8 @@ function styleLines(): string[] {
     ),
     `Spacing tokens: ${spacingTokens.join(" | ")}. Corner radius tokens: ${cornerRadiusTokens.join(" | ")} ("full" is a capsule). Colour tokens: ${colorTokens.join(" | ")}: primary and secondary are text colours, accent is the app tint, background / surface / surfaceSecondary are the page, card and inset backgrounds. The app's theme sets the exact values.`,
     'Example: { "padding": "md", "background": "surface", "cornerRadius": "lg", "frame": { "maxWidth": "fill", "alignment": "leading" } }',
+    `Animation curves: ${animationTokens.join(" | ")}. Transitions: ${transitionTokens.join(" | ")} (scale and move also fade).`,
+    'Animation example: a VStack with "animation": "smooth" holding a Toggle bound to /ui/showDetails and a Card with "visible": { "$state": "/ui/showDetails" } and "transition": "moveTop"; the Card slides in when the Toggle turns on, and the rows below it move smoothly.',
     "",
   ];
 }

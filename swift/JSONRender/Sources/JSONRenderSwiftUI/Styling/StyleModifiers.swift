@@ -4,9 +4,10 @@ import SwiftUI
 /// The `swiftui-screen` style modifier props of one element, parsed. Unknown tokens and
 /// malformed values read as absent; sizes are clamped to finite, non-negative points.
 struct ElementStyle: Equatable {
-    /// Modifier prop names, in application order.
+    /// Modifier prop names, in application order. `animation` and `transition` are read by
+    /// ``ElementMotion`` and applied around the whole element (``ElementMotionModifier``).
     static let keys = ["padding", "frame", "background", "cornerRadius", "foreground", "opacity",
-                       "accessibilityLabel", "accessibilityHidden"]
+                       "accessibilityLabel", "accessibilityHidden", "animation", "transition"]
     /// Members of the `padding` object form.
     static let paddingEdges = ["horizontal", "vertical", "top", "bottom", "leading", "trailing"]
     /// Members of the `frame` object.

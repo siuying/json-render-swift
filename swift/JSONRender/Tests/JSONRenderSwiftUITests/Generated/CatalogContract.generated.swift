@@ -508,6 +508,7 @@ enum GeneratedContract {
                 "weight": ["regular", "medium", "semibold", "bold"],
                 "alignment": ["leading", "center", "trailing"],
                 "lineLimit": [],
+                "contentTransition": ["numericText"],
             ],
             events: [],
             acceptsChildren: false,
@@ -818,7 +819,7 @@ enum GeneratedContract {
     ]
 
     /// The screen style modifier props, in application order.
-    static let styleModifierOrder: [String] = ["padding", "frame", "background", "cornerRadius", "foreground", "opacity", "accessibilityLabel", "accessibilityHidden"]
+    static let styleModifierOrder: [String] = ["padding", "frame", "background", "cornerRadius", "foreground", "opacity", "accessibilityLabel", "accessibilityHidden", "animation", "transition"]
 
     /// The screen style modifier props and the string values each accepts.
     static let styleModifiers: [String: Set<String>] = [
@@ -830,6 +831,8 @@ enum GeneratedContract {
         "opacity": [],
         "accessibilityLabel": [],
         "accessibilityHidden": [],
+        "animation": ["default", "smooth", "snappy", "bouncy", "easeInOut", "linear", "none"],
+        "transition": ["opacity", "scale", "slide", "moveTop", "moveBottom", "moveLeading", "moveTrailing"],
     ]
 
     /// Members of the modifiers' object forms (`padding` edges, `frame` sizes) and their values.
@@ -849,12 +852,20 @@ enum GeneratedContract {
             "maxHeight": ["fill"],
             "alignment": ["topLeading", "top", "topTrailing", "leading", "center", "trailing", "bottomLeading", "bottom", "bottomTrailing"],
         ],
+        "animation": [
+            "curve": ["default", "smooth", "snappy", "bouncy", "easeInOut", "linear", "none"],
+            "duration": [],
+        ],
     ]
 
     static let spacingTokens: [String] = ["none", "xs", "sm", "md", "lg", "xl"]
     static let cornerRadiusTokens: [String] = ["none", "sm", "md", "lg", "xl", "full"]
     static let colorTokens: [String] = ["primary", "secondary", "accent", "success", "warning", "danger", "background", "surface", "surfaceSecondary"]
     static let alignmentTokens: [String] = ["topLeading", "top", "topTrailing", "leading", "center", "trailing", "bottomLeading", "bottom", "bottomTrailing"]
+    static let animationTokens: [String] = ["default", "smooth", "snappy", "bouncy", "easeInOut", "linear", "none"]
+    static let transitionTokens: [String] = ["opacity", "scale", "slide", "moveTop", "moveBottom", "moveLeading", "moveTrailing"]
+    /// Bounds of an `animation` duration, in seconds.
+    static let animationDuration: ClosedRange<Double> = 0.05...2
 
     /// Per forms component, its catalog example over a sample value for every prop, as JSON.
     static let swiftuiSampleProps: [String: String] = [
@@ -904,7 +915,7 @@ enum GeneratedContract {
         "LazyVStack": "{\"spacing\":\"md\",\"alignment\":\"leading\"}",
         "LazyHStack": "{\"spacing\":\"md\",\"alignment\":\"top\"}",
         "LazyVGrid": "{\"columns\":2,\"minColumnWidth\":1,\"spacing\":\"md\",\"alignment\":\"leading\"}",
-        "Text": "{\"content\":\"Welcome back\",\"style\":\"title\",\"weight\":\"bold\",\"alignment\":\"leading\",\"lineLimit\":1,\"foreground\":\"primary\"}",
+        "Text": "{\"content\":\"Welcome back\",\"style\":\"title\",\"weight\":\"bold\",\"alignment\":\"leading\",\"lineLimit\":1,\"contentTransition\":\"numericText\",\"foreground\":\"primary\"}",
         "Markdown": "{\"content\":\"By continuing you accept the [terms](https://example.com/terms).\",\"style\":\"footnote\"}",
         "Label": "{\"title\":\"Free delivery\",\"systemImage\":\"shippingbox\",\"style\":\"largeTitle\"}",
         "Icon": "{\"name\":\"checkmark.circle.fill\",\"style\":\"title\",\"foreground\":\"success\"}",

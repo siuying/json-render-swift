@@ -57,7 +57,32 @@ struct ElementView: View, Equatable {
                 itemScope: itemScope,
                 dialogRoot: dialogRoot
             )
-            component(context, type: element.type)
+            if registry.appliesStyleModifiers {
+                // Always applied (neutral without motion props), so they never change identity.
+                let motion = ElementMotion(props: context.props.values)
+                component(context, type: element.type)
+                    .modifier(ElementMotionModifier(motion: motion, transitioningChildren: transitioningChildren(context)))
+                    .modifier(ElementTransition(motion: motion))
+            } else {
+                component(context, type: element.type)
+            }
+        }
+    }
+
+    /// The planned children that set `transition` and whether each renders now, so this
+    /// element can animate them coming and going (``ElementMotionModifier``). Empty, without
+    /// observing anything, when no child sets `transition`.
+    private func transitioningChildren(_ context: ComponentContext) -> [ElementMotionModifier.Child] {
+        guard let spec = session.spec,
+              context.element.children.contains(where: { spec.elements[$0]?.props["transition"] != nil }),
+              let node = session.planNode(at: context.path) else { return [] }
+        return node.children.compactMap { child in
+            guard spec.elements[child.key]?.props["transition"] != nil else { return nil }
+            let shown = session.visibleInstance(
+                key: child.key, item: child.item, scope: child.scope, itemFilter: child.itemFilter,
+                parent: context.path, readsItem: false
+            ) != nil
+            return .init(id: child.id, isShown: shown)
         }
     }
 

@@ -11,11 +11,14 @@ import {
 import { screenBindableProps, screenComponentDefinitions } from "./screen-catalog";
 import {
   alignmentTokens,
+  animationDurationRange,
+  animationTokens,
   colorTokens,
   cornerRadiusTokens,
   spacingTokens,
   styleModifierNames,
   styleModifierProps,
+  transitionTokens,
 } from "./screen-style";
 
 /** A Swift string literal (ASCII JSON escapes, with Swift's \u{…} form). */
@@ -104,6 +107,10 @@ enum GeneratedContract {
     static let cornerRadiusTokens: [String] = ${list(cornerRadiusTokens)}
     static let colorTokens: [String] = ${list(colorTokens)}
     static let alignmentTokens: [String] = ${list(alignmentTokens)}
+    static let animationTokens: [String] = ${list(animationTokens)}
+    static let transitionTokens: [String] = ${list(transitionTokens)}
+    /// Bounds of an \`animation\` duration, in seconds.
+    static let animationDuration: ClosedRange<Double> = ${animationDurationRange.min}...${animationDurationRange.max}
 
     /// Per forms component, its catalog example over a sample value for every prop, as JSON.
     static let swiftuiSampleProps: [String: String] = ${dictionary(

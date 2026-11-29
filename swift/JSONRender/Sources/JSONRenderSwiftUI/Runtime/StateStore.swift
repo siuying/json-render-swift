@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SwiftUI
 
 /// Anything expressions, visibility conditions and validation args can read state from.
 public protocol StateReading {
@@ -55,6 +56,8 @@ public final class StateStore {
     @ObservationIgnored private(set) var lastSerial: UInt64 = 0
     /// How many commits are notifying now.
     @ObservationIgnored private(set) var commitDepth = 0
+    /// How many ``withoutAnimation(_:)`` calls are running.
+    @ObservationIgnored private var unanimatedDepth = 0
 
     public init(initialState: JSONValue = .object([:])) {
         storage = initialState.objectValue != nil ? initialState : .object([:])
@@ -140,7 +143,28 @@ public final class StateStore {
 
     // MARK: Private
 
+    /// Runs `body` with its commits left unmarked, so they don't animate (seeding state from the
+    /// spec, continuous input such as typing).
+    func withoutAnimation<T>(_ body: () throws -> T) rethrows -> T {
+        unanimatedDepth += 1
+        defer { unanimatedDepth -= 1 }
+        return try body()
+    }
+
+    /// A commit, its session reconciliation and its observers run in a transaction marked as a
+    /// state change (``Transaction/jsonRenderStateChange``), so elements with an `animation`
+    /// animate what it changes. An enclosing transaction (the host's `withAnimation`) is kept.
     private func commit(_ next: JSONValue, changed pointers: [String], refreshing refreshed: [String]) {
+        if unanimatedDepth > 0 {
+            apply(next, changed: pointers, refreshing: refreshed)
+        } else {
+            withTransaction(\.jsonRenderStateChange, true) {
+                apply(next, changed: pointers, refreshing: refreshed)
+            }
+        }
+    }
+
+    private func apply(_ next: JSONValue, changed pointers: [String], refreshing refreshed: [String]) {
         let old = storage
         withMutation(keyPath: \.state) { storage = next }
         // Re-read the observed pointers the writes can affect: at, above or below a written

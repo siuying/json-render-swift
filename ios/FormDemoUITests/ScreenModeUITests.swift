@@ -252,6 +252,32 @@ final class ScreenModeUITests: XCTestCase {
         waitFor(banner.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "launchRockets")).firstMatch, in: app)
     }
 
+    /// The animated `delivery` example: the Toggle reveals the details card (its `transition`
+    /// runs in an animated transaction) and hides it again; the Stepper's count updates.
+    @MainActor
+    func testDeliveryRevealsAndHidesTheDetailsCard() throws {
+        let app = launch(["-mode", "screen", "-screen-example", "delivery"])
+        waitFor(app.staticTexts["Order #1042"], in: app)
+        let courier = text(containing: "Northwind Express", in: app)
+        XCTAssertFalse(courier.exists)
+
+        let toggle = app.switches["Show delivery details"]
+        waitFor(toggle, in: app)
+        // Tap the switch at the trailing end of the row, not its label.
+        let flip = { toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap() }
+        flip()
+        XCTAssertEqual(toggle.value as? String, "1")
+        waitFor(courier, in: app)
+        screenshot("screens-delivery-details")
+
+        flip()
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: courier)
+        waitForExpectations(timeout: 10)
+
+        app.steppers.buttons["Increment"].firstMatch.tap()
+        waitFor(app.staticTexts["3"], in: app)
+    }
+
     /// A bundled stack app (`-screen-example`): push from a link, edit a field on the pushed screen,
     /// Save submits and pops; a confirmed sign out reaches the log too.
     @MainActor

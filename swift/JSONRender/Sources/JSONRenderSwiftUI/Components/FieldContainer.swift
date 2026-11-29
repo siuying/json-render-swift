@@ -53,8 +53,9 @@ public struct FieldTitle: View {
 
 extension ComponentContext {
     /// String binding for text inputs: non-strings display JavaScript-style, writes are strings.
+    /// Typing never animates (``binding(_:emitsChange:finishesEditing:animates:)``).
     func textBinding(_ prop: String) -> Binding<String> {
-        let value = binding(prop)
+        let value = binding(prop, animates: false)
         return Binding(
             get: {
                 switch value.wrappedValue {

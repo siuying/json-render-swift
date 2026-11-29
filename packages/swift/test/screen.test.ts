@@ -93,7 +93,7 @@ describe("screen catalog", () => {
     );
     const screens = componentContracts(screenComponentDefinitions, {}, modifiers);
     const changed: Record<string, string[]> = {
-      Text: ["weight", "alignment", "lineLimit", "-color"],
+      Text: ["weight", "alignment", "lineLimit", "contentTransition", "-color"],
       Button: ["fullWidth"],
     };
     for (const contract of screens) {
@@ -356,6 +356,38 @@ describe("style modifiers", () => {
     ]) {
       const result = text(props);
       expect(result.issues.length, JSON.stringify(props)).toBeGreaterThan(0);
+    }
+  });
+
+  it("accept animation curves, timed curves and transitions", () => {
+    for (const props of [
+      { animation: "smooth" },
+      { animation: "none" },
+      { animation: { curve: "snappy", duration: 0.3 } },
+      { animation: { duration: 2 } },
+      { animation: { curve: "easeInOut" } },
+      { transition: "moveTop" },
+      { transition: "scale", animation: "bouncy" },
+      { contentTransition: "numericText" },
+    ]) {
+      expect(text(props).issues, JSON.stringify(props)).toEqual([]);
+    }
+  });
+
+  it("reject unknown curves, transitions and out-of-range durations", () => {
+    for (const props of [
+      { animation: "wobbly" },
+      { animation: 0.3 },
+      { animation: { curve: "spring" } },
+      { animation: { duration: 0 } },
+      { animation: { duration: 5 } },
+      { animation: { curve: "smooth", delay: 1 } },
+      { transition: "fade" },
+      { transition: { move: "top" } },
+      { contentTransition: "interpolate" },
+    ]) {
+      const result = text(props);
+      expect(result.valid, JSON.stringify(props)).toBe(false);
     }
   });
 

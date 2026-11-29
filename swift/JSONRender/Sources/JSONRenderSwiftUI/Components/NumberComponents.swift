@@ -48,7 +48,8 @@ struct SliderComponent: View {
         let lower = props.double("minimum") ?? 0
         let upper = max(props.double("maximum") ?? 1, lower)
         let step = NumberRange.validStep(props.double("step"))
-        let value = context.binding("value", emitsChange: false)
+        // Dragging never animates: the screen follows the thumb.
+        let value = context.binding("value", emitsChange: false, animates: false)
         let current = min(max(value.wrappedValue?.doubleValue ?? lower, lower), upper)
         let binding = Binding<Double>(
             get: { current },

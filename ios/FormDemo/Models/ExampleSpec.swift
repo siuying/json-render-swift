@@ -43,6 +43,7 @@ struct ExampleSpec: Identifiable, Hashable, Sendable {
         ExampleSpec(id: "todos", title: "To-dos", systemImage: "checklist"),
         ExampleSpec(id: "inbox", title: "Inbox (refresh, load more)", systemImage: "tray"),
         ExampleSpec(id: "contacts", title: "Contacts", systemImage: "person.2"),
+        ExampleSpec(id: "delivery", title: "Delivery (animation)", systemImage: "shippingbox"),
         ExampleSpec(id: "tabbed-app", title: "Tabbed app", systemImage: "square.split.bottomrightquarter"),
         ExampleSpec(id: "master-detail", title: "Master-detail", systemImage: "sidebar.left"),
         ExampleSpec(id: "drilldown", title: "Drill-down", systemImage: "list.bullet.indent"),
