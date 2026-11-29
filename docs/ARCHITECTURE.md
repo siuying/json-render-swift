@@ -1031,20 +1031,30 @@ everything the subtree reads:
 - `ElementView` (screen registries) applies `ElementMotionModifier` and `.transition(…)` to every rendered element,
   with neutral values when the props are unset (no transaction change; `.opacity`, SwiftUI's default transition), so
   neither prop changes structural identity. The modifier's `.transaction` sets the element's curve on marked
-  transactions, and records `none` as `jsonRenderAnimationOff` (a curve clears it). Ancestors' transaction closures run
+  transactions, and records `none` as `jsonRenderAnimationOff` (a curve clears it). `none` applies whatever Reduce
+  Motion says, and also strips a host animation from unmarked changes. It is mirrored in the environment
+  (`EnvironmentValues.jsonRenderAnimationOff`) for animations views add themselves. Ancestors' transaction closures run
   first, so the nearest `animation` wins. Nothing is injected when the transaction has `disablesAnimations`.
 - A view being inserted has no transaction of its own to change (its `.transaction` closures don't run, and modifiers
   on a `Group` are copied onto the inserted child), so a `transition` without an animated ancestor is the parent's
-  job: `TransitionFallback` keys a `.transaction(value:)` on the set of planned children that render now with a
-  `transition` resolving to a token (`transitioningChildren(of:)`; a set, so reordering is no change). It sets
-  `.default` on a marked transaction with no animation, no `jsonRenderAnimationOff` and no `disablesAnimations`. The
-  parent computes it only when the spec lists a child with a `transition` prop under it (`transitionParents`, built per
-  spec), and walks only its planned children, so it is bounded by the render limits. `JSONRenderView` does the same
-  for a root with `visible` and `transition`.
-- Reduce Motion: the element's curve is not applied (changes jump unless the host animates them) and every transition
-  becomes `.opacity`.
+  job. `transitionWatch(of:)` lists the planned children with a `transition` prop that render now (visibility only,
+  without reading their items). `TransitionFallback` keeps the previous list in `@State` and counts the updates in
+  which a child entered or left with a transition: an entering child's `transition` is resolved then (with its item
+  when the expression reads `$item` or `$index`; a literal token needs no state), a leaving child's is what it last
+  rendered with (`renderedTransitions`, recorded by the child's `ElementView`). Children that stay shown never count,
+  so reordering or a `transition` changing on a mounted child does nothing. A `.transaction(value:)` on that count sets
+  `.default` on a marked transaction with no animation, no `jsonRenderAnimationOff` and no `disablesAnimations`.
+  `transitionParents` (the planned containers with such a child) is collected in `refreshNodes` from the plan's own
+  children, so the work is bounded by the render limits and unreachable elements cost nothing. `JSONRenderView` does
+  the same for a root with `visible` and `transition`.
+- `FieldContainer` fades its validation message in with `ValidationMessageAnimation`: `.default` unless the
+  transaction is continuous input (`jsonRenderContinuousInput`, set on commits under `withoutAnimation`, so a
+  `validateOn: "change"` error appears at once while typing), inside `none`, under Reduce Motion or with
+  `disablesAnimations`. A curve already on the transaction is kept.
+- Reduce Motion: the element's curve is not applied (changes jump unless the host animates them; `none` still removes
+  the host's animation) and every transition becomes `.opacity`.
 - `Text` `contentTransition: "numericText"` applies `.contentTransition(.numericText(value:))` when the content
-  resolves to a number, `.numericText()` otherwise (no direction guessed from formatted text), only when set (on a leaf
+  resolves to a number, `.numericText()` otherwise (SwiftUI's default roll, counting up; no direction guessed from formatted text), only when set (on a leaf
   Text, so switching it rebuilds nothing below).
 
 ```mermaid

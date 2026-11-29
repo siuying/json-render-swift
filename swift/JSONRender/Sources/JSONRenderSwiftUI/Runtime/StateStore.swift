@@ -158,7 +158,9 @@ public final class StateStore {
             // Cleared, not just left unset: the write may run inside a marked transaction (an
             // observer of another commit).
             withTransaction(\.jsonRenderStateChange, false) {
-                apply(next, changed: pointers, refreshing: refreshed)
+                withTransaction(\.jsonRenderContinuousInput, true) {
+                    apply(next, changed: pointers, refreshing: refreshed)
+                }
             }
         } else {
             withTransaction(\.jsonRenderStateChange, true) {

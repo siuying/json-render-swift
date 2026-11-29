@@ -83,7 +83,6 @@ public final class FormSession {
                 // Not the generated setter: it would compare the specs structurally to decide
                 // whether to notify, walking the whole element map.
                 withMutation(keyPath: \.spec) { storedSpec = newValue }
-                transitionParents = Self.transitionParents(in: newValue)
                 specDidChange(from: oldSpec)
             }
         }
@@ -98,8 +97,11 @@ public final class FormSession {
         transaction.jsonRenderAnimationOff = true
         return transaction
     }
-    /// The keys of elements listing a child with a `transition` prop (``transitioningChildren(of:)``).
-    @ObservationIgnored var transitionParents: Set<String> = []
+    /// The planned containers with a child whose element has a `transition` prop, found while
+    /// refreshing the plan's nodes (``transitionWatch(of:)``).
+    @ObservationIgnored var transitionParents: Set<InstancePath> = []
+    /// Per such container, whether each child last rendered with a transition (read when it leaves).
+    @ObservationIgnored var renderedTransitions: [InstancePath: [InstancePath.Step: Bool]] = [:]
     /// The spec without observing it.
     var storedSpecValue: Spec? { storedSpec }
 
@@ -211,8 +213,10 @@ public final class FormSession {
     /// Plan instances whose visibility watcher dispatch and currentness checks evaluated
     /// (instrumentation for the scaling tests, DEBUG builds only).
     @ObservationIgnored var watcherMountChecks = 0
-    /// Children checked for ``transitioningChildren(of:)`` (instrumentation for the tests).
+    /// Children checked for ``transitionWatch(of:)`` (instrumentation for the tests).
     @ObservationIgnored var transitionMembershipChecks = 0
+    /// Planned children looked at to find ``transitionParents`` (instrumentation for the tests).
+    @ObservationIgnored var transitionIndexChecks = 0
     /// Plans built (instrumentation for the scaling tests, DEBUG builds only).
     @ObservationIgnored var planBuilds = 0
     /// Watchers and watch entries watcher dispatch looked at (instrumentation for the scaling
@@ -237,7 +241,6 @@ public final class FormSession {
     ) {
         hasScreenSemantics = screenSemantics
         storedSpec = spec
-        transitionParents = Self.transitionParents(in: spec)
         self.validators = validators
         self.renderLimits = renderLimits
         planningLimits = renderLimits

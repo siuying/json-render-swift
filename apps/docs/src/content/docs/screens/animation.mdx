@@ -55,10 +55,10 @@ What doesn't:
 
 - the first render, spec patches while a spec streams, and a new spec (seeding state from `spec.state` included);
 - typing in a `TextField` or `SecureField`, and dragging a `Slider`, so the screen follows the input without lag. This covers what the keystroke starts too: the field's `change` action and the `watch` chains on its value. A `Slider`'s `change` action, sent when the drag ends, animates as usual;
-- validation messages, which appear outside the write (on blur or on submit);
+- a validation message that a keystroke brings up (`validateOn: "change"`): it appears at once. Messages that appear on blur or on submit fade in, unless the field is inside `"animation": "none"` or Reduce Motion is on;
 - any change the host makes with animations disabled (a transaction with `disablesAnimations`).
 
-The nearest element with `animation` wins. `"animation": "none"` turns animation off for the element's whole subtree, transitions included, unless an element inside it sets a curve of its own. Put `animation` on the smallest container that holds both the control and what it changes, not on the screen root.
+The nearest element with `animation` wins. `"animation": "none"` turns animation off for the element's whole subtree, transitions, validation messages and the host's `withAnimation` included, unless an element inside it sets a curve of its own. Put `animation` on the smallest container that holds both the control and what it changes, not on the screen root.
 
 ## transition
 
@@ -78,7 +78,7 @@ The nearest element with `animation` wins. `"animation": "none"` turns animation
 | `slide` | Slides in from the leading edge and out to the trailing edge. |
 | `moveTop`, `moveBottom`, `moveLeading`, `moveTrailing` | Moves in from and out to that edge, fading. |
 
-The transition uses the curve of the nearest ancestor with `animation`. When no ancestor animates (and none sets `none`), it runs with the `default` curve. This holds for the root element too. Only a `transition` that resolves to one of the names above counts: `null`, an unset `$state` or an unknown name is no transition. That curve applies only to the updates that show, hide, add or remove such an element (along with what moves to make room in the same update), not to other changes in the parent.
+The transition uses the curve of the nearest ancestor with `animation`. When no ancestor animates (and none sets `none`), it runs with the `default` curve. This holds for the root element too. Only a `transition` that resolves to one of the names above counts: `null`, an unset `$state` or an unknown name is no transition. That curve applies only to the updates in which such an element appears or disappears (along with what moves to make room in the same update), not to other changes in the parent: reordering shown rows, or a shown element's `transition` changing, doesn't count. A `transition` that reads the repeat item (`{ "$item": "motion" }`) is read from the row's item when the row is added.
 
 On the children of a `repeat` element, `transition` animates rows that are added or removed. Editing a row's data or reordering rows doesn't count; give the repeat element an `animation` to animate those changes too.
 
@@ -95,7 +95,7 @@ On the children of a `repeat` element, `transition` animates rows that are added
 
 A `ProgressView` inside an element with `animation` moves to its new `value` instead of jumping.
 
-`Text` takes `"contentTransition": "numericText"`, which rolls the digits of a changing number when the change animates. When `content` is bound to a number, the digits roll up or down with its value; text content (a `$template`, formatted numbers) rolls without a direction:
+`Text` takes `"contentTransition": "numericText"`, which rolls the digits of a changing number when the change animates. When `content` is bound to a number, the digits roll up or down with its value; text content (a `$template`, formatted numbers) rolls in SwiftUI's default direction, counting up:
 
 ```json
 {
@@ -106,7 +106,7 @@ A `ProgressView` inside an element with `animation` moves to its new `value` ins
 
 ## Reduce Motion
 
-When the user turns on Reduce Motion, `animation` adds no animation, so state changes apply at once, and every `transition` becomes a fade (used when the host animates a change itself).
+When the user turns on Reduce Motion, `animation` adds no animation, so state changes apply at once, every `transition` becomes a fade (used when the host animates a change itself), and validation messages appear without fading. `"animation": "none"` still turns off a host animation inside it.
 
 ## Animating from the host app
 
@@ -137,7 +137,7 @@ flowchart LR
   S["spec patch, typing,<br/>slider drag"] --> N
 ```
 
-A view being inserted has no transaction of its own, so the parent element animates its children with a `transition` coming and going, keyed on the set of them that are shown (`JSONRenderView` does the same for the root). The parent looks only at its planned children, within the render limits, and only when one of them has a `transition` prop. Both props are always applied, with neutral values when unset, so adding or removing them, by a streamed patch or a `$state` value, never rebuilds the element's content.
+A view being inserted has no transaction of its own, so the parent element animates its children with a `transition` coming and going, when one of them appears or disappears (`JSONRenderView` does the same for the root). The parent looks only at its planned children, within the render limits, and only when one of them has a `transition` prop; elements the plan doesn't reach cost nothing. Both props are always applied, with neutral values when unset, so adding or removing them, by a streamed patch or a `$state` value, never rebuilds the element's content.
 
 <Aside>
 The prompt tells the model to animate sparingly: a section that expands, a card revealed by a Toggle, rows added to a list, a progress bar or a total that updates.

@@ -45,7 +45,7 @@ public struct JSONRenderView: View {
         .modifier(RootTransactionProbe())
         // A root with `visible` and `transition` animates coming and going as a child does in its
         // parent (``TransitionFallback``).
-        .modifier(TransitionFallback(members: registry.appliesStyleModifiers && session.rootIsTransitioning() ? [InstancePath.Step(key: session.spec?.root ?? "")] : []))
+        .modifier(TransitionFallback(watch: registry.appliesStyleModifiers ? session.rootTransitionWatch() : .none))
         .environment(session)
         .modifier(SessionDialogs(session: session))
     }

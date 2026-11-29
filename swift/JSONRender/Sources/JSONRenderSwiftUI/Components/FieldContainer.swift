@@ -29,7 +29,8 @@ public struct FieldContainer<Control: View>: View {
                     .transition(.opacity)
             }
         }
-        .animation(.default, value: error)
+        // Fades in, but not while typing, inside `"animation": "none"` or under Reduce Motion.
+        .modifier(ValidationMessageAnimation(value: error))
         .accessibilityElement(children: .contain)
     }
 }

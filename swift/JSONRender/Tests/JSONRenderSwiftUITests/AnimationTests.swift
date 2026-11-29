@@ -97,6 +97,19 @@ struct AnimatedTransactionTests {
             }
             // A container recording the transactions its children are inserted and removed in
             // (a view being inserted gets none of its own).
+            // FieldContainer's layout with a probe inside its validation message animation.
+            .registering("ProbeField") { context in
+                let error = context.errors.first
+                let _ = (recorder.context = context)
+                VStack {
+                    Text(context.binding("value").wrappedValue?.stringValue ?? "")
+                    if let error { Text(error) }
+                }
+                .transaction { transaction in
+                    recorder.entries.append(.init(animated: transaction.animation != nil, marked: transaction.jsonRenderStateChange))
+                }
+                .modifier(ValidationMessageAnimation(value: error))
+            }
             .registering("ProbeStack") { context in
                 VStack { context.children }
                     .transaction { transaction in
@@ -657,5 +670,155 @@ struct AnimatedTransactionTests {
         session.store.set("y", at: "/other")
         host.layout()
         #expect(session.transitionMembershipChecks == checks)
+    }
+
+    // MARK: Second review
+
+    @Test func aTransitionChangingOnAMountedChildDoesNotAnimate() throws {
+        let recorder = Recorder()
+        let session = FormSession(spec: screenSpec([
+            "root": ["type": "ProbeStack", "children": ["card"]],
+            "card": ["type": "Probe", "props": ["value": ["$state": "/label"], "transition": ["$state": "/motion"]], "visible": ["$state": "/open"]],
+        ], state: ["open": true, "label": "A", "motion": .null]))
+        let host = host(session, recorder)
+        defer { host.close() }
+
+        recorder.reset()
+        session.store.update([("/motion", "scale"), ("/label", "B")])
+        host.layout()
+        #expect(!recorder.entries.isEmpty)
+        #expect(!recorder.animated, "the card stays shown")
+
+        // Leaving with the transition it now renders with animates.
+        recorder.reset()
+        session.store.set(false, at: "/open")
+        host.layout()
+        #expect(recorder.animated)
+    }
+
+    @Test func aRootsTransitionChangingWhileShownDoesNotAnimate() throws {
+        let log = RootLog()
+        let recorder = Recorder()
+        let session = FormSession(spec: screenSpec([
+            "root": ["type": "Probe", "props": ["value": ["$state": "/label"], "transition": ["$state": "/motion"]], "visible": ["$state": "/open"]],
+        ], state: ["open": true, "label": "A", "motion": .null]))
+        let registry = registry(recorder)
+        let host = ScreenHosting.Host(NavigationStack {
+            JSONRenderView(session: session)
+                .jsonRenderRegistry(registry)
+                .environment(\.jsonRenderRootTransactionProbe) { log.animated.append($0) }
+        })
+        defer { host.close() }
+        log.animated = []
+        session.store.update([("/motion", "scale"), ("/label", "B")])
+        host.layout()
+        #expect(!log.animated.contains(true))
+
+        log.animated = []
+        session.store.set(false, at: "/open")
+        host.layout()
+        #expect(log.animated.contains(true))
+    }
+
+    @Test func itemDrivenTransitionsAnimateInsertedRows() throws {
+        let recorder = Recorder()
+        let session = FormSession(spec: screenSpec([
+            "root": ["type": "ProbeStack", "repeat": ["statePath": "/items", "key": "id"], "children": ["row"]],
+            "row": ["type": "Probe", "props": ["value": ["$item": "title"], "transition": ["$item": "motion"]]],
+        ], state: ["items": [["id": "a", "title": "A", "motion": "scale"]]]))
+        let host = host(session, recorder)
+        defer { host.close() }
+
+        recorder.reset()
+        session.store.update([("/items/-", ["id": "b", "title": "B", "motion": "scale"])])
+        host.layout()
+        #expect(recorder.appeared.count == 1)
+        #expect(recorder.animated, "the new row's item has a transition")
+
+        recorder.reset()
+        session.store.update([("/items/-", ["id": "c", "title": "C", "motion": .null])])
+        host.layout()
+        #expect(recorder.appeared.count == 1)
+        #expect(!recorder.animated, "the new row's item has none")
+    }
+
+    @Test func noneBeatsAHostAnimationUnderReduceMotion() throws {
+        let recorder = Recorder()
+        let session = FormSession(spec: spec(parentProps: ["animation": "none"]))
+        let host = host(session, recorder, reduceMotion: true)
+        defer { host.close() }
+        recorder.reset()
+        withAnimation(.linear) { session.store.set(5, at: "/count") }
+        host.layout()
+        #expect(!recorder.entries.isEmpty)
+        #expect(!recorder.animated)
+    }
+
+    private func fieldSpec(parentProps: [String: JSONValue] = [:], validateOn: String) -> Spec {
+        screenSpec([
+            "root": ["type": "VStack", "props": .object(parentProps), "children": ["field"]],
+            "field": ["type": "ProbeField", "props": [
+                "value": ["$bindState": "/email"], "validateOn": .string(validateOn),
+                "checks": [["type": "required", "message": "Required"]],
+            ]],
+        ], state: ["email": "a"])
+    }
+
+    @Test func validationMessagesDontAnimateWhileTyping() throws {
+        let recorder = Recorder()
+        let session = FormSession(spec: fieldSpec(validateOn: "change"))
+        let host = host(session, recorder)
+        defer { host.close() }
+        recorder.reset()
+        try #require(recorder.context).textBinding("value").wrappedValue = ""
+        host.layout()
+        #expect(try #require(recorder.context).errors == ["Required"])
+        #expect(!recorder.entries.isEmpty)
+        #expect(!recorder.animated)
+    }
+
+    @Test func validationMessagesFadeInOnBlurUnlessTurnedOff() throws {
+        for (props, reduceMotion, animates) in [
+            ([String: JSONValue](), false, true), (["animation": "none"], false, false), ([:], true, false),
+        ] {
+            let recorder = Recorder()
+            let session = FormSession(spec: fieldSpec(parentProps: props, validateOn: "blur"))
+            let host = host(session, recorder, reduceMotion: reduceMotion)
+            try #require(recorder.context).textBinding("value").wrappedValue = ""
+            host.layout()
+            recorder.reset()
+            try #require(recorder.context).didFinishEditing()
+            host.layout()
+            #expect(try #require(recorder.context).errors == ["Required"])
+            #expect(recorder.animated == animates, "props \(props), reduce motion \(reduceMotion)")
+            host.close()
+        }
+    }
+
+    @Test func theTransitionIndexOnlyLooksAtPlannedChildren() throws {
+        // 5,000 unreachable elements with transitions, streamed over several patches.
+        var elements: [String: JSONValue] = [
+            "root": ["type": "VStack", "children": ["a", "b"]],
+            "a": ["type": "Probe", "props": ["value": "A"]],
+            "b": ["type": "Probe", "props": ["value": "B", "transition": "opacity"]],
+        ]
+        for index in 0..<5_000 {
+            elements["orphan-\(index)"] = ["type": "VStack", "props": ["transition": "scale"], "children": ["a"]]
+        }
+        let recorder = Recorder()
+        let session = FormSession(spec: screenSpec(elements, state: ["n": 0]))
+        let host = host(session, recorder)
+        defer { host.close() }
+        let builds = session.planBuilds
+        let afterMount = session.transitionIndexChecks
+        #expect(afterMount <= 2 * max(builds, 1), "only the root's two planned children")
+        #expect(session.transitionParents == [InstancePath(keys: ["root"])])
+
+        for patch in 1...5 {
+            session.spec = screenSpec(elements, state: ["n": .number(Double(patch))])
+        }
+        host.layout()
+        let rebuilds = session.planBuilds - builds
+        #expect(session.transitionIndexChecks - afterMount <= 2 * rebuilds)
     }
 }

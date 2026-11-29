@@ -117,12 +117,13 @@ struct ElementMotion: Equatable {
         return transition.transition
     }
 
-    /// What a marked state change gets inside the element: the element's curve (`nil` for
-    /// `none`), when it sets `animation` and Reduce Motion is off; otherwise the transaction is
-    /// left as it is.
+    /// What a marked state change gets inside the element: `nil` (no animation) for `none`,
+    /// always; the element's curve when Reduce Motion is off; otherwise the transaction is left as
+    /// it is.
     func scopeAnimation(reduceMotion: Bool) -> Animation?? {
-        guard let animation, !reduceMotion else { return .none }
-        return .some(animation.animation)
+        guard let animation else { return .none }
+        if animation.curve == .none { return .some(nil) }
+        return reduceMotion ? .none : .some(animation.animation)
     }
 }
 
@@ -132,44 +133,112 @@ extension Transaction {
     /// Set by an element with `"animation": "none"`: nothing inside it adds an animation unless a
     /// nearer element sets a curve (which clears it).
     @Entry var jsonRenderAnimationOff = false
+    /// Set on commits made under ``StateStore/withoutAnimation(_:)`` (typing, dragging, seeding).
+    @Entry var jsonRenderContinuousInput = false
 }
 
 /// Animates state changes in an element's subtree with its `animation`.
 ///
-/// Leaves the transaction alone when it isn't a marked state change, when the host disabled
-/// animations (`disablesAnimations`), and under Reduce Motion.
+/// Leaves the transaction alone when it isn't a marked state change and when the host disabled
+/// animations (`disablesAnimations`); under Reduce Motion only `none` applies. `none` also
+/// turns off the animations views inside add themselves (validation messages), through
+/// ``EnvironmentValues/jsonRenderAnimationOff``; a nearer curve turns them back on.
 struct ElementMotionModifier: ViewModifier {
     let motion: ElementMotion
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         let scope = motion.scopeAnimation(reduceMotion: reduceMotion)
-        content.transaction { transaction in
-            guard transaction.jsonRenderStateChange, !transaction.disablesAnimations,
-                  case .some(let animation) = scope else { return }
-            transaction.animation = animation
-            transaction.jsonRenderAnimationOff = animation == nil
-        }
+        let curve = motion.animation?.curve
+        content
+            .transaction { transaction in
+                guard transaction.jsonRenderStateChange || transaction.animation != nil, !transaction.disablesAnimations,
+                      case .some(let animation) = scope else { return }
+                // A host animation on an unmarked change is only ever taken away (`none`).
+                if !transaction.jsonRenderStateChange && animation != nil { return }
+                transaction.animation = animation
+                transaction.jsonRenderAnimationOff = animation == nil
+            }
+            .transformEnvironment(\.jsonRenderAnimationOff) { off in
+                if let curve { off = curve == .none }
+            }
     }
 }
 
-/// Gives the default curve to a marked state change that adds or removes a member of
-/// `members` (the children rendering now with a `transition`) when nothing above animates it:
-/// no ancestor set a curve, `none`, or `disablesAnimations`, and Reduce Motion is off.
+extension EnvironmentValues {
+    /// Inside an element with `"animation": "none"` (and no nearer curve).
+    @Entry var jsonRenderAnimationOff = false
+}
+
+/// What ``TransitionFallback`` watches in one container: the children with a `transition` prop
+/// that render now, and whether one entering or leaving has a transition.
+@MainActor
+struct TransitionWatch {
+    /// The children with a `transition` prop that render now.
+    var shown: Set<InstancePath.Step> = []
+    /// For a child entering: whether its `transition` resolves to a token now.
+    var entersWithTransition: @MainActor (InstancePath.Step) -> Bool = { _ in false }
+    /// For a child leaving: whether it last rendered with a transition.
+    var leavesWithTransition: @MainActor (InstancePath.Step) -> Bool = { _ in false }
+
+    static var none: TransitionWatch { TransitionWatch() }
+}
+
+/// Gives the default curve to a marked state change in which a child with a `transition` enters
+/// or leaves, when nothing above animates it: no ancestor set a curve, `none`, or
+/// `disablesAnimations`, and Reduce Motion is off. Children that stay shown don't count, whatever
+/// else changes about them (their order, their `transition`).
 ///
 /// It is the parent's job (applied around the container the children render in) because
 /// SwiftUI gives a view being inserted no transaction of its own to change.
 struct TransitionFallback: ViewModifier {
-    /// The children shown now that have a `transition`, by instance. A set, so reordering them
-    /// is no change.
-    let members: Set<InstancePath.Step>
+    let watch: TransitionWatch
+    @State private var memory = Memory()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// The children shown at the last update and a count of the updates where one with a
+    /// transition entered or left (what the transaction is keyed on).
+    @MainActor
+    final class Memory {
+        var shown: Set<InstancePath.Step>?
+        var changes = 0
+
+        func advance(to watch: TransitionWatch) -> Int {
+            defer { shown = watch.shown }
+            guard let previous = shown, previous != watch.shown else { return changes }
+            let entering = watch.shown.subtracting(previous)
+            let leaving = previous.subtracting(watch.shown)
+            if entering.contains(where: watch.entersWithTransition) || leaving.contains(where: watch.leavesWithTransition) {
+                changes += 1
+            }
+            return changes
+        }
+    }
 
     func body(content: Content) -> some View {
         let reduceMotion = reduceMotion
-        content.transaction(value: members) { transaction in
+        content.transaction(value: memory.advance(to: watch)) { transaction in
             guard !reduceMotion, transaction.jsonRenderStateChange, !transaction.disablesAnimations,
                   !transaction.jsonRenderAnimationOff, transaction.animation == nil else { return }
+            transaction.animation = .default
+        }
+    }
+}
+
+/// The default fade of a validation message, kept out of changes that shouldn't animate:
+/// continuous input (a `validateOn: "change"` error while typing), an element with
+/// `"animation": "none"` around it, Reduce Motion, and `disablesAnimations`. A curve already on
+/// the transaction (an element's `animation`) is kept.
+struct ValidationMessageAnimation<Value: Equatable>: ViewModifier {
+    let value: Value
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.jsonRenderAnimationOff) private var animationOff
+
+    func body(content: Content) -> some View {
+        let blocked = reduceMotion || animationOff
+        content.transaction(value: value) { transaction in
+            guard !blocked, !transaction.disablesAnimations, !transaction.jsonRenderAnimationOff,
+                  !transaction.jsonRenderContinuousInput, transaction.animation == nil else { return }
             transaction.animation = .default
         }
     }
