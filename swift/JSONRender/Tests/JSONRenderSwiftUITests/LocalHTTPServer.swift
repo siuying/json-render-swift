@@ -11,6 +11,10 @@ final class LocalHTTPServer: @unchecked Sendable {
     private let lock = NSLock()
     private var _connections = 0
     private var _paths: [String] = []
+    private var _pages: [String: String] = [:]
+
+    /// Sets the HTML served at `path` (overriding the built-in answers).
+    func serve(_ html: String, at path: String) { lock.withLock { _pages[path] = html } }
 
     /// Connections accepted so far.
     var connections: Int { lock.withLock { _connections } }
@@ -64,6 +68,9 @@ final class LocalHTTPServer: @unchecked Sendable {
     }
 
     private func response(for path: String) -> Data {
+        if let page = lock.withLock({ _pages[path] }) {
+            return Data("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: \(page.utf8.count)\r\nConnection: close\r\n\r\n\(page)".utf8)
+        }
         if path.hasPrefix("/redirect?to="), let target = path.split(separator: "=", maxSplits: 1).last {
             return Data("HTTP/1.1 302 Found\r\nLocation: \(target)\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8)
         }

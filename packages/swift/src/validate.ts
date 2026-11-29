@@ -644,7 +644,7 @@ function webViewIssues(key: string, props: Record<string, unknown>): SwiftUISpec
   if (typeof html === "string" && /<script\b/i.test(html)) {
     issues.push({
       severity: "warning",
-      message: `Element "${key}" (WebView) html has a <script>; scripts don't run unless the app allows JavaScript, and fixed html loads nothing from the network.`,
+      message: `Element "${key}" (WebView) html has a <script>; scripts in fixed html never run, and it loads nothing from the network.`,
       path: pointer(["elements", key, "props", "html"]),
       code: "props",
     });

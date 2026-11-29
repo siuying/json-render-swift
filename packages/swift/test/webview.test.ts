@@ -30,6 +30,7 @@ describe("WebView", () => {
       expect(found({ url }), url).toEqual([["warning", "props", "/elements/root/props/url"]]);
     }
     expect(found({ html: "<p>x</p><SCRIPT>alert(1)</SCRIPT>" })).toEqual([["warning", "props", "/elements/root/props/html"]]);
+    expect(web({ html: "<script>x()</script>" }).issues[0]!.message).toContain("never run");
   });
 
   it("bounds html in bytes and height in points", () => {

@@ -670,6 +670,35 @@ public final class FormSession {
         }
     }
 
+    /// Asks for a confirmation only while none is pending: `nil`, asking nothing, when one is (it is
+    /// never replaced). `onRequest` receives the request's id before the dialog shows, so the caller
+    /// can withdraw it with ``cancelConfirmation(_:)``.
+    func requestConfirmationIfIdle(
+        title: String, message: String, confirmLabel: String?, cancelLabel: String?, isDestructive: Bool,
+        onRequest: (UUID) -> Void
+    ) async -> Bool? {
+        guard confirmation == nil else { return nil }
+        return await withCheckedContinuation { continuation in
+            let request = ConfirmationRequest(
+                title: title,
+                message: message,
+                confirmLabel: confirmLabel ?? "Confirm",
+                cancelLabel: cancelLabel ?? "Cancel",
+                isDestructive: isDestructive,
+                continuation: continuation
+            )
+            onRequest(request.id)
+            noteDialogOrigin(request.id)
+            confirmation = request
+        }
+    }
+
+    /// Withdraws the confirmation `id` (resolving it as cancelled) if it is still the pending one.
+    func cancelConfirmation(_ id: UUID) {
+        guard confirmation?.id == id else { return }
+        resolveConfirmation(false)
+    }
+
     /// Completes the pending confirmation (`true` runs the action).
     public func resolveConfirmation(_ confirmed: Bool) {
         guard let pending = confirmation else { return }

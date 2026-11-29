@@ -6,7 +6,7 @@ import SwiftUI
 /// `WebView` names and the HTML it carries are untrusted input.
 ///
 /// By default a `WebView` loads `https` pages with a host, from any host, and shows fixed `html`;
-/// JavaScript is off. Every page the web view would show (the `url`, each redirect, each frame) is
+/// JavaScript is off. `allowsJavaScript` applies to `url` pages only: fixed `html` never runs scripts. Every page the web view would show (the `url`, each redirect, each frame) is
 /// checked; a page the policy refuses is never shown, and the element shows its failure state. A
 /// link tapped inside the web view never navigates in place: it goes through
 /// ``JSONRenderURLPolicy`` with the source ``JSONRenderURLPolicy/Source/webView`` and, if allowed,
@@ -38,7 +38,7 @@ public struct JSONRenderWebViewPolicy: Sendable {
 
     /// Whether `WebView` elements show anything; `false` renders each as "Web content is turned off".
     public let isEnabled: Bool
-    /// Whether pages may run JavaScript. Off by default.
+    /// Whether `url` pages may run JavaScript. Off by default. Fixed `html` never runs scripts.
     public let allowsJavaScript: Bool
     /// Whether a `WebView` may show the fixed `html` of its spec.
     public let allowsHTML: Bool
@@ -100,10 +100,10 @@ public struct JSONRenderWebViewPolicy: Sendable {
     /// No web content: every `WebView` renders as turned off and contacts nothing.
     public static let disabled = JSONRenderWebViewPolicy(disabled: ())
 
-    /// The decision for the page `url`.
+    /// The decision for the page `url`. A URL with credentials (`user:password@`) is always refused.
     @MainActor
     public func decision(for url: URL) -> Decision {
-        guard isEnabled else { return .reject }
+        guard isEnabled, url.user() == nil, url.password() == nil else { return .reject }
         if let decide { return decide(url) }
         guard let scheme = url.scheme?.lowercased(), allowedSchemes.contains(scheme),
               let host = url.host()?.lowercased(), !host.isEmpty else { return .reject }

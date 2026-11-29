@@ -11,13 +11,15 @@ import WebKit
 /// `about:srcdoc`, and a content rule list blocks every `http`, `https`, `ws` and `wss` load
 /// (``WebContentRules``). A `url` page with ``JSONRenderWebViewPolicy/allowedHosts`` gets a rule list
 /// that blocks loads from other hosts. Its data lives in a non-persistent store of its own, JavaScript
-/// is off unless the policy allows it, and the page gets no camera, microphone, motion or location
-/// access, no dialogs, popups, link previews or downloads.
+/// is off unless the policy allows it for a `url` page (fixed `html` never runs scripts), and the page
+/// gets no camera, microphone, motion or location access, no dialogs, popups, link previews or
+/// downloads.
 ///
-/// A link tapped in the page doesn't navigate the web view: it goes to ``WebLinkRouter``, which asks
-/// the current ``JSONRenderURLPolicy`` (source ``JSONRenderURLPolicy/Source/webView``) and runs the
-/// spec's `openURL` action, at most once a second, while the element is still live. With JavaScript
-/// on, a script can activate links, so each link first needs the user's confirmation. While the rule
+/// A link tapped in the page doesn't navigate the web view: it goes to the page's ``WebPageLinks``,
+/// which asks the element's current ``JSONRenderURLPolicy`` (source
+/// ``JSONRenderURLPolicy/Source/webView``, through ``WebLinkRouter``) and runs the spec's `openURL`
+/// action, at most once a second, while the element and that page are still live. With JavaScript on,
+/// a script can activate links, so each link first needs the user's confirmation (``WebPageLinks``). While the rule
 /// list compiles and the page loads a spinner shows; a page that can't load, a rule list that fails to
 /// compile, or a page the policy refuses shows "Couldn't load this page"; with the policy `.disabled`,
 /// "Web content is turned off".
@@ -46,7 +48,7 @@ struct WebViewComponent: View {
     var body: some View {
         let props = context.props
         let height = Self.height(props.double("height"))
-        let _ = router.update(context: context, urlPolicy: urlPolicy, confirmsLinks: policy.allowsJavaScript)
+        let _ = router.update(context: context, urlPolicy: urlPolicy)
         Group {
             if !policy.isEnabled {
                 WebViewPlaceholder(title: "Web content is turned off", systemImage: "safari")
@@ -81,6 +83,14 @@ struct WebViewComponent: View {
         }
     }
 
+    /// Whether a page of `content` runs its own scripts: only a `url` page, and only when `policy`
+    /// allows JavaScript. Fixed `html` never does: scripts could reach the network outside the rule
+    /// list (WebRTC has sockets of its own).
+    static func runsJavaScript(_ content: Content, policy: JSONRenderWebViewPolicy) -> Bool {
+        guard policy.allowsJavaScript, case .url = content else { return false }
+        return true
+    }
+
     /// Whether `policy` lets the web view start on `content` (its `url`, or `html` at all).
     @MainActor
     static func allows(_ content: Content, policy: JSONRenderWebViewPolicy) -> Bool {
@@ -110,6 +120,7 @@ private struct WebContentView: View {
     }
 
     @State private var page: WebPage?
+    @State private var links: WebPageLinks?
     @State private var phase = Phase.loading
 
     var body: some View {
@@ -128,6 +139,9 @@ private struct WebContentView: View {
             }
         }
         .task { await load() }
+        // A replaced or disabled page (or one that left the screen; it loads again when it returns)
+        // opens nothing more, and its pending confirmation is withdrawn.
+        .onDisappear { links?.invalidate() }
     }
 
     private func load() async {
@@ -142,7 +156,10 @@ private struct WebContentView: View {
             return
         }
         guard !Task.isCancelled else { return }
-        let page = WebPageFactory.page(for: content, policy: policy, rules: rules, router: router)
+        links?.invalidate()
+        let links = WebPageLinks(router: router, confirms: WebViewComponent.runsJavaScript(content, policy: policy))
+        self.links = links
+        let page = WebPageFactory.page(for: content, policy: policy, rules: rules, links: links)
         self.page = page
         do {
             switch content {
@@ -172,9 +189,10 @@ enum WebPageFactory {
         if let rules { configuration.userContentController.add(rules) }
         configuration.websiteDataStore = .nonPersistent()
         configuration.deviceSensorAuthorization = .init(decision: .deny)
-        configuration.defaultNavigationPreferences.allowsContentJavaScript = policy.allowsJavaScript
+        let javaScript = WebViewComponent.runsJavaScript(content, policy: policy)
+        configuration.defaultNavigationPreferences.allowsContentJavaScript = javaScript
         if case .html = content { configuration.loadsSubresources = false }
-        if policy.allowsJavaScript {
+        if javaScript {
             configuration.userContentController.addUserScript(WKUserScript(
                 source: noSensorsScript, injectionTime: .atDocumentStart, forMainFrameOnly: false
             ))
@@ -183,11 +201,14 @@ enum WebPageFactory {
     }
 
     static func page(
-        for content: WebViewComponent.Content, policy: JSONRenderWebViewPolicy, rules: WKContentRuleList?, router: WebLinkRouter
+        for content: WebViewComponent.Content, policy: JSONRenderWebViewPolicy, rules: WKContentRuleList?, links: WebPageLinks
     ) -> WebPage {
         WebPage(
             configuration: configuration(for: content, policy: policy, rules: rules),
-            navigationDecider: WebNavigationDecider(isHTML: { if case .html = content { true } else { false } }(), policy: policy, router: router),
+            navigationDecider: WebNavigationDecider(
+                isHTML: { if case .html = content { true } else { false } }(), policy: policy,
+                javaScript: WebViewComponent.runsJavaScript(content, policy: policy), links: links
+            ),
             dialogPresenter: SilentDialogs()
         )
     }
@@ -216,14 +237,16 @@ enum WebPageFactory {
 /// never navigates in place:
 ///
 /// - downloads, and a navigation that would open a window, are cancelled;
-/// - a link tap (in any frame) or a form submission is cancelled; a tapped link goes to the router;
+/// - a link tap (in any frame) or a form submission is cancelled; a tapped link goes to the page's links;
 /// - `about:blank` and `about:srcdoc` load (fixed HTML and empty frames);
 /// - fixed HTML goes nowhere else, in any frame (no remote iframe, meta refresh or reload elsewhere);
 /// - any other page (the `url`, a redirect, a frame) loads only when the policy allows it.
 struct WebNavigationDecider: WebPage.NavigationDeciding {
     let isHTML: Bool
     let policy: JSONRenderWebViewPolicy
-    let router: WebLinkRouter
+    /// Whether the page runs scripts (``WebViewComponent/runsJavaScript(_:policy:)``).
+    let javaScript: Bool
+    let links: WebPageLinks
 
     /// What happens to one navigation, by what it is.
     enum Verdict: Equatable {
@@ -252,7 +275,7 @@ struct WebNavigationDecider: WebPage.NavigationDeciding {
     mutating func decidePolicy(
         for action: WebPage.NavigationAction, preferences: inout WebPage.NavigationPreferences
     ) async -> WKNavigationActionPolicy {
-        preferences.allowsContentJavaScript = policy.allowsJavaScript
+        preferences.allowsContentJavaScript = javaScript
         let url = action.request.url
         switch Self.verdict(
             url: url, type: action.navigationType, mainFrame: action.target?.isMainFrame,
@@ -263,7 +286,7 @@ struct WebNavigationDecider: WebPage.NavigationDeciding {
         case .cancel:
             return .cancel
         case .openLink:
-            if let url { router.open(url) }
+            if let url { links.open(url) }
             return .cancel
         }
     }
@@ -274,25 +297,19 @@ struct WebNavigationDecider: WebPage.NavigationDeciding {
     }
 }
 
-/// Where a web view's tapped links go. The page holds it from its creation, and the element updates
-/// it on every render, so a link is decided with what the element is when it is tapped: the host's
-/// current ``JSONRenderURLPolicy`` (source `.webView`), and nothing once the element's instance ended.
-/// Links open at most once a second. When `confirmsLinks` (the page runs JavaScript, so a script can
-/// activate a link) the user confirms each link in the session's confirmation dialog first.
+/// What a web view element is now, for its pages' links: its context and the host's URL policy, which
+/// the element updates on every render. A link is decided with these when it is tapped.
 @MainActor
 final class WebLinkRouter {
     private(set) var context: ComponentContext?
     private(set) var urlPolicy: JSONRenderURLPolicy = .standard
-    private(set) var confirmsLinks = false
-    private var throttle = LinkThrottle()
 
     init() {}
 
-    /// The element as rendered now. Returns nothing, for use in `body`.
-    func update(context: ComponentContext, urlPolicy: JSONRenderURLPolicy, confirmsLinks: Bool) {
+    /// The element as rendered now.
+    func update(context: ComponentContext, urlPolicy: JSONRenderURLPolicy) {
         self.context = context
         self.urlPolicy = urlPolicy
-        self.confirmsLinks = confirmsLinks
     }
 
     /// Whether the element is still live: its instance hasn't ended and its element is in the spec.
@@ -300,25 +317,67 @@ final class WebLinkRouter {
         guard let context else { return false }
         return context.lifetime.isLive && context.session.storedSpecValue?.elements[context.key] != nil
     }
+}
 
-    /// A link tapped in the page.
+/// The links of one page: what its taps may open, bound to that page. Replacing the page (new
+/// content, a policy change, turning web views off) or the element leaving the screen invalidates it:
+/// it opens nothing more, and a confirmation it asked for is withdrawn.
+///
+/// Links open at most once a second, only while the element is live, after the element's current URL
+/// policy allows them. When `confirms` (the page runs JavaScript, so a script can activate a link)
+/// each link first asks the session's confirmation, without replacing one another view asked for (the
+/// link is dropped then). Once the user cancels one, the page asks no more: its links are dropped for
+/// the page's lifetime, so a page can't keep prompting.
+@MainActor
+final class WebPageLinks {
+    let router: WebLinkRouter
+    let confirms: Bool
+    private(set) var isValid = true
+    /// The user cancelled a link of this page: no more prompts from it.
+    private(set) var isMuted = false
+    /// The id of this page's pending confirmation.
+    private(set) var pending: UUID?
+    private var throttle = LinkThrottle()
+
+    init(router: WebLinkRouter, confirms: Bool) {
+        self.router = router
+        self.confirms = confirms
+    }
+
+    /// The page was replaced or left: nothing opens any more, and its pending confirmation is withdrawn.
+    func invalidate() {
+        isValid = false
+        if let pending, let session = router.context?.session { session.cancelConfirmation(pending) }
+        pending = nil
+    }
+
+    private var canOpen: Bool { isValid && router.isLive }
+
+    /// A link tapped (or, with JavaScript, activated) in the page.
     func open(_ url: URL) {
-        guard isLive, let context, throttle.admit(at: .now) else { return }
+        guard canOpen, !isMuted, pending == nil, let context = router.context, throttle.admit(at: .now) else { return }
         let session = context.session
-        let open: @MainActor (WebLinkRouter) async -> Void = { router in
-            guard router.isLive, router.urlPolicy.permits(url, from: .webView) else { return }
-            await session.perform("openURL", params: ["url": .string(url.absoluteString)])
-        }
-        guard confirmsLinks else {
-            context.startChain { await open(self) }
+        guard confirms else {
+            context.startChain { await self.finish(url, session: session) }
             return
         }
         context.startChain {
-            let confirmed = await session.requestConfirmation(
-                title: "Open this link?", message: Self.describe(url), confirmLabel: "Open", cancelLabel: "Cancel", isDestructive: false
+            let answer = await session.requestConfirmationIfIdle(
+                title: "Open this link?", message: Self.describe(url), confirmLabel: "Open", cancelLabel: "Cancel",
+                isDestructive: false, onRequest: { self.pending = $0 }
             )
-            if confirmed { await open(self) }
+            self.pending = nil
+            switch answer {
+            case nil: return   // another confirmation is showing: this link is dropped
+            case false?: self.isMuted = true
+            case true?: await self.finish(url, session: session)
+            }
         }
+    }
+
+    private func finish(_ url: URL, session: FormSession) async {
+        guard canOpen, router.urlPolicy.permits(url, from: .webView) else { return }
+        await session.perform("openURL", params: ["url": .string(url.absoluteString)])
     }
 
     /// The link for the confirmation: its host and path, or the whole URL.
@@ -332,11 +391,16 @@ final class WebLinkRouter {
 ///
 /// - Fixed `html`: every `http`, `https`, `ws` and `wss` load is blocked.
 /// - A `url` page under a policy with ``JSONRenderWebViewPolicy/allowedHosts``: those loads are blocked
-///   unless they go to an allowed host or one of its subdomains.
+///   unless their whole authority is an allowed host or a subdomain of one, with an optional numeric
+///   port (the navigation policy's rule); a URL with credentials (`user:password@`) is always blocked.
 /// - Other `url` pages: none (their subresources load from any host).
 @MainActor
 enum WebContentRules {
     private static var compiled: [String: WKContentRuleList] = [:]
+    /// Callers waiting for a compile in flight, by identifier.
+    private static var waiting: [String: [CheckedContinuation<WKContentRuleList, any Error>]] = [:]
+    /// How many compiles started (for tests).
+    private(set) static var compileCount = 0
 
     /// The rules for `content` under `policy`, as WebKit content-blocker JSON, or `nil` for none.
     static func json(for content: WebViewComponent.Content, policy: JSONRenderWebViewPolicy) -> String? {
@@ -348,11 +412,18 @@ enum WebContentRules {
             guard let hosts = policy.allowedHosts else { return nil }
             for host in hosts.sorted() where !host.isEmpty {
                 let escaped = host.map { $0.isLetter || $0.isNumber || $0 == "-" ? String($0) : "\\" + String($0) }.joined()
+                // The authority ends at "/" (WebKit adds one to a bare host) or at ":<digits>/". A
+                // subdomain label set never holds "/", ":", "@", "?" or "#".
                 for scheme in ["https?", "wss?"] {
-                    rules.append(allow("^\(scheme)://\(escaped)[:/]"))
-                    rules.append(allow("^\(scheme)://[^/:]*\\.\(escaped)[:/]"))
+                    for prefix in ["", "[^/:@?#]*\\."] {
+                        rules.append(allow("^\(scheme)://\(prefix)\(escaped)/"))
+                        rules.append(allow("^\(scheme)://\(prefix)\(escaped):[0-9]+/"))
+                    }
                 }
             }
+            // Credentials, after the allowances, so no allowed-looking prefix lets one through.
+            rules.append(block("^https?://[^/]*@"))
+            rules.append(block("^wss?://[^/]*@"))
         }
         guard let data = try? JSONSerialization.data(withJSONObject: rules, options: [.sortedKeys]) else { return nil }
         return String(decoding: data, as: UTF8.self)
@@ -376,11 +447,22 @@ enum WebContentRules {
     static func list(json: String) async throws -> WKContentRuleList {
         let identifier = "json-render-" + String(fnv1a(json), radix: 16)
         if let list = compiled[identifier] { return list }
-        guard let store = WKContentRuleListStore.default() else { throw RulesError.noStore }
-        let list: WKContentRuleList? = try await store.compileContentRuleList(forIdentifier: identifier, encodedContentRuleList: json)
-        guard let list else { throw RulesError.notCompiled }
-        compiled[identifier] = list
-        return list
+        if waiting[identifier] != nil {
+            return try await withCheckedThrowingContinuation { waiting[identifier, default: []].append($0) }
+        }
+        waiting[identifier] = []
+        compileCount += 1
+        do {
+            guard let store = WKContentRuleListStore.default() else { throw RulesError.noStore }
+            let list: WKContentRuleList? = try await store.compileContentRuleList(forIdentifier: identifier, encodedContentRuleList: json)
+            guard let list else { throw RulesError.notCompiled }
+            compiled[identifier] = list
+            for waiter in waiting.removeValue(forKey: identifier) ?? [] { waiter.resume(returning: list) }
+            return list
+        } catch {
+            for waiter in waiting.removeValue(forKey: identifier) ?? [] { waiter.resume(throwing: error) }
+            throw error
+        }
     }
 
     enum RulesError: Error {
