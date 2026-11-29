@@ -48,7 +48,7 @@ public struct JSONRenderImageLoader: Sendable {
     /// Identity of the loader's behaviour: an image loads again when it changes.
     let id: String
     /// How long the renderer waits for one load before showing the failure state.
-    public var timeout: Duration
+    public let timeout: Duration
 
     /// A loader with `load`. Images load again when `id` changes, so give a loader you create
     /// in a view's `body` a stable `id` (or store the loader); by default every instance is new.
@@ -206,36 +206,8 @@ struct DecodedImage: @unchecked Sendable {
         cgImage = image
     }
 
-    /// Bytes the decoded bitmap takes.
+    /// Bytes the decoded bitmap takes (at most about 16 MB: 2,048 × 2,048 pixels × 4 bytes).
     var cost: Int { cgImage.bytesPerRow * cgImage.height }
-}
-
-/// Decoded images by loader, URL, target size and content mode, up to 48 MB.
-final class DecodedImageCache: @unchecked Sendable {
-    static let shared = DecodedImageCache()
-
-    private final class Box {
-        let image: DecodedImage
-        init(_ image: DecodedImage) { self.image = image }
-    }
-
-    private let cache: NSCache<NSString, Box> = {
-        let cache = NSCache<NSString, Box>()
-        cache.totalCostLimit = 48_000_000
-        return cache
-    }()
-
-    func image(for key: String) -> DecodedImage? {
-        cache.object(forKey: key as NSString)?.image
-    }
-
-    func insert(_ image: DecodedImage, for key: String) {
-        cache.setObject(Box(image), forKey: key as NSString, cost: image.cost)
-    }
-
-    func removeAll() {
-        cache.removeAllObjects()
-    }
 }
 
 /// Bounds how many remote images load and decode at the same time, across all views.
@@ -320,12 +292,19 @@ final class ImageLoadLimiter: Sendable {
 /// the failure state (the `systemName` symbol, else `photo` on a surface fill) when the URL is
 /// refused, the load fails or times out, or the data is not an image.
 ///
-/// A load is identified by the URL, the image policy and the loader: when any of them changes,
-/// the running load is cancelled and the previous result is no longer shown. The laid-out size
-/// decides the decode size; a new size decodes again while the current image stays.
+/// A load is identified by the URL, the image policy and the loader (its id and timeout): when
+/// any of them changes, the running load is cancelled and the previous result is no longer
+/// shown. The laid-out size decides the decode size. A new size decodes again from the image's
+/// bytes when they were kept (up to ``maxKeptBytes``), or else loads them again; the current
+/// image stays meanwhile, and stays if that fails.
+///
+/// There is no shared cache of decoded images: what a loader returns depends on the policy and
+/// on whatever authorization it uses, so pixels are kept only by the view that loaded them.
 struct RemoteImage: View {
     /// Longest `url` accepted, in UTF-8 bytes (before and after percent-encoding).
     static let maxURLLength = 2_048
+    /// Largest source an image keeps to decode again at a new size without loading it again.
+    static let maxKeptBytes = 4_000_000
 
     let source: String
     let fallbackSymbol: String?
@@ -367,10 +346,12 @@ struct RemoteImage: View {
     private struct Loaded {
         let key: LoadKey
         let phase: Phase
+        /// The source bytes of a loaded image, when at most ``maxKeptBytes``.
+        let data: Data?
     }
 
     private var identity: Identity {
-        Identity(source: source, policy: policy.id, loader: loader.id)
+        Identity(source: source, policy: policy.id, loader: "\(loader.id)|\(loader.timeout)")
     }
 
     private var loadKey: LoadKey {
@@ -442,39 +423,65 @@ struct RemoteImage: View {
         }
         guard let target = key.target else { return }
         if let loaded, loaded.key == key { return }
-        if let loaded, loaded.key.identity == key.identity, case .failed = loaded.phase { return }
-        let policy = policy
-        guard let url = Self.allowedURL(key.identity.source, policy: policy) else {
-            finish(key, .failed)
+        if let loaded, case .image(let current) = loaded.phase {
+            // Same image at a new size or content mode: decode again, keeping the current image
+            // (and keeping it if this fails).
+            let image: (image: DecodedImage, data: Data)?
+            if let data = loaded.data {
+                image = await Self.decode(data, target: target, fill: key.fill).map { ($0, data) }
+            } else if let request = request(for: key) {
+                image = await Self.fetch(request, with: loader, target: target, fill: key.fill)
+            } else {
+                image = nil
+            }
+            guard !Task.isCancelled else { return }
+            if let image {
+                finish(key, .image(image.image), data: image.data)
+            } else {
+                self.loaded = Loaded(key: key, phase: .image(current), data: loaded.data)
+            }
             return
         }
-        let request = JSONRenderImageLoader.Request(url: url) { redirect in
-            await MainActor.run { policy.permits(redirect) }
+        // A failed image doesn't retry for a new size.
+        if let loaded, case .failed = loaded.phase { return }
+        guard let request = request(for: key) else {
+            finish(key, .failed, data: nil)
+            return
         }
         let image = await Self.fetch(request, with: loader, target: target, fill: key.fill)
         guard !Task.isCancelled else { return }
-        finish(key, image.map(Phase.image) ?? .failed)
+        if let image {
+            finish(key, .image(image.image), data: image.data)
+        } else {
+            finish(key, .failed, data: nil)
+        }
     }
 
-    private func finish(_ key: LoadKey, _ phase: Phase) {
-        loaded = Loaded(key: key, phase: phase)
+    /// The request for `key`'s URL, when the policy allows it; redirects are checked with the
+    /// same policy.
+    private func request(for key: LoadKey) -> JSONRenderImageLoader.Request? {
+        let policy = policy
+        guard let url = Self.allowedURL(key.identity.source, policy: policy) else { return nil }
+        return JSONRenderImageLoader.Request(url: url) { redirect in
+            await MainActor.run { policy.permits(redirect) }
+        }
+    }
+
+    private func finish(_ key: LoadKey, _ phase: Phase, data: Data?) {
+        loaded = Loaded(key: key, phase: phase, data: data.flatMap { $0.count <= Self.maxKeptBytes ? $0 : nil })
         observer?.changed(key.identity.source, phase)
     }
 
     /// Loads and decodes off the main actor, at most ``ImageLoadLimiter`` loads at a time,
-    /// giving up after the loader's timeout. Decoded images are cached per loader, URL, target
-    /// and content mode.
+    /// giving up after the loader's timeout. Returns the image and its source bytes.
     @concurrent
     static func fetch(
         _ request: JSONRenderImageLoader.Request,
         with loader: JSONRenderImageLoader,
         target: CGSize = CGSize(width: DecodedImage.maxDimension, height: DecodedImage.maxDimension),
         fill: Bool = false,
-        cache: DecodedImageCache = .shared,
         limiter: ImageLoadLimiter = .shared
-    ) async -> DecodedImage? {
-        let cacheKey = "\(loader.id)|\(Int(target.width))x\(Int(target.height))|\(fill)|\(request.url.absoluteString)"
-        if let cached = cache.image(for: cacheKey) { return cached }
+    ) async -> (image: DecodedImage, data: Data)? {
         guard await limiter.acquire() else { return nil }
         defer { limiter.release() }
         guard !Task.isCancelled,
@@ -482,8 +489,18 @@ struct RemoteImage: View {
               !Task.isCancelled,
               let image = DecodedImage(data: data, target: target, fill: fill)
         else { return nil }
-        cache.insert(image, for: cacheKey)
-        return image
+        return (image, data)
+    }
+
+    /// Decodes kept bytes at a new size off the main actor, sharing the limiter with loads.
+    @concurrent
+    static func decode(
+        _ data: Data, target: CGSize, fill: Bool, limiter: ImageLoadLimiter = .shared
+    ) async -> DecodedImage? {
+        guard await limiter.acquire() else { return nil }
+        defer { limiter.release() }
+        guard !Task.isCancelled else { return nil }
+        return DecodedImage(data: data, target: target, fill: fill)
     }
 
     /// Runs `operation`, giving up after `timeout` (or on cancellation) without waiting for an

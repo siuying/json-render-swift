@@ -28,7 +28,7 @@ final class SendableLog: Sendable {
     var values: [String] { entries.withLock { $0 } }
 }
 
-/// `Image` with a `url`: the image policy, the URL limits, decoding, the limiter and the cache.
+/// `Image` with a `url`: the image policy, the URL limits, decoding and the limiter.
 @Suite("Remote images")
 @MainActor
 struct RemoteImageTests {
@@ -135,10 +135,9 @@ struct RemoteImageTests {
     }
 
     @Test func fetchFailsOnErrorsGarbageAndTimeouts() async {
-        let cache = DecodedImageCache()
-        #expect(await RemoteImage.fetch(request(), with: .disabled, cache: cache) == nil)
-        #expect(await RemoteImage.fetch(request(), with: JSONRenderImageLoader { _ in Data("<html>nope</html>".utf8) }, cache: cache) == nil)
-        #expect(await RemoteImage.fetch(request(), with: JSONRenderImageLoader { _ in Data() }, cache: cache) == nil)
+        #expect(await RemoteImage.fetch(request(), with: .disabled) == nil)
+        #expect(await RemoteImage.fetch(request(), with: JSONRenderImageLoader { _ in Data("<html>nope</html>".utf8) }) == nil)
+        #expect(await RemoteImage.fetch(request(), with: JSONRenderImageLoader { _ in Data() }) == nil)
 
         // A loader that ignores cancellation and would return a valid image after 5 s; nil
         // means the deadline won.
@@ -147,7 +146,7 @@ struct RemoteImageTests {
             while Date() < deadline { try? await Task.sleep(for: .milliseconds(10)) }
             return remoteImagePNG(width: 4, height: 4)
         }
-        #expect(await RemoteImage.fetch(request(), with: slow, cache: cache) == nil)
+        #expect(await RemoteImage.fetch(request(), with: slow) == nil)
     }
 
     @Test func imagesOverThePixelBudgetAreRefused() {
@@ -159,20 +158,11 @@ struct RemoteImageTests {
         #expect(DecodedImage(data: remoteImagePNG(width: 10, height: 10)) != nil)
     }
 
-    @Test func decodedImagesAreCachedPerLoaderURLAndSize() async {
-        let cache = DecodedImageCache()
-        let calls = SendableLog()
-        let loader = JSONRenderImageLoader(id: "counting") { request in
-            calls.append(request.url.absoluteString)
-            return remoteImagePNG(width: 100, height: 100)
-        }
-        let size = CGSize(width: 64, height: 64)
-        #expect(await RemoteImage.fetch(request(), with: loader, target: size, cache: cache) != nil)
-        #expect(await RemoteImage.fetch(request(), with: loader, target: size, cache: cache) != nil)
-        #expect(calls.values.count == 1)
-        #expect(await RemoteImage.fetch(request(), with: loader, target: CGSize(width: 128, height: 128), cache: cache) != nil)
-        #expect(await RemoteImage.fetch(request("https://example.com/b.png"), with: loader, target: size, cache: cache) != nil)
-        #expect(calls.values.count == 3)
+    /// Each decoded image is bounded by the decode size, whatever the source.
+    @Test func decodedPixelsAreCapped() throws {
+        let image = try #require(DecodedImage(data: remoteImagePNG(width: 6_000, height: 6_000), fill: true))
+        #expect(image.cgImage.width <= DecodedImage.maxDimension && image.cgImage.height <= DecodedImage.maxDimension)
+        #expect(image.cost <= DecodedImage.maxDimension * DecodedImage.maxDimension * 4)
     }
 
     @Test func theLimiterBoundsConcurrentLoads() async throws {
@@ -190,7 +180,7 @@ struct RemoteImageTests {
                 group.addTask {
                     _ = await RemoteImage.fetch(
                         JSONRenderImageLoader.Request(url: URL(string: "https://example.com/\(index).png")!),
-                        with: loader, cache: DecodedImageCache(), limiter: limiter)
+                        with: loader, limiter: limiter)
                 }
             }
         }
@@ -392,7 +382,6 @@ struct MountedRemoteImageTests {
     }
 
     @Test func imagesLoadThroughTheEnvironmentLoaderWhenAllowed() async throws {
-        DecodedImageCache.shared.removeAll()
         let requests = SendableLog()
         let environment = RemoteImageEnvironment(loader: JSONRenderImageLoader { request in
             requests.append(request.url.absoluteString)
@@ -426,7 +415,6 @@ struct MountedRemoteImageTests {
 
     /// The profile fixture's avatar loads from the checked-in asset through an injected loader.
     @Test func theProfileFixtureLoadsItsAvatar() async throws {
-        DecodedImageCache.shared.removeAll()
         let asset = try Data(contentsOf: Fixtures.root.deletingLastPathComponent().appendingPathComponent("assets/avatar.png"))
         let requests = SendableLog()
         let environment = RemoteImageEnvironment(loader: JSONRenderImageLoader { request in
@@ -449,7 +437,6 @@ struct MountedRemoteImageTests {
     /// get no accessibility tree; `NavigationUITests.testRefusedRemoteImagesShowTheirLabelledFallback`
     /// checks the fallback's label in the demo app.)
     @Test func changingThePolicyDuringALoadCancelsItAndShowsTheFallback() async throws {
-        DecodedImageCache.shared.removeAll()
         let events = SendableLog()
         let environment = RemoteImageEnvironment(loader: JSONRenderImageLoader(id: "slow") { _ in
             events.append("start")
@@ -485,9 +472,117 @@ struct MountedRemoteImageTests {
         host.close()
     }
 
+    /// A loader that serves `first` once and then fails, counting its calls.
+    private func onceLoader(_ first: Data, calls: SendableLog) -> JSONRenderImageLoader {
+        JSONRenderImageLoader(id: "once") { request in
+            calls.append(request.url.absoluteString)
+            guard calls.values.count == 1 else { throw URLError(.notConnectedToInternet) }
+            return first
+        }
+    }
+
+    private func modeSpec(_ url: String) -> Spec {
+        screenSpec([
+            "root": ["type": "Image", "props": ["url": .string(url), "contentMode": ["$state": "/mode"],
+                                                "frame": ["maxWidth": 80, "maxHeight": 40]]],
+        ], state: ["mode": "fit"])
+    }
+
+    /// A new decode size reuses the kept source bytes: no second load, and the image updates.
+    @Test func resizingDecodesKeptBytesAgain() async throws {
+        let calls = SendableLog()
+        let environment = RemoteImageEnvironment(loader: onceLoader(remoteImagePNG(width: 300, height: 100), calls: calls))
+        let phases = RemoteImagePhases()
+        let url = "https://example.com/kept.png"
+        let session = FormSession(spec: modeSpec(url))
+        let host = mount(session, environment, phases)
+        try await settle(host) { phases.last(url) == "image" }
+        session.store.set(.string("fill"), at: "/mode")
+        try await settle(host) { phases.phases[url]?.count == 2 }
+        #expect(phases.phases[url] == ["image", "image"])
+        #expect(calls.values.count == 1)
+        host.close()
+    }
+
+    /// A source too large to keep is loaded again for a new size; when that load fails, the
+    /// image already shown stays instead of the failure state.
+    @Test func aFailedResizeKeepsTheLastGoodImage() async throws {
+        // Random pixels barely compress, so this PNG is over the kept-bytes limit.
+        let side = 1_300
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        var generator = SystemRandomNumberGenerator()
+        for index in pixels.indices { pixels[index] = UInt8.random(in: 0...255, using: &generator) }
+        let context = try #require(CGContext(data: &pixels, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                                             space: CGColorSpaceCreateDeviceRGB(),
+                                             bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        let data = NSMutableData()
+        let destination = try #require(CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, try #require(context.makeImage()), nil)
+        CGImageDestinationFinalize(destination)
+        let large = data as Data
+        try #require(large.count > RemoteImage.maxKeptBytes)
+
+        let calls = SendableLog()
+        let environment = RemoteImageEnvironment(loader: onceLoader(large, calls: calls))
+        let phases = RemoteImagePhases()
+        let url = "https://example.com/large.png"
+        let session = FormSession(spec: modeSpec(url))
+        let host = mount(session, environment, phases)
+        try await settle(host) { phases.last(url) == "image" }
+        let loadsBefore = calls.values.count
+        session.store.set(.string("fill"), at: "/mode")
+        try await settle(host) { calls.values.count > loadsBefore }
+        // Let the failed reload finish. (The laid-out size can also change once the image
+        // shows, which reloads too; every reload after the first fails.)
+        for _ in 0..<10 {
+            host.layout(settle: 0)
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(calls.values.count >= 2)
+        #expect(phases.phases[url] == ["image"])
+        host.close()
+    }
+
+    /// Tightening the policy after an image loaded hides it: nothing decoded under the old policy
+    /// is shown again.
+    @Test func tighteningThePolicyHidesALoadedImage() async throws {
+        let environment = RemoteImageEnvironment(loader: JSONRenderImageLoader(id: "ok") { _ in remoteImagePNG(width: 8, height: 8) })
+        let phases = RemoteImagePhases()
+        let url = "https://cdn.example.com/a.png"
+        let session = FormSession(spec: screenSpec([
+            "root": ["type": "Image", "props": ["url": .string(url), "frame": ["maxWidth": 40, "maxHeight": 40]]],
+        ]))
+        let host = mount(session, environment, phases)
+        try await settle(host) { phases.last(url) == "image" }
+        environment.policy = JSONRenderImagePolicy(allowedHosts: ["images.example.com"])
+        try await settle(host) { phases.last(url) == "failed" }
+        #expect(phases.phases[url] == ["image", "loading", "failed"])
+        host.close()
+    }
+
+    /// Nothing decoded is shared between views: a new view asks the loader again, even with the
+    /// same loader id (an authenticated loader may now answer for another account).
+    @Test func decodedImagesAreNotSharedBetweenViews() async throws {
+        let calls = SendableLog()
+        let loader = JSONRenderImageLoader(id: "account") { request in
+            calls.append(request.url.absoluteString)
+            return remoteImagePNG(width: 8, height: 8)
+        }
+        let url = "https://example.com/me/avatar.png"
+        for round in 1...2 {
+            let phases = RemoteImagePhases()
+            let session = FormSession(spec: screenSpec([
+                "root": ["type": "Image", "props": ["url": .string(url), "frame": ["maxWidth": 40, "maxHeight": 40]]],
+            ]))
+            let host = mount(session, RemoteImageEnvironment(loader: loader), phases)
+            try await settle(host) { phases.last(url) == "image" }
+            #expect(calls.values.count == round)
+            host.close()
+        }
+    }
+
     /// Changing the loader while the URL stays the same loads again with the new loader.
     @Test func changingTheLoaderReloads() async throws {
-        DecodedImageCache.shared.removeAll()
         let environment = RemoteImageEnvironment(loader: .disabled)
         let phases = RemoteImagePhases()
         let url = "https://example.com/same.png"
