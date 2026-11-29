@@ -43,6 +43,7 @@ public final class FormSession {
     public func resetForm(statePath: String? = nil, value: JSONValue? = nil)
     public func emit(_ event: String, from elementKey: String, datum: JSONValue? = nil) async
     public func perform(_ action: String, params: [String: JSONValue] = [:]) async
+    public func streaming<T>(_ body: () async throws -> T) async rethrows -> T
     public func navigate(_ action: String, params: [String: JSONValue]) throws
     public func resolveConfirmation(_ confirmed: Bool)
 }
@@ -124,7 +125,7 @@ A spec can then use `{ "type": "zipCode", "message": "Enter a 5-digit zip code" 
 | `initialState` | `JSONValue` | The `state` of the current spec (`{}` when absent). `resetForm` restores it. |
 | `alert` | [`AlertRequest?`](/json-render-swift/api/swift/json-render-view/#alertrequest) | Set by the `showAlert` action. `JSONRenderView` presents it and sets it back to `nil` when dismissed. You can set it yourself. |
 | `urlOpener` | `(@MainActor (URL) -> Void)?` | Opens the URL of the built-in `openURL` action. When `nil` (the default), the action uses the SwiftUI `openURL` action of the `JSONRenderView` that last rendered the session, or, before any view has rendered, `UIApplication.shared.open` (iOS) or `NSWorkspace.shared.open` (macOS). A host `openURL` handler replaces the built-in action, and with it this property. Not observed. |
-| `isStreaming` | `Bool` | Set it while you assign a stream's partial specs, clear it when the stream ends or fails. While it is `true`, no [`appear`](/json-render-swift/actions/#appear-and-disappear) bindings run; when it turns `false`, the elements with `on.appear` on screen then run it, in render order. `false` by default. Not observed. See [Streaming](/json-render-swift/screens/hosting/#streaming). |
+| `isStreaming` | `Bool` | Set it while you assign a stream's partial specs, clear it when the stream ends or fails (`streaming(_:)` does both). While it is `true`, no [`appear`](/json-render-swift/actions/#appear-and-disappear) bindings run; when it turns `false`, the elements with `on.appear` on screen then run it, in render order. `false` by default. Not observed. See [Streaming](/json-render-swift/screens/hosting/#streaming). |
 | `confirmation` | [`ConfirmationRequest?`](/json-render-swift/api/swift/json-render-view/#confirmationrequest) | The pending `confirm` dialog, if any. Complete it with `resolveConfirmation(_:)`. |
 | `runningActions` | `Set<String>` | Names of host handlers that are currently running, for example `"submit"` while your submit handler awaits. Built-in actions never appear here. The standard `Button` disables itself and shows a spinner while one of its `press` actions is in this set. |
 | `visibleFields` | [`[FormField]`](#formfield) | Fields reachable from the root through visible elements within `renderLimits`, under components that render their children (see [Which children take part](#which-children-take-part)), in render order: one per element outside a `repeat` and a `Sheet`, one per instance inside one (each row, each pushed screen, the content of a presented sheet), whether or not a lazy container has created the row. Includes fields in every `Tab`, shown or not, and on every screen of a stack's path. Evaluated against the current state on each read, without observing state. Empty when `spec` is `nil`. |
@@ -248,6 +249,14 @@ Button("Submit from the toolbar") {
     Task { await session.perform("submit", params: ["data": ["$state": "/form"]]) }
 }
 ```
+
+### streaming(_:)
+
+```swift
+public func streaming<T>(_ body: () async throws -> T) async rethrows -> T
+```
+
+Runs `body`, which assigns a stream's partial specs, with `isStreaming` set, and clears the flag when `body` returns or throws (unless it was set before). No `appear` binding runs meanwhile; when it returns, the elements with `on.appear` on screen run it once. See [Streaming](/json-render-swift/screens/hosting/#streaming).
 
 ### navigate(_:params:)
 

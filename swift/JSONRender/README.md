@@ -86,10 +86,11 @@ accessibility actions. See `fixtures/screens/mailbox.json` and the docs' Screens
 Every screen element except `ContextMenu` and `SwipeActions` takes `on.appear` and `on.disappear`: run when it
 comes on screen and when it leaves (scrolled in or out, `visible` toggled, a tab selected, a screen pushed or popped,
 a sheet presented or dismissed). Use `appear` to load what a screen shows; inside a repeat `$item` and `$index`
-are the row's. Each runs once per appearance, never while `session.isStreaming` is set (the elements on screen
-run theirs when it is cleared), and a cascade budget stops an `appear` that keeps re-showing its own element.
-`Link` (`label`, `url`, `systemImage`, `style` `inline`, `bordered` or `borderedProminent`) opens its URL through
-`JSONRenderURLPolicy` (source `.link`) and the `openURL` action, like a `Markdown` link; a URL the policy can't
+are the row's. Each runs once per appearance, as the resolved state shows the element (selected tab, top screen, presented
+sheet), never while `session.isStreaming` is set (`session.streaming { }`; the elements on screen run theirs when
+it ends), and a cascade budget stops an `appear` that keeps re-showing its own element.
+`Link` (`label`, `url`, `systemImage`, `style` `inline`, `bordered` or `borderedProminent`) opens its `https` or `mailto` URL
+through `JSONRenderURLPolicy` (source `.link`) and the `openURL` action, like a `Markdown` link; a URL the policy can't
 open renders disabled. See `fixtures/screens/help.json` and the docs' Actions page.
 
 `ShareLink` (`url` or `text`, `subject`, `message`) opens the system share sheet, from a stack, a toolbar, a `Menu`

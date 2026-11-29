@@ -200,16 +200,18 @@ This tutorial builds an order-tracking screen in five steps: a hand-written spec
    let input = try await bridge.buildUserPrompt("An order tracking screen for order 1042, with its items")
 
    let compiler = try await bridge.makeStreamCompiler()
-   for try await chunk in model.stream(system: instructions, user: input) {
-       let update = try await compiler.push(chunk)
-       if !update.newPatches.isEmpty { session.spec = update.spec }
+   try await session.streaming {
+       for try await chunk in model.stream(system: instructions, user: input) {
+           let update = try await compiler.push(chunk)
+           if !update.newPatches.isEmpty { session.spec = update.spec }
+       }
+       session.spec = try await compiler.finish()
    }
-   session.spec = try await compiler.finish()
 
    let report = try await bridge.validateSpec(session.spec!, hostActions: ["contactSupport"], catalog: .screen)
    ```
 
-   `model.stream` stands for your LLM client: anything that yields the text of the reply as it arrives. [Generating with OpenAI](/json-render-swift/guides/openai/) has a complete client. Keep the same `session` for the whole stream, and for follow-up edits, so what the user typed survives each update. To let the model use `contactSupport`, tell it about the action with a custom rule: `systemPrompt(customRules: ["To contact support, use the host action contactSupport with params { \"order\": string }."], catalog: .screen)`.
+   `model.stream` stands for your LLM client: anything that yields the text of the reply as it arrives. [Generating with OpenAI](/json-render-swift/guides/openai/) has a complete client. Keep the same `session` for the whole stream, and for follow-up edits, so what the user typed survives each update. `session.streaming { … }` marks the session as streaming while the patches arrive (`session.isStreaming`), so no `on.appear` runs on a half-built screen; when it returns, the elements on screen run theirs once. To let the model use `contactSupport`, tell it about the action with a custom rule: `systemPrompt(customRules: ["To contact support, use the host action contactSupport with params { \"order\": string }."], catalog: .screen)`.
 
 </Steps>
 

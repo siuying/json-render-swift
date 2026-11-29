@@ -79,27 +79,31 @@ In the screen catalog, every element that is laid out (all components except `Co
 
 The `loadOrders` handler fetches the orders, writes them to state and sets `/orders/loading` back to `false`; a `ProgressView` with `"visible": { "$state": "/orders/loading" }` shows in the meantime. Things the user decides (submitting, deleting, navigating, an alert) belong on a `Button`'s `press`, not on `appear`. The validator warns about `push`, `present`, `showAlert`, `openURL`, `submit` and the other navigation actions in `appear` or `disappear`.
 
-When they run:
+An element counts as shown when one of its views is on screen and the state shows it: it and its parents are visible, every `Tab` around it is its `TabView`'s selection, it is on the top screen of every `NavigationStack` around it, and every `Sheet` around it is presented. A view SwiftUI keeps alive while it is off screen (an unselected tab, a screen under a pushed one, a view fading out in a removal transition) decides nothing. When they run:
 
 | Situation | What runs |
 |---|---|
 | The screen first renders | `appear` of every element on screen, once. Re-renders, state changes and SwiftUI calling `onAppear` again without an `onDisappear` don't run it again. |
-| `visible` turns false, then true | `disappear`, then `appear`. |
-| Rows of a `repeat` | Each row's own `appear` and `disappear`, with `$item` and `$index` resolving to that row. In a `List`, a lazy stack or a `LazyVGrid`, rows appear as they scroll in and disappear as they scroll out. |
-| A `Tab` is selected | The new tab's `appear` and the old tab's `disappear`. |
-| A screen is pushed | The pushed `NavigationDestination`'s `appear`, with its `params`; the screen under it may get `disappear` (SwiftUI decides). Popping it runs its `disappear`. |
+| `visible` turns false, then true | `disappear` as soon as it is hidden (before a removal transition ends), then `appear`. |
+| Rows of a `repeat` | Each row's own `appear` and `disappear`, with `$item` and `$index` resolving to that row. In a `List`, a lazy stack or a `LazyVGrid`, rows appear as they scroll in and disappear as they scroll out. An item edited in place (same `key`) stays shown. |
+| A row's item is replaced (another `key` at its place) | The old row's `disappear`, then the new row's `appear`. |
+| A `Tab` is selected | The old tab's `disappear` and that of everything in it, then the new tab's `appear` and that of what it shows. |
+| A screen is pushed | The screen under it (the stack's root content or the previous screen) gets `disappear`, then the pushed `NavigationDestination` gets `appear`, with its `params`. Popping runs the popped screen's `disappear`, then the `appear` of the screen under it. |
 | A `Sheet` is presented or dismissed | The sheet's `appear` or `disappear`, and those of its content. Not when its parent appears: an unpresented sheet isn't on screen. |
 | Elements cut off by the [render limits](/json-render-swift/screens/hosting/#render-limits) | Nothing: they never render. |
-| A spec is streaming in | Nothing, while the host has [`session.isStreaming`](/json-render-swift/screens/hosting/#streaming) set. When it clears the flag, the elements on screen then run `appear`, in render order. An element that came and went during the stream runs neither. |
+| A spec is streaming in | Nothing, while the host has [`session.isStreaming`](/json-render-swift/screens/hosting/#streaming) set (also for an `appear` asked for just before the stream started). When it clears the flag, the elements on screen then run `appear`, in render order. An element that came and went during the stream runs neither. |
 
-`disappear` still runs when its element's row was removed, its screen popped or its sheet dismissed. Its `$item` and `$index` params then resolve to the item's last value and index, host actions and writes to literal paths run, and a state action whose path is an expression (`{ "$item": "seen" }`) stops the chain, as for a chain whose own action removed its row ([Lists and Repeat](/json-render-swift/screens/lists/)). An `appear` chain stops once its element's row is removed or its screen popped. Nothing runs:
+`disappear` still runs when its element's row was removed, its screen popped or its sheet dismissed. Its nested `$item` values (`"params": { "row": { "id": { "$item": "id" } } }`) and `$index` then resolve to the item's last value and index. A top-level `$item` param is a state pointer to the item's field, not its value, so once the item is gone it is absent. Host actions and writes to literal paths run, and a state action whose path is an expression (`{ "$item": "seen" }`) stops the chain, as for a chain whose own action removed its row ([Lists and Repeat](/json-render-swift/screens/lists/)). An `appear` chain stops once its element's row is removed or its screen popped.
+
+A `disappear` chain whose host handler awaits stops at its next action once another lifecycle chain has started in its place (the row that replaced it appeared, or the element appeared again), so a late exit never overwrites what the entry set up. A chain that finishes without awaiting always completes before the entry starts.
+
+Nothing runs:
 
 - for an element the spec no longer has, or that no longer binds the event,
 - after the session loads a spec with another root,
-- when the whole `JSONRenderView` leaves the screen or is given another session. When it comes back, `appear` runs again.
+- when the whole `JSONRenderView` leaves the screen or is given another session. A chain already running stops at its next action. When the view comes back, `appear` runs again.
 
-An `appear` that writes state can cause more appearances: it hides its own element and a `disappear` shows it again, or it adds a row that appears and adds another. Each appearance caused by a lifecycle chain's state change (within a second of it) belongs to that chain's cascade, and one cascade runs the same event of the same element instance at most 4 times and at most `renderLimits.maxCascadeRuns` lifecycle events in all. Past that nothing more runs for it and a warning is logged once; the next change from the user or the app starts a new cascade. Rows that mark themselves seen while the user scrolls are each their own instance and never reach the limit. The validator warns about an `appear` or `disappear` that writes, at a literal path, state its own element's `visible` reads.
-
+An `appear` that writes state can cause more appearances: it hides its own element and a `disappear` shows it again, or it adds a row that appears and adds another. What a lifecycle chain's state change shows or hides belongs to that chain's cascade, however long the element takes to animate in or out, and so does the first appearance of an element the change started showing whose view comes later (a row it added). One cascade runs the same event of the same element instance at most 4 times and at most `renderLimits.maxCascadeRuns` lifecycle events in all. Past that nothing more runs for it and a warning is logged once; the next change from the user or the app starts a new cascade. A change that shows or hides nothing else, such as an impression counter, passes its cascade to nobody, and rows that mark themselves seen while the user scrolls each appear in a cascade of their own. The validator warns about an `appear` or `disappear` that writes, at a literal path (`statePath`, `pushState`'s `clearStatePath`, or the whole state for a `resetForm` without one), state its own element's `visible` reads.
 
 ## Binding format
 

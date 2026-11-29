@@ -214,9 +214,9 @@ A tappable link that opens `url`: the label (after the SF Symbol `systemImage`, 
 }
 ```
 
-A tap works like a tapped `Markdown` link. The URL goes through the environment's [`JSONRenderURLPolicy`](/json-render-swift/api/swift/json-render-view/#jsonrenderurlpolicy) with the source `.link`, and an allowed URL runs the `openURL` action, so a host `openURL` handler or `FormSession.urlOpener` decides what opens. With the default policy, `http`, `https` and `mailto` URLs are allowed.
+A tap works like a tapped `Markdown` link. The URL goes through the environment's [`JSONRenderURLPolicy`](/json-render-swift/api/swift/json-render-view/#jsonrenderurlpolicy) with the source `.link`, and an allowed URL runs the `openURL` action, so a host `openURL` handler or `FormSession.urlOpener` decides what opens. With the default policy a `Link` opens only `https` and `mailto` URLs (`Markdown` links also open `http`); a policy you set decides for both.
 
-A `url` that is missing, isn't an absolute URL, is longer than 2,048 bytes, or has a scheme the policy doesn't allow renders disabled: an inline link as plain secondary text, a button style as a disabled button. Nothing opens and nothing fails. A custom policy (`JSONRenderURLPolicy { url, source in … }`) can act on a URL when it decides, so it is asked only when the link is tapped; until then the link looks enabled.
+A `url` that is missing, isn't an absolute URL, is an `http` or `https` URL without a host (`https:`, `https:/help`), is longer than 2,048 bytes, or has a scheme the policy doesn't allow renders disabled: an inline link as plain secondary text, a button style as a disabled button. Nothing opens and nothing fails. A custom policy (`JSONRenderURLPolicy { url, source in … }`) can act on a URL when it decides, so it is asked only when the link is tapped; until then the link looks enabled.
 
 VoiceOver reads a link as a link, not a button, with a hint saying where it goes ("Opens example.com", "Writes an email to help@example.com"). The validator warns about a literal `url` that isn't `https` or `mailto`.
 

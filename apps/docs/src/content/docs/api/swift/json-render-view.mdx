@@ -185,6 +185,7 @@ public struct JSONRenderURLPolicy: Sendable {
     public init(allowedSchemes: Set<String> = ["http", "https", "mailto"])
     public init(_ decide: @escaping Decide)
     public static let standard: JSONRenderURLPolicy
+    public static let linkSchemes: Set<String>   // ["https", "mailto"]
     @MainActor public func decision(for url: URL, from source: Source) -> Decision
 }
 ```
@@ -197,7 +198,7 @@ Specs are usually generated, so the URLs in them are untrusted. Before a compone
 | `reject` | Nothing happens. A warning with the URL's scheme is logged under the `JSONRenderSwiftUI` subsystem (a `ShareLink` renders disabled instead, without a warning). |
 | `handled` | The policy dealt with the URL itself, for example by routing it inside the app. Nothing else happens. A `ShareLink` renders disabled. |
 
-`JSONRenderURLPolicy.standard` allows `http`, `https` and `mailto` (case-insensitive) and rejects everything else, including `javascript:`, `file:`, `tel:`, app schemes and relative links. Widen or narrow the schemes:
+`JSONRenderURLPolicy.standard` allows `http`, `https` and `mailto` (case-insensitive) and rejects everything else, including `javascript:`, `file:`, `tel:`, app schemes and relative links. For the `link` source it allows only `linkSchemes` (`https` and `mailto`). A policy you make, `JSONRenderURLPolicy()` included, applies its schemes to every source. Widen or narrow the schemes:
 
 ```swift
 JSONRenderView(session: session)

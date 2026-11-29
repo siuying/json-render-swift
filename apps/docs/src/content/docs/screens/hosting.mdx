@@ -78,7 +78,7 @@ A handler only sees navigation that runs as an action. A spec can also change na
 
 ## Links and URLs
 
-`Markdown` links and [`Link`](/json-render-swift/screens/components/#link) elements are untrusted input, so every tapped link first goes through the `JSONRenderURLPolicy` in the environment, with its source: `.markdownLink` or `.link`. By default only `http`, `https` and `mailto` links are allowed; anything else (`javascript:`, `file:`, `tel:`, app schemes, relative links) does nothing and logs a warning. An allowed link runs the `openURL` action.
+`Markdown` links and [`Link`](/json-render-swift/screens/components/#link) elements are untrusted input, so every tapped link first goes through the `JSONRenderURLPolicy` in the environment, with its source: `.markdownLink` or `.link`. By default `http`, `https` and `mailto` `Markdown` links are allowed, and `https` and `mailto` `Link`s (`JSONRenderURLPolicy.linkSchemes`); anything else (`javascript:`, `file:`, `tel:`, app schemes, relative links) does nothing and logs a warning. An allowed link runs the `openURL` action. A policy you set applies its schemes to both: `JSONRenderURLPolicy(allowedSchemes: ["http", "https", "mailto"])` lets `Link`s open `http` too.
 
 With a scheme-based policy (the default, or `JSONRenderURLPolicy(allowedSchemes:)`), a `Link` whose URL the policy rejects renders disabled before anyone taps it. A custom policy closure may act on the URL when it decides, so it is called only when a link is tapped.
 
@@ -281,22 +281,23 @@ session.renderLimits.maxElements = 5_000
 
 ## Streaming
 
-When you assign a stream's partial specs to `session.spec`, set `session.isStreaming` for the length of the stream, and clear it when the stream ends or fails:
+When you assign a stream's partial specs to `session.spec`, mark the session as streaming for the length of the stream. `session.streaming { … }` sets `session.isStreaming` while its body runs and clears it when the body returns or throws:
 
 ```swift
-session.isStreaming = true
-defer { session.isStreaming = false }
-for try await chunk in textStream {
-    let update = try await compiler.push(chunk)
-    session.spec = update.spec
+try await session.streaming {
+    for try await chunk in textStream {
+        let update = try await compiler.push(chunk)
+        session.spec = update.spec
+    }
+    session.spec = try await compiler.finish()
 }
 ```
 
-While it is set, no [`appear`](/json-render-swift/actions/#appear-and-disappear) bindings run: the state or the actions an `appear` relies on may not have arrived yet. When it turns `false`, each element with `on.appear` on screen then runs it once, in render order. `disappear` runs only for elements whose `appear` counted. A session that is never marked as streaming runs `appear` as elements show up.
+You can also set `session.isStreaming` yourself, and clear it when the stream ends or fails. While it is set, no [`appear`](/json-render-swift/actions/#appear-and-disappear) bindings run: the state or the actions an `appear` relies on may not have arrived yet. That includes an `appear` asked for just before the stream started and still waiting to run. When it turns `false`, each element with `on.appear` on screen then runs it once, in render order. `disappear` runs only for elements whose `appear` counted. A session that is never marked as streaming runs `appear` as elements show up.
 
 ## Lifecycle cascades
 
-An `appear` or `disappear` chain that changes state can make other elements appear or disappear. A change counts as the chain's when it is made in the chain's task or a task inheriting its task-local values (as for [watcher cascades](#watcher-cascades)); the appearances in the second after it belong to the chain's cascade. One cascade runs the same event of one element instance at most 4 times, and at most `renderLimits.maxCascadeRuns` lifecycle events in all; past that nothing more runs in it and a warning is logged once. A change from the user, your app or the stream starts a new cascade.
+An `appear` or `disappear` chain that changes state can make other elements appear or disappear. A change counts as the chain's when it is made in the chain's task or a task inheriting its task-local values (as for [watcher cascades](#watcher-cascades)). What that change shows or hides is reconciled with it and belongs to the chain's cascade, whatever the views do afterwards. So does the first appearance of an element it started showing whose view comes later, such as a row it added. One cascade runs the same event of one element instance at most 4 times, and at most `renderLimits.maxCascadeRuns` lifecycle events in all; past that nothing more runs in it and a warning is logged once. A change from the user, your app or the stream starts a new cascade, and so does a view coming on screen by scrolling.
 
 ## Watcher cascades
 

@@ -702,45 +702,47 @@ Its params resolve against the container's repeat item, like an event's.
 
 ### Lifecycle events
 
-Every element a screen registry lays out carries a `LifecycleTrigger` (applied always, so binding an event never
-changes identity; `ContextMenu` and `SwipeActions` never report). While its element binds `appear` or `disappear`,
-the trigger reports its view's `onAppear` and `onDisappear` to the session under the view's own id, with the
-instance's lifetime. The session keeps the shown instances by lifetime id (`ShownInstance`, a set of view ids): the
-first view of a live lifetime runs `appear`, the last one leaving runs `disappear`, so a repeated `onAppear` or a
-second view of one instance counts once. A view that starts showing another lifetime of its instance (a row
-replaced in place) withdraws the old one and reports the new one. A `Sheet` reports from its placeholder only while
-it is presented.
+Elements that bind `appear` or `disappear` carry a `LifecycleTrigger` (elements without one get no modifier; gaining
+the first binding rebuilds the subtree once, as a first context menu does). The trigger only tells the session that
+one of its views is on screen (`lifecycleViewAppeared`, keyed by a per-view id held in a `LifecycleViewRegistration`
+that remembers the session it reported to, moves over when the view is given another session, and withdraws on
+`onDisappear` or when its state is released). Whether an instance is shown is the session's call
+(`isLifecycleShown`): a view of its live lifetime is on screen in a `JSONRenderView` still committed to the session,
+it mounts (it and its ancestors visible), every `Tab` on its path is its tab view's shown tab, it is the top of every
+stack on its path (root content while the path is empty, the last path entry otherwise), and every `Sheet` on its
+path is presented. A retained view in an unselected tab, a covered screen or a removal transition decides nothing.
 
 ```mermaid
 sequenceDiagram
   participant V as LifecycleTrigger
   participant S as FormSession
   participant C as LifecycleCascade
-  V->>S: instanceAppeared(lifetime, view)
-  S->>S: first view of a live lifetime? counted unless isStreaming
-  S->>C: admit(path, appear) on the next main-actor turn
+  V->>S: lifecycleViewAppeared / Disappeared (coalesced to the next turn)
+  Note over S: a state change or re-plan reconciles at once
+  S->>S: reconcileLifecycle: shown = views on screen and isLifecycleShown
+  S->>S: exits first (disappear), then entries (appear)
+  S->>C: admit(path, event) on the next main-actor turn
   C-->>S: within maxRunsPerInstance and maxCascadeRuns
-  S->>S: actions.run(appear bindings, origin, trigger: path)
-  V->>S: instanceDisappeared(lifetime, view)
-  S->>S: last view gone, appearance counted, same root, view still committed
-  S->>S: actions.run(disappear bindings, outlivesLifetimes origin)
+  S->>S: actions.run(bindings, origin, trigger: path)
 ```
 
-Chains run on the next main-actor turn, after checking that the root generation is the same and the element still
-binds the event; a `disappear` also needs the `JSONRenderView` it appeared in (`jsonRenderViewRegistration`, its
-`ChildPolicyRegistration` id) to still be committed to the session, so a view leaving the screen or swapping sessions
-runs none. Params resolve through `ActionOrigin` like an event's. An `appear` chain stops when its lifetime ends; a
-`disappear` chain's origin has `outlivesLifetimes` set, so after a removal, pop or dismissal it runs with the item's
-last snapshot, and state built-ins with a computed destination stop it.
+`reconcileLifecycle` runs after every state change (with the change's cascade, `LifecycleCascade.current`, and its
+plan and state before), after every re-plan, and on the next main-actor turn after views change (so a view replaced
+by another in one update is no exit and entry). Exits run before entries, so a replaced row's `disappear` precedes
+the new row's `appear`. Causality follows state, not time: a change a lifecycle chain makes passes its cascade to
+the exits and entries reconciled with it, and to the bound instances it starts showing that no view shows yet
+(`pendingLifecycleCauses`, taken by their entry when their view comes). View-driven entries (scrolling, the platform
+showing a screen) start new cascades. A cascade admits each `(path, event)` `maxRunsPerInstance` (4) times and
+`maxCascadeRuns` runs in all.
 
-`isStreaming` (set by the host) defers `appear`: instances shown meanwhile are recorded as not counted, and
-`streamDidEnd()` runs `appear` for those still shown, in plan order. A new root forgets every shown instance.
-
-Loops go through state, so cascades follow state changes: a change made inside a lifecycle chain (task-local
-`LifecycleCascade.current`, inherited by the watcher tasks it starts) records its cascade in
-`recentLifecycleCascade`; a lifecycle event within `attributionWindow` (one second) joins it, and any other change
-clears it. A cascade admits each `(path, event)` `maxRunsPerInstance` (4) times and `maxCascadeRuns` runs in all.
-Rows that mark themselves seen while scrolling are distinct paths, so they never hit the per-instance bound.
+Chains run on the next main-actor turn after checking the root generation, the binding, and that the
+`JSONRenderView` is still committed; each step rechecks the generation and the view (`lifecycleRendererWithdrawn`
+also drops the view's reports without running anything). An `appear` asked for before a stream started waits:
+`isStreaming` is checked when it dispatches, and the record stays for `streamDidEnd()`. An `appear` chain stops when
+its lifetime ends; a `disappear` chain's origin has `outlivesLifetimes`, so after a removal, pop or dismissal it runs
+with the item's last snapshot, and state built-ins with a computed destination stop it. Each lifecycle chain bumps
+its slot's epoch (`LifecycleSlot`: element, parent instance, item index); a `disappear` chain stops at its next step
+once the epoch moved, so an exit that awaited never overwrites what the replacing entry set up.
 
 ## Validation
 
@@ -1173,8 +1175,9 @@ flowchart TD
 ### URLs and images
 
 URLs from specs are untrusted. `JSONRenderURLPolicy` (environment, `.jsonRenderURLPolicy(_:)`) decides each link by
-`Source` (`markdownLink`, links tapped in `Markdown`; `link`, a tapped `Link`; `share`, the URL a `ShareLink` shares;
-`webView`, a link tapped in a `WebView`) as `allow`, `reject` (inert, a warning is logged) or `handled` (the
+`Source` (`markdownLink`, links tapped in `Markdown`; `link`, a tapped `Link`, which `standard` limits to `linkSchemes`,
+`https` and `mailto`; `share`, the URL a `ShareLink` shares; `webView`, a link tapped in a `WebView`) as `allow`,
+`reject` (inert, a warning is logged) or `handled` (the
 host took it). Default: `http`, `https`, `mailto`, case-insensitive. A `ShareLink` asks for `share` when it is drawn (the system sheet
 opens without a callback), so any policy, a closure too, decides it then; only `allow` shares, otherwise the button is
 disabled. Shared text is capped at 4,000 characters, a subject at 200 and a message at 1,000. The explicit `openURL` action is not filtered: a
