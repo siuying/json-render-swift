@@ -78,7 +78,9 @@ A handler only sees navigation that runs as an action. A spec can also change na
 
 ## Links and URLs
 
-`Markdown` links are untrusted input, so every tapped link first goes through the `JSONRenderURLPolicy` in the environment. By default only `http`, `https` and `mailto` links are allowed; anything else (`javascript:`, `file:`, `tel:`, app schemes, relative links) does nothing and logs a warning. An allowed link runs the `openURL` action.
+`Markdown` links and [`Link`](/json-render-swift/screens/components/#link) elements are untrusted input, so every tapped link first goes through the `JSONRenderURLPolicy` in the environment, with its source: `.markdownLink` or `.link`. By default only `http`, `https` and `mailto` links are allowed; anything else (`javascript:`, `file:`, `tel:`, app schemes, relative links) does nothing and logs a warning. An allowed link runs the `openURL` action.
+
+With a scheme-based policy (the default, or `JSONRenderURLPolicy(allowedSchemes:)`), a `Link` whose URL the policy rejects renders disabled before anyone taps it. A custom policy closure may act on the URL when it decides, so it is called only when a link is tapped.
 
 To allow your own scheme too:
 
@@ -88,19 +90,19 @@ JSONRenderView(session: session)
     .jsonRenderURLPolicy(JSONRenderURLPolicy(allowedSchemes: ["https", "myapp"]))
 ```
 
-Or decide each link yourself, for example to route your app's links:
+Or decide each link yourself, for example to route your app's links (`source` tells a `Markdown` link from a `Link`, if you need to):
 
 ```swift
 JSONRenderView(session: session)
     .jsonRenderRegistry(.screen)
     .jsonRenderURLPolicy(JSONRenderURLPolicy { url, source in
-        if source == .markdownLink, url.scheme == "myapp" { router.open(url); return .handled }
+        if url.scheme == "myapp" { router.open(url); return .handled }
         return JSONRenderURLPolicy.standard.decision(for: url, from: source)
     })
 ```
 
 <Aside type="caution" title="The openURL action itself is not filtered">
-The policy applies to `Markdown` links. A `Button` bound to `openURL` passes its `url` param straight to the `openURL` action, which opens any URL that parses, through `FormSession.urlOpener` or else the SwiftUI environment's `openURL`. If generated specs may open links, register an `openURL` handler that checks the URL:
+The policy applies to `Markdown` links and `Link` elements. A `Button` bound to `openURL` passes its `url` param straight to the `openURL` action, which opens any URL that parses, through `FormSession.urlOpener` or else the SwiftUI environment's `openURL`. If generated specs may open links, register an `openURL` handler that checks the URL:
 
 ```swift
 .onJSONRenderAction("openURL") { params, _ in
@@ -110,7 +112,7 @@ The policy applies to `Markdown` links. A `Button` bound to `openURL` passes its
 }
 ```
 
-Markdown links that the policy allows reach the same handler.
+Markdown links and `Link`s that the policy allows reach the same handler.
 </Aside>
 
 ## Remote images
@@ -209,6 +211,25 @@ session.renderLimits.maxElements = 5_000
 ```
 
 [Rendering](/json-render-swift/rendering/#render-limits) explains how elements are counted.
+
+## Streaming
+
+When you assign a stream's partial specs to `session.spec`, set `session.isStreaming` for the length of the stream, and clear it when the stream ends or fails:
+
+```swift
+session.isStreaming = true
+defer { session.isStreaming = false }
+for try await chunk in textStream {
+    let update = try await compiler.push(chunk)
+    session.spec = update.spec
+}
+```
+
+While it is set, no [`appear`](/json-render-swift/actions/#appear-and-disappear) bindings run: the state or the actions an `appear` relies on may not have arrived yet. When it turns `false`, each element with `on.appear` on screen then runs it once, in render order. `disappear` runs only for elements whose `appear` counted. A session that is never marked as streaming runs `appear` as elements show up.
+
+## Lifecycle cascades
+
+An `appear` or `disappear` chain that changes state can make other elements appear or disappear. A change counts as the chain's when it is made in the chain's task or a task inheriting its task-local values (as for [watcher cascades](#watcher-cascades)); the appearances in the second after it belong to the chain's cascade. One cascade runs the same event of one element instance at most 4 times, and at most `renderLimits.maxCascadeRuns` lifecycle events in all; past that nothing more runs in it and a warning is logged once. A change from the user, your app or the stream starts a new cascade.
 
 ## Watcher cascades
 

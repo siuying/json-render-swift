@@ -153,7 +153,7 @@ extension View {
 | Value | Description |
 |---|---|
 | `jsonRenderTheme` | The values behind the screen style tokens: spacing, corner radii and colours. See [JSONRenderTheme](/json-render-swift/api/swift/theme/). |
-| `jsonRenderURLPolicy` | Which links from the spec are used: tapped `Markdown` links (`http`, `https` and `mailto` by default). See [JSONRenderURLPolicy](#jsonrenderurlpolicy). |
+| `jsonRenderURLPolicy` | Which links from the spec are used: tapped `Markdown` links and `Link`s (`http`, `https` and `mailto` by default). See [JSONRenderURLPolicy](#jsonrenderurlpolicy). |
 | `jsonRenderImageBundle` | The bundle the screen `Image` component loads its `name` from (default `Bundle.main`), for assets in a framework or package. Names that look like paths or URLs are refused. |
 | `jsonRenderImagePolicy` | Which `Image` URLs load (`https` by default). See [JSONRenderImagePolicy](#jsonrenderimagepolicy). |
 | `jsonRenderImageLoader` | What fetches the `url` of a screen `Image` once the image policy allows it. See [JSONRenderImageLoader](#jsonrenderimageloader). |
@@ -168,6 +168,7 @@ public struct JSONRenderURLPolicy: Sendable {
         public init(stringLiteral value: String)
         public var description: String { get }   // rawValue
         public static let markdownLink: Self
+        public static let link: Self
     }
     public enum Decision: Sendable, Hashable { case allow, reject, handled }
     public typealias Decide = @MainActor @Sendable (_ url: URL, _ source: Source) -> Decision
@@ -184,7 +185,7 @@ Specs are usually generated, so the URLs in them are untrusted. Before a compone
 
 | Decision | Effect |
 |---|---|
-| `allow` | The URL is used. For a `Markdown` link, the `openURL` action runs with it. |
+| `allow` | The URL is used. For a `Markdown` link or a `Link`, the `openURL` action runs with it. |
 | `reject` | Nothing happens. A warning with the URL's scheme is logged under the `JSONRenderSwiftUI` subsystem. |
 | `handled` | The policy dealt with the URL itself, for example by routing it inside the app. Nothing else happens. |
 
@@ -208,7 +209,7 @@ JSONRenderView(session: session)
     })
 ```
 
-`allowedSchemes` holds the lowercased schemes of a scheme-based policy, and is empty for a policy made with a closure. `Source` tells the policy where the URL came from; `markdownLink` is a link tapped in `Markdown` content, which runs the spec's `openURL` action when allowed. More sources may be added, so check `source` before acting on a URL, and `switch` over sources with a `default`. `Image` URLs never reach this policy: they go through [`JSONRenderImagePolicy`](#jsonrenderimagepolicy). The explicit `openURL` action is not filtered by the policy: a host `openURL` handler or [`FormSession.urlOpener`](/json-render-swift/api/swift/form-session/#properties) decides what it opens. [Hosting screens](/json-render-swift/screens/hosting/) puts the policy together with the other controls a host has over a generated spec.
+`allowedSchemes` holds the lowercased schemes of a scheme-based policy, and is empty for a policy made with a closure. `Source` tells the policy where the URL came from; `markdownLink` is a link tapped in `Markdown` content and `link` a tapped [`Link`](/json-render-swift/screens/components/#link); both run the spec's `openURL` action when allowed. A scheme-based policy also decides, while rendering, which `Link`s are disabled; a policy made with a closure is called only when a link is tapped. More sources may be added, so check `source` before acting on a URL, and `switch` over sources with a `default`. `Image` URLs never reach this policy: they go through [`JSONRenderImagePolicy`](#jsonrenderimagepolicy). The explicit `openURL` action is not filtered by the policy: a host `openURL` handler or [`FormSession.urlOpener`](/json-render-swift/api/swift/form-session/#properties) decides what it opens. [Hosting screens](/json-render-swift/screens/hosting/) puts the policy together with the other controls a host has over a generated spec.
 
 ## JSONRenderImagePolicy
 
@@ -297,7 +298,7 @@ Bounds on how much of a spec a session renders and runs: how many element instan
 | `maxDepth` | 16 | How many levels render, the root's included. |
 | `maxElements` | 10,000 | Element instances that render, counting an element once per place it appears (each `repeat` row, each pushed screen). The same number separately bounds child references that render nothing: a key repeated in one `children` list, a missing key, a reference cycle. |
 | `maxNestedFrames` | 8 | How many `frame` and `aspectRatio` style modifiers apply along one path from the root (screen registry); an element with both counts once. A frame or aspect ratio inside this many is ignored, and logged in DEBUG builds. Only those that apply count: an unset expression, `null` or a value without a valid size or ratio is none. |
-| `maxCascadeRuns` | 1,000 | How many `watch` runs one cascade may start in total. A cascade is everything one change from outside the watchers (user input, a host write, a stream update, an event's chain) sets off: the watchers it triggers, the watchers their changes trigger, and so on, across awaits. Past it no watcher starts in that cascade and a warning is logged once; the next change from outside starts a new cascade. A cascade follows its chain's task as a task-local value: a change a handler makes from `Task.detached`, a dispatch queue, a completion handler or a timer starts a new cascade with a fresh budget. See [Watchers](/json-render-swift/watchers/#cascades). |
+| `maxCascadeRuns` | 1,000 | How many `watch` runs one cascade may start in total. A cascade is everything one change from outside the watchers (user input, a host write, a stream update, an event's chain) sets off: the watchers it triggers, the watchers their changes trigger, and so on, across awaits. Past it no watcher starts in that cascade and a warning is logged once; the next change from outside starts a new cascade. A cascade follows its chain's task as a task-local value: a change a handler makes from `Task.detached`, a dispatch queue, a completion handler or a timer starts a new cascade with a fresh budget. See [Watchers](/json-render-swift/watchers/#cascades). The same number bounds the `appear` and `disappear` runs of one [lifecycle cascade](/json-render-swift/screens/hosting/#lifecycle-cascades). |
 | `standard` | | `RenderLimits()`: the defaults above. |
 
 Elements are counted in render order (depth first, children in order) from the root, hidden ones included. Past a limit the renderer stops descending and draws a placeholder in place of the cut-off children (a caption in DEBUG builds, nothing in release builds), and [`session.isRenderTruncated`](/json-render-swift/api/swift/form-session/#properties) is `true`. Cut-off elements take no part in validation, `submit` or `watch`. Children of a component that doesn't render them don't count.

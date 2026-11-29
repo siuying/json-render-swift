@@ -700,6 +700,48 @@ A container's lifecycle event (`endReached`) runs as a `ContainerChain`: one at 
 newer run supersedes a running one, and it stops once the container's instance leaves the plan or a new root loads.
 Its params resolve against the container's repeat item, like an event's.
 
+### Lifecycle events
+
+Every element a screen registry lays out carries a `LifecycleTrigger` (applied always, so binding an event never
+changes identity; `ContextMenu` and `SwipeActions` never report). While its element binds `appear` or `disappear`,
+the trigger reports its view's `onAppear` and `onDisappear` to the session under the view's own id, with the
+instance's lifetime. The session keeps the shown instances by lifetime id (`ShownInstance`, a set of view ids): the
+first view of a live lifetime runs `appear`, the last one leaving runs `disappear`, so a repeated `onAppear` or a
+second view of one instance counts once. A view that starts showing another lifetime of its instance (a row
+replaced in place) withdraws the old one and reports the new one. A `Sheet` reports from its placeholder only while
+it is presented.
+
+```mermaid
+sequenceDiagram
+  participant V as LifecycleTrigger
+  participant S as FormSession
+  participant C as LifecycleCascade
+  V->>S: instanceAppeared(lifetime, view)
+  S->>S: first view of a live lifetime? counted unless isStreaming
+  S->>C: admit(path, appear) on the next main-actor turn
+  C-->>S: within maxRunsPerInstance and maxCascadeRuns
+  S->>S: actions.run(appear bindings, origin, trigger: path)
+  V->>S: instanceDisappeared(lifetime, view)
+  S->>S: last view gone, appearance counted, same root, view still committed
+  S->>S: actions.run(disappear bindings, outlivesLifetimes origin)
+```
+
+Chains run on the next main-actor turn, after checking that the root generation is the same and the element still
+binds the event; a `disappear` also needs the `JSONRenderView` it appeared in (`jsonRenderViewRegistration`, its
+`ChildPolicyRegistration` id) to still be committed to the session, so a view leaving the screen or swapping sessions
+runs none. Params resolve through `ActionOrigin` like an event's. An `appear` chain stops when its lifetime ends; a
+`disappear` chain's origin has `outlivesLifetimes` set, so after a removal, pop or dismissal it runs with the item's
+last snapshot, and state built-ins with a computed destination stop it.
+
+`isStreaming` (set by the host) defers `appear`: instances shown meanwhile are recorded as not counted, and
+`streamDidEnd()` runs `appear` for those still shown, in plan order. A new root forgets every shown instance.
+
+Loops go through state, so cascades follow state changes: a change made inside a lifecycle chain (task-local
+`LifecycleCascade.current`, inherited by the watcher tasks it starts) records its cascade in
+`recentLifecycleCascade`; a lifecycle event within `attributionWindow` (one second) joins it, and any other change
+clears it. A cascade admits each `(path, event)` `maxRunsPerInstance` (4) times and `maxCascadeRuns` runs in all.
+Rows that mark themselves seen while scrolling are distinct paths, so they never hit the per-instance bound.
+
 ## Validation
 
 Field props `checks: [{ type, args?, message }]`, `validateOn: "change" | "blur" | "submit"` (default `"submit"`) and
@@ -1008,7 +1050,8 @@ component. Components:
 - every forms and chart component, with their forms props;
 - layout: `ScrollView`, `ZStack`, `Grid`/`GridRow` (native SwiftUI grid), `Spacer`, `Card` (`press`),
   `DisclosureGroup` (bindable `isExpanded`);
-- display: `Markdown` (inline; links run the `openURL` action when the `JSONRenderURLPolicy` allows them), `Label`,
+- display: `Markdown` (inline; links run the `openURL` action when the `JSONRenderURLPolicy` allows them), `Link`
+  (the same for one link; disabled when a scheme-based policy rejects its URL), `Label`,
   `Icon`, `Image` (SF Symbol, bundled asset name or `https` URL), `Badge`, `ProgressView`;
 - collections: `List` (`style`, bindable `selection`; `press`, `delete`, `refresh`, `endReached`), `LazyVStack`,
   `LazyHStack` and `LazyVGrid` (fixed `columns` 1 to 6, or adaptive `minColumnWidth`), each with `endReached`;
@@ -1125,7 +1168,7 @@ flowchart TD
 ### URLs and images
 
 URLs from specs are untrusted. `JSONRenderURLPolicy` (environment, `.jsonRenderURLPolicy(_:)`) decides each link by
-`Source` (`markdownLink`, links tapped in `Markdown`) as `allow`, `reject` (inert, a warning is logged) or `handled` (the
+`Source` (`markdownLink`, links tapped in `Markdown`; `link`, a tapped `Link`) as `allow`, `reject` (inert, a warning is logged) or `handled` (the
 host took it). Default: `http`, `https`, `mailto`, case-insensitive. The explicit `openURL` action is not filtered: a
 host handler or `FormSession.urlOpener` decides what it opens. `Source` is an open struct, so more sources can be added;
 `switch` over it with a `default`.

@@ -83,6 +83,15 @@ list's Delete on the trailing edge); `Button`, `Card`, `NavigationLink` and `Lis
 Inside a repeat the menu and swipe buttons resolve `$item` against the row, and they are also the row's
 accessibility actions. See `fixtures/screens/mailbox.json` and the docs' Screens › Lists and Repeat page.
 
+Every screen element except `ContextMenu` and `SwipeActions` takes `on.appear` and `on.disappear`: run when it
+comes on screen and when it leaves (scrolled in or out, `visible` toggled, a tab selected, a screen pushed or popped,
+a sheet presented or dismissed). Use `appear` to load what a screen shows; inside a repeat `$item` and `$index`
+are the row's. Each runs once per appearance, never while `session.isStreaming` is set (the elements on screen
+run theirs when it is cleared), and a cascade budget stops an `appear` that keeps re-showing its own element.
+`Link` (`label`, `url`, `systemImage`, `style` `inline`, `bordered` or `borderedProminent`) opens its URL through
+`JSONRenderURLPolicy` (source `.link`) and the `openURL` action, like a `Markdown` link; a URL the policy can't
+open renders disabled. See `fixtures/screens/help.json` and the docs' Actions page.
+
 Four of the screen fixtures in `fixtures/screens` (`tabbed-app`, `master-detail`, `drilldown`, `feed`):
 
 <p>
@@ -141,7 +150,7 @@ or rebound) lose their validation state; hidden-but-present fields keep it.
 | `FormSession` (`@Observable`, `@MainActor`; also named `JSONRenderSession`) | Owns `store`, `validation`, `actions`. Holds `spec`, `initialState`, `alert`, `confirmation`, `runningActions`. Methods: `validateAll()`, `validate(_:)`, `visibleFields` (one field per repeat item inside a `repeat`), `isRenderTruncated`, `fieldDidBlur(_:)`, `resetForm(statePath:value:)`, `emit(_:from:)`, `perform(_:params:)`, `navigate(_:params:)` (performs a navigation action, for host handlers that intercept one), `resolveConfirmation(_:)`, `hasScreenSemantics`. `validators:` adds custom check types; `screenSemantics: true` gives screen semantics from the start (see below). |
 | `RenderLimits` (`session.renderLimits`) | `maxDepth` (16), `maxElements` (10,000), `maxNestedFrames` (8, applied `frame` and `aspectRatio` modifiers along one path): what is past them isn't rendered, validated or watched; `isRenderTruncated` reports it, DEBUG builds draw a placeholder and every build logs a warning. `maxCascadeRuns` (1,000): watcher runs one change can set off in total. |
 | `JSONRenderTheme`, `TokenValues`, `SpacingToken`, `CornerRadiusToken`, `ColorToken`, `BorderWidthToken`, `ShadowToken` | The values of the screen style tokens (spacing, corner radii, colours, border widths and shadows); install with `.jsonRenderTheme(_:)`, read with `@Environment(\.jsonRenderTheme)`. |
-| `JSONRenderURLPolicy` | Decides what happens to links tapped in `Markdown` (default: `http`, `https`, `mailto` only); install with `.jsonRenderURLPolicy(_:)`. The `openURL` action itself is not filtered: override it with a handler. |
+| `JSONRenderURLPolicy` | Decides what happens to links tapped in `Markdown` and `Link` (default: `http`, `https`, `mailto` only); install with `.jsonRenderURLPolicy(_:)`. The `openURL` action itself is not filtered: override it with a handler. |
 | `JSONRenderImagePolicy` | Decides which `Image` URLs load (default: `https` only; `allowedHosts` limits the hosts); install with `.jsonRenderImagePolicy(_:)`. Also applied to every redirect the built-in loader follows. |
 | `JSONRenderImageLoader` | Fetches the bytes of an allowed `Image` `url`; install with `.jsonRenderImageLoader(_:)`. `.default` uses its own `URLSession` (no cookies or credentials, its own 20 MB memory cache, 15 s request timeout, 10 MB per image); `.disabled` loads nothing. The renderer loads four images at a time, gives up after the loader's `timeout` (20 s), refuses images over 40 megapixels, decodes at the displayed size (at most 2,048 pixels, about 16 MB per image) and shares no decoded images between views. |
 | `.jsonRenderImageBundle(_:)` | The bundle `Image` looks up named images in (the main bundle by default). `Image` never loads files. |

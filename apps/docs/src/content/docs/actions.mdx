@@ -52,10 +52,54 @@ The screen catalog adds events on these components:
 | `List` | `press`, `longPress`, `delete`, `refresh`, `endReached` | A row is tapped; a row is held down; a row is swiped to delete; the list is pulled to refresh; the last row appears ([Lists and Repeat](/json-render-swift/screens/lists/)). |
 | `LazyVStack`, `LazyHStack`, `LazyVGrid` | `endReached` | The last row, item or cell appears. |
 | `NavigationLink` | `press`, `longPress` | The link is tapped, before it pushes its route; the link is held down (nothing is pushed). |
+| Every component except `ContextMenu` and `SwipeActions` | `appear`, `disappear` | It comes on screen; it leaves the screen ([Appear and disappear](#appear-and-disappear)). |
 
 A long press waits half a second, plays a light haptic and is also a "Long press" accessibility action. For more than one action on an item, use a [`ContextMenu`](/json-render-swift/screens/components/#contextmenu) or, on `List` rows, [`SwipeActions`](/json-render-swift/screens/components/#swipeactions): their children are ordinary `Button`s with `on.press`, and inside a repeat they resolve `$item` and `$index` against the row.
 
-Other containers and display components emit no events. `validateSwiftUISpec` warns about bindings for events a component never emits.
+Apart from `appear` and `disappear`, other containers and display components emit no events. `validateSwiftUISpec` warns about bindings for events a component never emits.
+
+### Appear and disappear
+
+In the screen catalog, every element that is laid out (all components except `ContextMenu` and `SwipeActions`) can run actions when it comes on screen (`appear`) and when it leaves (`disappear`). Use them to load what a screen shows when it opens, to mark an item as seen, or to record a screen view:
+
+{/* spec-check: catalog=swiftui-screen */}
+```json
+{
+  "type": "ScrollView",
+  "props": {},
+  "on": {
+    "appear": [
+      { "action": "setState", "params": { "statePath": "/orders/loading", "value": true } },
+      { "action": "loadOrders" }
+    ]
+  },
+  "children": ["spinner", "orders"]
+}
+```
+
+The `loadOrders` handler fetches the orders, writes them to state and sets `/orders/loading` back to `false`; a `ProgressView` with `"visible": { "$state": "/orders/loading" }` shows in the meantime. Things the user decides (submitting, deleting, navigating, an alert) belong on a `Button`'s `press`, not on `appear`. The validator warns about `push`, `present`, `showAlert`, `openURL`, `submit` and the other navigation actions in `appear` or `disappear`.
+
+When they run:
+
+| Situation | What runs |
+|---|---|
+| The screen first renders | `appear` of every element on screen, once. Re-renders, state changes and SwiftUI calling `onAppear` again without an `onDisappear` don't run it again. |
+| `visible` turns false, then true | `disappear`, then `appear`. |
+| Rows of a `repeat` | Each row's own `appear` and `disappear`, with `$item` and `$index` resolving to that row. In a `List`, a lazy stack or a `LazyVGrid`, rows appear as they scroll in and disappear as they scroll out. |
+| A `Tab` is selected | The new tab's `appear` and the old tab's `disappear`. |
+| A screen is pushed | The pushed `NavigationDestination`'s `appear`, with its `params`; the screen under it may get `disappear` (SwiftUI decides). Popping it runs its `disappear`. |
+| A `Sheet` is presented or dismissed | The sheet's `appear` or `disappear`, and those of its content. Not when its parent appears: an unpresented sheet isn't on screen. |
+| Elements cut off by the [render limits](/json-render-swift/screens/hosting/#render-limits) | Nothing: they never render. |
+| A spec is streaming in | Nothing, while the host has [`session.isStreaming`](/json-render-swift/screens/hosting/#streaming) set. When it clears the flag, the elements on screen then run `appear`, in render order. An element that came and went during the stream runs neither. |
+
+`disappear` still runs when its element's row was removed, its screen popped or its sheet dismissed. Its `$item` and `$index` params then resolve to the item's last value and index, host actions and writes to literal paths run, and a state action whose path is an expression (`{ "$item": "seen" }`) stops the chain, as for a chain whose own action removed its row ([Lists and Repeat](/json-render-swift/screens/lists/)). An `appear` chain stops once its element's row is removed or its screen popped. Nothing runs:
+
+- for an element the spec no longer has, or that no longer binds the event,
+- after the session loads a spec with another root,
+- when the whole `JSONRenderView` leaves the screen or is given another session. When it comes back, `appear` runs again.
+
+An `appear` that writes state can cause more appearances: it hides its own element and a `disappear` shows it again, or it adds a row that appears and adds another. Each appearance caused by a lifecycle chain's state change (within a second of it) belongs to that chain's cascade, and one cascade runs the same event of the same element instance at most 4 times and at most `renderLimits.maxCascadeRuns` lifecycle events in all. Past that nothing more runs for it and a warning is logged once; the next change from the user or the app starts a new cascade. Rows that mark themselves seen while the user scrolls are each their own instance and never reach the limit. The validator warns about an `appear` or `disappear` that writes, at a literal path, state its own element's `visible` reads.
+
 
 ## Binding format
 
@@ -185,7 +229,7 @@ Sets `session.alert`, which `JSONRenderView` presents as an alert with an OK but
 
 Opens `url` with the SwiftUI `openURL` environment action of the `JSONRenderView`. A missing or unparsable `url`, or a session that isn't rendered by a `JSONRenderView`, logs a warning and does nothing.
 
-Register a handler named `showAlert` or `openURL` to replace the built-in behaviour, for example to open links in an in-app browser. The `openURL` action isn't filtered by [`JSONRenderURLPolicy`](/json-render-swift/screens/hosting/#links-and-urls), which applies to links tapped in `Markdown` content; a handler is the place to restrict what the action opens.
+Register a handler named `showAlert` or `openURL` to replace the built-in behaviour, for example to open links in an in-app browser. A tapped `Markdown` link and a tapped [`Link`](/json-render-swift/screens/components/#link) run this action too, after [`JSONRenderURLPolicy`](/json-render-swift/screens/hosting/#links-and-urls) allowed their URL. The `openURL` action itself isn't filtered by the policy; a handler is the place to restrict what the action opens.
 
 ### Navigation actions
 
