@@ -42,7 +42,7 @@ not copied:
   four `chart-*` chart examples) and `registration.jsonl`.
 - `../fixtures/pdf`: seven document specs (including the fillable `application-form` and the `sales-report` charts), plus
   `statement.jsonl` and `application-form.jsonl`. `reference/` is excluded.
-- `../fixtures/screens`: the fourteen screen specs and their seven recorded streams (`dashboard`,
+- `../fixtures/screens`: the fifteen screen specs and their seven recorded streams (`dashboard`,
   `tabbed-app`, `master-detail`, `drilldown`, `settings-flow`, `feed`, `todos`).
 
 All three folders are copied flat into the app bundle, so their file names must stay unique across
@@ -221,8 +221,9 @@ log. State actions (`setState`, `pushState`, `removeState`) run inside the scree
 shows their effect.
 
 Examples (Examples menu or `-screen-example <id>`): `dashboard`, `profile`, `onboarding`,
-`settings`, `feed`, `gallery`, `todos`, `inbox`, `contacts`, `delivery` (animation), and the four apps `tabbed-app`,
-`master-detail`, `drilldown` and `settings-flow`, which run full screen.
+`settings`, `feed`, `gallery`, `todos`, `inbox`, `contacts`, `delivery` (animation), and the five apps `tabbed-app`,
+`master-detail`, `drilldown`, `settings-flow` and `mailbox` (swipe actions, context menu, long press), which run full
+screen.
 
 ![Screens mode](../docs/screenshots/screens-mode-empty.png)
 ![Replaying the dashboard stream](../docs/screenshots/screens-mode-streaming.png)
@@ -236,7 +237,7 @@ Examples (Examples menu or `-screen-example <id>`): `dashboard`, `profile`, `onb
 | `-mode form\|document\|screen` | Initial mode (default `form`) |
 | `-example <id>` | Load form `registration`, `event-rsvp`, `feedback-survey`, `shipping-address`, `sales-review`, `chart-data-options`, `chart-interactions`, `chart-composition` or `chart-live` |
 | `-pdf-example <id>` | Load document `invoice`, `report`, `resume`, `letter`, `statement`, `sales-report` or `application-form` |
-| `-screen-example <id>` | Load screen `dashboard`, `profile`, `onboarding`, `settings`, `feed`, `gallery`, `todos`, `inbox`, `contacts`, `delivery`, `tabbed-app`, `master-detail`, `drilldown` or `settings-flow` (the last four run full screen) |
+| `-screen-example <id>` | Load screen `dashboard`, `profile`, `onboarding`, `settings`, `feed`, `gallery`, `todos`, `inbox`, `contacts`, `delivery`, `tabbed-app`, `master-detail`, `drilldown`, `settings-flow` or `mailbox` (the last five run full screen) |
 | `-replay [id]` | Play a recorded stream of the initial mode (default: the first; documents also have `application-form`; screens: `dashboard` (default), `tabbed-app`, `master-detail`, `drilldown`, `settings-flow`, `feed`, `todos`) |
 | `-tab ui\|json\|jsonl\|log` | Initial tab of the initial mode (`log`: screens) |
 | `-inline` | Screens: don't run a screen with its own navigation full screen; the workspace shows its "Run full screen" card |
@@ -491,7 +492,7 @@ the same code path with `ReplayStream` as the text source.
     nor lets a second load of the list start.
   - `submit`, `signOut`, `refresh`, `log` and `openURL` reach the action log; only URLs the policy
     allows open; a rejected Markdown link is logged. A new screen starts a new log.
-  - Exactly `tabbed-app`, `master-detail`, `drilldown` and `settings-flow` bring their own
+  - Exactly `tabbed-app`, `master-detail`, `drilldown`, `settings-flow` and `mailbox` bring their own
     navigation; loading or replaying one opens the runner, `-inline` doesn't, clearing closes it.
     A replay going `TabView` → `VStack` → `TabView` ends with the runner open; one ending on the
     `VStack` keeps it open too, until Close.
@@ -513,7 +514,7 @@ app, which runs full screen, and switches tabs, pushes a shelf and goes back, se
 button, opens the compose sheet, types a note and saves it (the `submit` with the note reaches the
 log, the sheet closes), then closes the runner and reopens it from the "Run full screen" card; and
 in `settings-flow` pushes the account screen, edits the name, saves (submit, then pop) and confirms a
-sign out (both in the log); and in `delivery` turns the details Toggle on and off (the card appears and goes) and steps the bag count. With streams from `JSONRENDER_REPLAY_JSONL`, it checks that a root going
+sign out (both in the log); and in `delivery` turns the details Toggle on and off (the card appears and goes) and steps the bag count; and in `mailbox` swipes a row right to pin it, swipes one left to Delete and Archive it (the list's Delete beside the row's Archive), holds a pinned row and picks Unpin from its context menu, and holds the Compose button (its `longPress` runs, its `press` doesn't). With streams from `JSONRENDER_REPLAY_JSONL`, it checks that a root going
 `TabView` → `VStack` → `TabView` leaves the runner open on the tab app, that a run ending on a
 `VStack` shows it in the runner until Close (then in the canvas), and that a stream's error and
 validation issues show (and dismiss) in the runner. `NavigationUITests` launches it with a screen spec in

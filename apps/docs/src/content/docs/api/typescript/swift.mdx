@@ -535,6 +535,7 @@ Input that isn't an object with an `elements` object returns one `schema` error 
 | `duplicate_field_name`, `invalid_field_name`, `reserved_value`, `duplicate_option` | error | 4 | `pdfCatalog` only. See [Fillable forms](/json-render-swift/pdf/forms/#validation). |
 | `repeated_field_name`, `invalid_option_value` | warning | 4 | `pdfCatalog` only. |
 | `navigation` | warning, error | 5 | Catalogs with `NavigationStack` only. See [Navigation checks](#navigation-checks). |
+| `interaction` | warning, error | 5 | Catalogs with `ContextMenu` and `SwipeActions` only. See [Context menu and swipe checks](#context-menu-and-swipe-checks). |
 
 Core's `orphaned_element` never occurs, because orphan checking is off.
 
@@ -555,6 +556,19 @@ For a catalog whose components include `NavigationStack`, the validator reports 
 | `.../params/sheet` | A `present` or `dismiss` names a `sheet` that isn't a `Sheet`. |
 
 A target named by a literal key (`stack`, `tabView`) is checked against that element only; otherwise against the whole spec. Bindings are checked in `on` and `watch`, follow-ups (`onSuccess`, `onError`) included. Params written as expressions aren't checked.
+
+### Context menu and swipe checks
+
+A `ContextMenu` or `SwipeActions` element is attached to its parent rather than laid out, so where it sits decides whether it shows. The validator reports misplaced ones with code `interaction`.
+
+| Path | Severity | Reported when |
+|---|---|---|
+| `/elements/<swipe>` | error | A `SwipeActions` whose parent is not a `List` row (a child of a `List`, or of a `Section` in one). |
+| `/elements/<attachment>/children/<i>` | error | A `ContextMenu` child that isn't a `Button` or `Divider`, or a `SwipeActions` child that isn't a `Button`. |
+| `/elements/<attachment>` | error | The parent's type has no children (e.g. `Text`), so the attachment is never shown. |
+| `/elements/<key>/on/longPress` | error | `on.longPress` on an element with a `ContextMenu` child, or on a `List` whose rows have one. |
+| `/elements/<key>/on/longPress` | warning | `on.longPress` on a `Button` in a `ToolbarItem`, `Menu`, `ContextMenu` or `SwipeActions`, where holding it runs `on.press`. |
+| `/elements/<attachment>` | warning | A second `ContextMenu`, or a second `SwipeActions` for the same edge, on one element (the first is used), or an attachment no element lists. |
 
 ```ts
 const report = validateSpecForCatalog(catalog, {

@@ -71,6 +71,12 @@ after the screen renders animate: never the first render, a streaming spec, typi
 Motion turns the curves off and the transitions into fades. A host write wrapped in `withAnimation` animates
 too. See `fixtures/screens/delivery.json` and the docs' Screens › Animation page.
 
+Items can have more than one action. A `ContextMenu` child (Buttons and Dividers) is the parent's menu, shown
+when it is held down; `SwipeActions` children of a `List` row add leading or trailing swipe buttons (after the
+list's Delete on the trailing edge); `Button`, `Card`, `NavigationLink` and `List` rows take `on.longPress`.
+Inside a repeat the menu and swipe buttons resolve `$item` against the row, and they are also the row's
+accessibility actions. See `fixtures/screens/mailbox.json` and the docs' Screens › Lists and Repeat page.
+
 Four of the screen fixtures in `fixtures/screens` (`tabbed-app`, `master-detail`, `drilldown`, `feed`):
 
 <p>

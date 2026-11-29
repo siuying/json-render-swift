@@ -44,6 +44,7 @@ Contents: [Overview](#overview) · [Spec model](#spec-model) · [Expressions and
 | `src/screen-schema.ts` | screen prompt template, rules and JSONL example |
 | `src/screen-navigation.ts` | app-structure components (stack, tabs, split view, sheet, toolbar, menu) and the screen actions |
 | `src/navigation-validate.ts` | navigation warnings (code `navigation`) for the screen catalog |
+| `src/interaction-validate.ts` | context menu, swipe action and long press placement (code `interaction`) for the screen catalog |
 | `src/prompt-sections.ts`, `src/prompt-format.ts` | prompt sections and prop formatting shared by the templates |
 | `src/pdf.ts`, `src/pdf-forms.ts`, `src/pdf-forms-validate.ts` | PDF schema and catalog (upstream `@json-render/react-pdf` definitions) and its form-field checks |
 | `src/validate.ts` | catalog-generic spec validation and autofix; lists every issue `code` |
@@ -897,6 +898,18 @@ code `navigation`: as errors (`valid: false`) a push or link naming a literal st
   `endReached`. Sheets hang off the parent's background; toolbar items go in the parent's `.toolbar` (a
   `NavigationStack` and a `Sheet` put theirs inside the navigation they create). `Sheet.style` is `sheet`,
   `fullScreenCover` (iOS) or `popover`; `detents` apply on iOS.
+- `ContextMenu` and `SwipeActions` children are attachments too. They are planned like any child, so inside a repeat
+  their buttons are planned per item and resolve `$item` and `$index` against the row. `AttachedChildren` gives an
+  element its first `ContextMenu` as `.contextMenu`; a `List` row's element is skipped there (the env value
+  `jsonRenderListRowPath` names it) and `ListRowModifier` attaches the menu around the whole row instead, with the
+  row's swipe groups (`InteractionAttachments`: the first group per edge). Both edges always get a `.swipeActions`
+  (empty when unused); the trailing one holds the list's Delete first, then the group's buttons. Menu and swipe items
+  are not rendered as elements: `AttachedButton` resolves each visible `Button` (and `Divider`) into a plain SwiftUI
+  `Button` with a `ComponentContext` to dispatch `press` from, because on iOS a button wrapped in an element's
+  modifiers shows in a swipe action or menu but never runs. The same buttons are the parent's
+  `accessibilityActions`. `longPress` (`LongPressAction`) is a simultaneous `LongPressGesture` with a light haptic and
+  a "Long press" accessibility action; a `LongPressGate` makes the tap that ends the hold run nothing. Toolbar items
+  become system bar buttons, which ignore the gesture.
 - Presentation content (a pushed destination, a sheet, a tab) resets the `jsonRenderInsideForm` and list-row
   environment.
 - The session's alerts and confirmations are presented by one presenter, chosen by one rule

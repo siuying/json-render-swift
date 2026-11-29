@@ -47,10 +47,13 @@ The screen catalog adds events on these components:
 
 | Component | Events | When |
 |---|---|---|
-| `Card` | `press` | The card is tapped. |
-| `List` | `press`, `delete`, `refresh`, `endReached` | A row is tapped; a row is swiped to delete; the list is pulled to refresh; the last row appears ([Lists and Repeat](/json-render-swift/screens/lists/)). |
+| `Button` | `longPress` | The button is held down. The tap that ends the hold doesn't run `press`. |
+| `Card` | `press`, `longPress` | The card is tapped; the card is held down. |
+| `List` | `press`, `longPress`, `delete`, `refresh`, `endReached` | A row is tapped; a row is held down; a row is swiped to delete; the list is pulled to refresh; the last row appears ([Lists and Repeat](/json-render-swift/screens/lists/)). |
 | `LazyVStack`, `LazyHStack`, `LazyVGrid` | `endReached` | The last row, item or cell appears. |
-| `NavigationLink` | `press` | The link is tapped, before it pushes its route. |
+| `NavigationLink` | `press`, `longPress` | The link is tapped, before it pushes its route; the link is held down (nothing is pushed). |
+
+A long press waits half a second, plays a light haptic and is also a "Long press" accessibility action. For more than one action on an item, use a [`ContextMenu`](/json-render-swift/screens/components/#contextmenu) or, on `List` rows, [`SwipeActions`](/json-render-swift/screens/components/#swipeactions): their children are ordinary `Button`s with `on.press`, and inside a repeat they resolve `$item` and `$index` against the row.
 
 Other containers and display components emit no events. `validateSwiftUISpec` warns about bindings for events a component never emits.
 
