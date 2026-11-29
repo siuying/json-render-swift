@@ -200,6 +200,20 @@ public final class FormSession {
     @ObservationIgnored var containerTasks: [ContainerChain: ChainTask] = [:]
     /// The last child each container ran `endReached` for.
     @ObservationIgnored var endReachedTokens: [InstancePath: EndReachedToken] = [:]
+    /// The instances with lifecycle bindings on screen now, by lifetime id (``instanceAppeared(key:lifetime:view:dialogRoot:renderView:)``).
+    @ObservationIgnored var shownInstances: [UInt64: ShownInstance] = [:]
+    /// The cascade of the last state change, when a lifecycle chain made it, and when
+    /// (``LifecycleCascade``).
+    @ObservationIgnored var recentLifecycleCascade: (cascade: LifecycleCascade, at: ContinuousClock.Instant)?
+
+    /// Whether the spec is still streaming in. Set it while you assign a stream's partial specs
+    /// and clear it when the stream ends (or fails): meanwhile no `appear` bindings run, since the
+    /// state or the elements they rely on may not have arrived yet. When it turns `false`, every
+    /// element with `on.appear` that is on screen then runs it, in render order; one that came and
+    /// went during the stream runs neither `appear` nor `disappear`. `false` by default.
+    @ObservationIgnored public var isStreaming = false {
+        didSet { if oldValue, !isStreaming { streamDidEnd() } }
+    }
     @ObservationIgnored var renderPlanCache: RenderPlan?
     /// ``RenderPlan/repeatSources`` by pointer, for the plan of ``planRevision``.
     @ObservationIgnored var repeatSourceIndexCache: (revision: Int, index: PointerIndex<Int>)?
@@ -222,6 +236,11 @@ public final class FormSession {
     /// Watchers and watch entries watcher dispatch looked at (instrumentation for the scaling
     /// tests, DEBUG builds only).
     @ObservationIgnored var watcherDispatchSteps = 0
+    /// Lifecycle events asked for, runs started (element key, event, instance path) and runs
+    /// refused by their cascade (``LifecycleCascade``; instrumentation for tests).
+    @ObservationIgnored var lifecycleEventsRequested = 0
+    @ObservationIgnored var lifecycleRuns: [(key: String, event: String, path: InstancePath)] = []
+    @ObservationIgnored var refusedLifecycleRuns = 0
     /// Cascades that ran out of watcher runs (``RenderLimits/maxCascadeRuns``; instrumentation for
     /// tests, DEBUG builds only).
     @ObservationIgnored var exhaustedCascades = 0
@@ -280,6 +299,7 @@ public final class FormSession {
             cancelWatchers { _ in true }
             cancelContainerChains { _ in true }
             endReachedTokens = [:]
+            forgetShownInstances()
             initialState = newSeed
             validation.reset()
             validation.removeRecords { key in
@@ -464,6 +484,7 @@ public final class FormSession {
     /// repeated array) re-plans first, so validation and watchers see the new items.
     private func stateDidChange(_ change: StateStore.Change) {
         guard spec != nil else { return }
+        noteLifecycleCause()
         // Lifetimes ended while reconciling with this change are ended by its commit.
         let outer = localValues.endingCommit
         localValues.endingCommit = change.commit

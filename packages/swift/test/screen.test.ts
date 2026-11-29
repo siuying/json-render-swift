@@ -7,6 +7,7 @@ import type { Spec } from "@json-render/core";
 import {
   catalog,
   colorTokens,
+  lifecycleEvents,
   componentDefinitions,
   cornerRadiusTokens,
   screenBindableProps,
@@ -28,7 +29,7 @@ const screenFixtures = readdirSync(screensDir)
   .filter((file) => file.endsWith(".json"))
   .sort();
 /** Actions the fixtures leave to the host app. */
-const hostActions = ["signOut", "loadMore", "refreshInbox", "openAlbum"];
+const hostActions = ["signOut", "loadMore", "refreshInbox", "openAlbum", "loadArticles"];
 
 const NEW_COMPONENTS = [
   "NavigationStack",
@@ -50,6 +51,7 @@ const NEW_COMPONENTS = [
   "Card",
   "DisclosureGroup",
   "Markdown",
+  "Link",
   "Label",
   "Icon",
   "Image",
@@ -93,7 +95,7 @@ describe("screen catalog", () => {
     const forms = Object.fromEntries(
       componentContracts(componentDefinitions, {}).map((c) => [c.name, c]),
     );
-    const screens = componentContracts(screenComponentDefinitions, {}, modifiers);
+    const screens = componentContracts(screenComponentDefinitions, {}, modifiers, new Set(lifecycleEvents));
     const changed: Record<string, string[]> = {
       Text: ["weight", "alignment", "lineLimit", "contentTransition", "-color"],
       Button: ["fullWidth", "tint"],
@@ -321,9 +323,11 @@ describe("repeat", () => {
   });
 
   it("collections declare their events and the List selection binding", () => {
-    expect(screenComponentDefinitions.List.events).toEqual(["press", "longPress", "delete", "refresh", "endReached"]);
+    expect(screenComponentDefinitions.List.events).toEqual([
+      "press", "longPress", "delete", "refresh", "endReached", "appear", "disappear",
+    ]);
     for (const name of ["LazyVStack", "LazyHStack", "LazyVGrid"] as const) {
-      expect(screenComponentDefinitions[name].events).toEqual(["endReached"]);
+      expect(screenComponentDefinitions[name].events).toEqual(["endReached", "appear", "disappear"]);
     }
     expect(screenBindableProps.List).toEqual(["selection"]);
   });

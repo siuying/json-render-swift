@@ -24,7 +24,7 @@ struct ScreenModeTests {
     }
 
     @Test func everyExampleIsBundledAndValidatesAgainstTheScreenCatalog() async throws {
-        #expect(ExampleSpec.screens.count == 15)
+        #expect(ExampleSpec.screens.count == 16)
         let bridge = try JSONRenderBridge()
         let controller = makeController()
         for example in ExampleSpec.screens {

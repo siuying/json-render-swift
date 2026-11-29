@@ -34,9 +34,9 @@ describe("long press, context menus and swipe actions", () => {
       expect(screenCatalog.componentNames).toContain(name);
       expect(catalog.componentNames).not.toContain(name);
     }
-    expect(screenComponentDefinitions.Button.events).toEqual(["press", "longPress"]);
-    expect(screenComponentDefinitions.Card.events).toEqual(["press", "longPress"]);
-    expect(screenComponentDefinitions.NavigationLink.events).toEqual(["press", "longPress"]);
+    expect(screenComponentDefinitions.Button.events).toEqual(["press", "longPress", "appear", "disappear"]);
+    expect(screenComponentDefinitions.Card.events).toEqual(["press", "longPress", "appear", "disappear"]);
+    expect(screenComponentDefinitions.NavigationLink.events).toEqual(["press", "longPress", "appear", "disappear"]);
     expect(screenComponentDefinitions.List.events).toContain("longPress");
   });
 

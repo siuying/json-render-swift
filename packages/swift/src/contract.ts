@@ -108,12 +108,14 @@ export function objectPropContract(name: string, schema: unknown): ObjectPropCon
 
 /**
  * The contract of every component in `definitions`. Props named in `omit` (the screen
- * catalog's style modifiers, described once) are left out of `props` but kept in `sampleProps`.
+ * catalog's style modifiers, described once) are left out of `props` but kept in `sampleProps`;
+ * events named in `omitEvents` (the screen catalog's lifecycle events) are left out of `events`.
  */
 export function componentContracts(
   definitions: Record<string, ComponentDefinition>,
   bindable: Partial<Record<string, string[]>>,
   omit: ReadonlySet<string> = new Set(),
+  omitEvents: ReadonlySet<string> = new Set(),
 ): ComponentContract[] {
   return Object.entries(definitions).map(([name, definition]) => {
     const props = Object.entries(shape(definition.props))
@@ -130,7 +132,7 @@ export function componentContracts(
     return {
       name,
       props,
-      events: definition.events ?? [],
+      events: (definition.events ?? []).filter((event) => !omitEvents.has(event)),
       acceptsChildren: (definition.slots?.length ?? 0) > 0,
       bindable: bound,
       sampleProps: { ...samples, ...example },

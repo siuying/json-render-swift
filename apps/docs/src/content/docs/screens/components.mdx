@@ -1,11 +1,11 @@
 ---
 title: Screen Components
-description: Props, events and rendering of the swiftui-screen components - NavigationStack, TabView, NavigationSplitView, Sheet, toolbars, ScrollView, stacks, Grid, Card, DisclosureGroup, List, lazy stacks, LazyVGrid, Text, Markdown, Label, Icon, Image, Badge, ProgressView, Button, ContextMenu and SwipeActions.
+description: Props, events and rendering of the swiftui-screen components - NavigationStack, TabView, NavigationSplitView, Sheet, toolbars, ScrollView, stacks, Grid, Card, DisclosureGroup, List, lazy stacks, LazyVGrid, Text, Markdown, Link, Label, Icon, Image, Badge, ProgressView, Button, ContextMenu and SwipeActions.
 ---
 
 import ComponentTable from "../../../components/ComponentTable.astro";
 
-Each component below is rendered by `ComponentRegistry.screen`. Every component also accepts the [style modifiers](/json-render-swift/screens/styling/) (`padding`, `frame`, `background`, …), which are left out of the tables. Spacing props take a spacing token (`"none"`, `"xs"`, `"sm"`, `"md"`, `"lg"`, `"xl"`) or a number of points.
+Each component below is rendered by `ComponentRegistry.screen`. Every component also accepts the [style modifiers](/json-render-swift/screens/styling/) (`padding`, `frame`, `background`, …), which are left out of the tables. Every component except `ContextMenu` and `SwipeActions` also emits the [`appear` and `disappear` events](/json-render-swift/actions/#appear-and-disappear), which are left out of the event lists too. Spacing props take a spacing token (`"none"`, `"xs"`, `"sm"`, `"md"`, `"lg"`, `"xl"`) or a number of points.
 
 ## App structure
 
@@ -200,6 +200,25 @@ JSONRenderView(session: session)
     .jsonRenderRegistry(.screen)
     .jsonRenderURLPolicy(JSONRenderURLPolicy(allowedSchemes: ["https", "myapp"]))
 ```
+
+### Link
+
+<ComponentTable catalog="swiftui-screen" name="Link" />
+
+A tappable link that opens `url`: the label (after the SF Symbol `systemImage`, when set) as tinted text with `style` `"inline"` (the default), or as a button with `"bordered"` or `"borderedProminent"`. Use it for a link on its own line, such as terms, a help page or a support address; a link inside a sentence is a `Markdown` link.
+
+```json
+{
+  "type": "Link",
+  "props": { "label": "Terms of service", "url": "https://example.com/terms", "systemImage": "doc.text" }
+}
+```
+
+A tap works like a tapped `Markdown` link. The URL goes through the environment's [`JSONRenderURLPolicy`](/json-render-swift/api/swift/json-render-view/#jsonrenderurlpolicy) with the source `.link`, and an allowed URL runs the `openURL` action, so a host `openURL` handler or `FormSession.urlOpener` decides what opens. With the default policy, `http`, `https` and `mailto` URLs are allowed.
+
+A `url` that is missing, isn't an absolute URL, is longer than 2,048 bytes, or has a scheme the policy doesn't allow renders disabled: an inline link as plain secondary text, a button style as a disabled button. Nothing opens and nothing fails. A custom policy (`JSONRenderURLPolicy { url, source in … }`) can act on a URL when it decides, so it is asked only when the link is tapped; until then the link looks enabled.
+
+VoiceOver reads a link as a link, not a button, with a hint saying where it goes ("Opens example.com", "Writes an email to help@example.com"). The validator warns about a literal `url` that isn't `https` or `mailto`.
 
 ### Label
 

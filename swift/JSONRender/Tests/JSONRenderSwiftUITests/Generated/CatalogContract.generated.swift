@@ -286,7 +286,8 @@ enum GeneratedContract {
         ),
     ]
 
-    /// The `swiftui-screen` catalog, without the style modifiers every component also accepts.
+    /// The `swiftui-screen` catalog, without the style modifiers every component also accepts
+    /// and the lifecycle events every component but `lifecycleExceptions` also emits.
     static let screen: [String: ComponentContract] = [
         "NavigationStack": ComponentContract(
             props: [
@@ -518,6 +519,17 @@ enum GeneratedContract {
             props: [
                 "content": [],
                 "style": ["largeTitle", "title", "title2", "headline", "subheadline", "body", "callout", "caption", "footnote"],
+            ],
+            events: [],
+            acceptsChildren: false,
+            bindable: []
+        ),
+        "Link": ComponentContract(
+            props: [
+                "label": [],
+                "url": [],
+                "systemImage": [],
+                "style": ["inline", "bordered", "borderedProminent"],
             ],
             events: [],
             acceptsChildren: false,
@@ -834,6 +846,12 @@ enum GeneratedContract {
         ),
     ]
 
+    /// The lifecycle events of the screen components.
+    static let lifecycleEvents: [String] = ["appear", "disappear"]
+
+    /// The screen components without lifecycle events.
+    static let lifecycleExceptions: Set<String> = ["ContextMenu", "SwipeActions"]
+
     /// The screen style modifier props, in application order.
     static let styleModifierOrder: [String] = ["padding", "aspectRatio", "frame", "background", "border", "cornerRadius", "shadow", "offset", "foreground", "opacity", "accessibilityLabel", "accessibilityHidden", "animation", "transition"]
 
@@ -961,6 +979,7 @@ enum GeneratedContract {
         "LazyVGrid": "{\"columns\":2,\"minColumnWidth\":1,\"spacing\":\"md\",\"alignment\":\"leading\"}",
         "Text": "{\"content\":\"Welcome back\",\"style\":\"title\",\"weight\":\"bold\",\"alignment\":\"leading\",\"lineLimit\":1,\"contentTransition\":\"numericText\",\"foreground\":\"primary\"}",
         "Markdown": "{\"content\":\"By continuing you accept the [terms](https://example.com/terms).\",\"style\":\"footnote\"}",
+        "Link": "{\"label\":\"Terms of service\",\"url\":\"https://example.com/terms\",\"systemImage\":\"doc.text\",\"style\":\"inline\"}",
         "Label": "{\"title\":\"Free delivery\",\"systemImage\":\"shippingbox\",\"style\":\"largeTitle\"}",
         "Icon": "{\"name\":\"checkmark.circle.fill\",\"style\":\"title\",\"foreground\":\"success\"}",
         "Image": "{\"systemName\":\"photo\",\"name\":\"Sample\",\"url\":\"Sample\",\"contentMode\":\"fit\",\"frame\":{\"maxWidth\":80,\"maxHeight\":80}}",

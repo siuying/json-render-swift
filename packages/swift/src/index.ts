@@ -41,6 +41,7 @@ export {
 export {
   screenComponentDefinitions,
   screenBindableProps,
+  lifecycleEvents,
   type ScreenComponentName,
 } from "./screen-catalog";
 export {

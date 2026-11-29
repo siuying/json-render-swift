@@ -6,6 +6,7 @@ import {
 import type { Catalog, Spec, UIElement } from "@json-render/core";
 import type { z } from "zod";
 import { hasInteractions, interactionIssues } from "./interaction-validate";
+import { lifecycleIssues } from "./lifecycle-validate";
 import { hasNavigation, navigationIssues } from "./navigation-validate";
 import { hasPdfFormFields } from "./pdf-forms";
 import { pdfFormFieldIssues } from "./pdf-forms-validate";
@@ -18,7 +19,7 @@ export interface SwiftUISpecIssue {
   /**
    * core SpecIssue code, or "schema" | "props" | "expression" | "unsupported_expression" |
    * "unknown_prop" | "unknown_event" | "unknown_action" | "unknown_check" | "action_params" |
-   * "invalid_repeat" | "navigation" | "interaction" | form fields: "duplicate_field_name" | "invalid_field_name" |
+   * "invalid_repeat" | "navigation" | "interaction" | "lifecycle" | form fields: "duplicate_field_name" | "invalid_field_name" |
    * "repeated_field_name" | "duplicate_option" | "invalid_option_value"
    */
   code?: string;
@@ -524,6 +525,23 @@ function imageSourceIssues(key: string, props: Record<string, unknown>): SwiftUI
   return issues;
 }
 
+/**
+ * A screen `Link`'s literal `url`: one that isn't https or mailto opens nothing or, with the
+ * default URL policy, renders disabled (http still opens, but should be https).
+ */
+function linkURLIssues(key: string, props: Record<string, unknown>): SwiftUISpecIssue[] {
+  const url = props.url;
+  if (typeof url !== "string" || /^(https:\/\/[^/?#\s]+|mailto:\S)/i.test(url)) return [];
+  return [
+    {
+      severity: "warning",
+      message: `Element "${key}" (Link) url "${url.slice(0, 80)}" is not an https or mailto URL. Use https: with the default URL policy, links of schemes other than http, https and mailto render disabled.`,
+      path: pointer(["elements", key, "props", "url"]),
+      code: "props",
+    },
+  ];
+}
+
 export function validateSpecForCatalog(
   catalog: Catalog,
   spec: unknown,
@@ -725,6 +743,9 @@ export function validateSpecForCatalog(
       if (element.type === "Image" && known?.includes("url")) {
         issues.push(...imageSourceIssues(key, props));
       }
+      if (element.type === "Link" && known?.includes("url")) {
+        issues.push(...linkURLIssues(key, props));
+      }
       if (known) {
         for (const prop of Object.keys(props)) {
           if (!known.includes(prop)) {
@@ -765,6 +786,10 @@ export function validateSpecForCatalog(
 
   if (hasNavigation(catalog.componentNames)) {
     issues.push(...navigationIssues({ elements: spec.elements }));
+  }
+
+  if (Object.values(components).some((def) => def.events?.includes("appear"))) {
+    issues.push(...lifecycleIssues({ elements: spec.elements }));
   }
 
   if (hasInteractions(catalog.componentNames)) {

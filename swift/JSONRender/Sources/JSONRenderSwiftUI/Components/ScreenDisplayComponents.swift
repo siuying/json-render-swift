@@ -45,6 +45,103 @@ struct MarkdownLinkHandling: ViewModifier {
     }
 }
 
+/// `Link` — `label`, `url`, `systemImage`, `style` (inline, bordered, borderedProminent). A
+/// tappable link: tinted text by default, or a button. A tap goes through the environment's
+/// ``JSONRenderURLPolicy`` (source ``JSONRenderURLPolicy/Source/link``) and an allowed URL runs
+/// the spec's `openURL` action, like a `Markdown` link, so a host `openURL` handler or
+/// ``FormSession/urlOpener`` decides what opens.
+///
+/// A url that is missing, not a URL, longer than 2,048 bytes or (with a scheme-based policy, the
+/// default) of a scheme the policy does not allow renders disabled: an inline link as plain
+/// secondary text, a button style as a disabled button. A custom policy is asked only on a tap.
+struct LinkComponent: View {
+    let context: ComponentContext
+    @Environment(\.jsonRenderURLPolicy) private var policy
+
+    enum Style: String, CaseIterable {
+        case inline, bordered, borderedProminent
+    }
+
+    nonisolated static let contract = ComponentContract(props: [
+        "label": [], "url": [], "systemImage": [], "style": Style.names,
+    ])
+
+    /// The longest url a `Link` opens, in UTF-8 bytes.
+    static let maxURLLength = 2_048
+
+    var body: some View {
+        let props = context.props
+        let label = props.string("label") ?? ""
+        let style = props.enum("style", as: Style.self) ?? .inline
+        let url = Self.target(props.string("url"))
+        let enabled = url.map { policy.schemeAllows($0) ?? true } ?? false
+        let content = Group {
+            if let systemImage = props.string("systemImage") {
+                Label {
+                    Text(label)
+                } icon: {
+                    SymbolImage(name: systemImage)
+                }
+            } else {
+                Text(label)
+            }
+        }
+        if style == .inline && !enabled {
+            // Not a link: plain text, read as such.
+            content.foregroundStyle(.secondary)
+        } else {
+            Button {
+                guard let url else { return }
+                open(url)
+            } label: {
+                content
+            }
+            .modifier(LinkStyle(style: style))
+            .disabled(!enabled)
+            .accessibilityRemoveTraits(.isButton)
+            .accessibilityAddTraits(enabled ? .isLink : [])
+            .accessibilityHint(enabled ? url.map(Self.hint) ?? "" : "")
+        }
+    }
+
+    private func open(_ url: URL) {
+        let session = context.session
+        guard policy.permits(url, from: .link) else { return }
+        context.startChain { await session.perform("openURL", params: ["url": .string(url.absoluteString)]) }
+    }
+
+    /// The URL `string` names: an absolute URL with a scheme, at most ``maxURLLength`` bytes.
+    static func target(_ string: String?) -> URL? {
+        guard let string, !string.isEmpty, string.utf8.count <= maxURLLength,
+              let url = URL(string: string), url.scheme?.isEmpty == false,
+              url.absoluteString.utf8.count <= maxURLLength
+        else { return nil }
+        return url
+    }
+
+    /// What the link does, for VoiceOver: where it goes (its host, or a mail address).
+    static func hint(_ url: URL) -> String {
+        if url.scheme?.lowercased() == "mailto" {
+            let address = url.absoluteString.dropFirst("mailto:".count).prefix { $0 != "?" }
+            return address.isEmpty ? "Writes an email" : "Writes an email to \(address.removingPercentEncoding ?? String(address))"
+        }
+        if let host = url.host(), !host.isEmpty { return "Opens \(host)" }
+        return "Opens the link"
+    }
+
+    private struct LinkStyle: ViewModifier {
+        let style: Style
+
+        func body(content: Content) -> some View {
+            switch style {
+            case .inline: content.buttonStyle(.borderless)
+            case .bordered: content.buttonStyle(.bordered)
+            case .borderedProminent: content.buttonStyle(.borderedProminent)
+            }
+        }
+    }
+}
+
 /// `Label` — `title`, `systemImage`, `style`.
 struct LabelComponent: View {
     let context: ComponentContext

@@ -18,12 +18,14 @@ import SwiftUI
 /// JSONRenderView(session: session)
 ///     // Or decide per URL, e.g. to route links inside the app:
 ///     .jsonRenderURLPolicy(JSONRenderURLPolicy { url, source in
-///         if source == .markdownLink, url.scheme == "myapp" { router.open(url); return .handled }
+///         if url.scheme == "myapp" { router.open(url); return .handled }
 ///         return JSONRenderURLPolicy.standard.decision(for: url, from: source)
 ///     })
 /// ```
 ///
-/// The policy applies to ``Source/markdownLink`` (links tapped in `Markdown` content). The
+/// The policy applies to ``Source/markdownLink`` (links tapped in `Markdown` content) and
+/// ``Source/link`` (a tapped `Link` element). A scheme-based policy also decides, before the tap,
+/// which `Link`s render disabled; a custom one is asked only when the link is tapped. The
 /// `openURL` action itself is not filtered: a host handler or ``FormSession/urlOpener`` decides
 /// what it opens. `Image` URLs have their own policy, ``JSONRenderImagePolicy``; this one never
 /// sees them.
@@ -45,6 +47,9 @@ public struct JSONRenderURLPolicy: Sendable {
         /// A link in `Markdown` content, tapped by the user. An allowed link runs the spec's
         /// `openURL` action.
         public static let markdownLink: Self = "markdownLink"
+
+        /// A `Link` element, tapped by the user. An allowed URL runs the spec's `openURL` action.
+        public static let link: Self = "link"
     }
 
     /// What to do with a URL.
@@ -86,6 +91,14 @@ public struct JSONRenderURLPolicy: Sendable {
         if let decide { return decide(url, source) }
         guard let scheme = url.scheme?.lowercased(), allowedSchemes.contains(scheme) else { return .reject }
         return .allow
+    }
+
+    /// What the scheme-based policy decides for `url` without running anything: `nil` for a
+    /// custom policy, which decides only when a URL is used (it may act on it, e.g. route it).
+    func schemeAllows(_ url: URL) -> Bool? {
+        guard decide == nil else { return nil }
+        guard let scheme = url.scheme?.lowercased() else { return false }
+        return allowedSchemes.contains(scheme)
     }
 
     /// Runs the policy and logs rejections; returns whether the caller may use `url`.

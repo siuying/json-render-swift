@@ -74,19 +74,22 @@ export function elementLines(options: { repeat?: boolean } = {}): string[] {
   ];
 }
 
-/** AVAILABLE COMPONENTS, one line each. Props named in `omit` are left out of the prop lists. */
+/**
+ * AVAILABLE COMPONENTS, one line each. Props named in `omit` are left out of the prop lists, and
+ * events named in `omitEvents` (described once elsewhere) out of the event lists.
+ */
 export function componentLines(
   context: PromptContext,
   omit: ReadonlySet<string> = new Set(),
+  omitEvents: ReadonlySet<string> = new Set(),
 ): string[] {
   const components = (context.catalog as CatalogData).components ?? {};
   const lines = [`AVAILABLE COMPONENTS (${context.componentNames.length}):`];
   for (const [name, def] of Object.entries(components)) {
     const desc = def.description ? ` - ${def.description}` : "";
     const children = def.slots?.length ? " [accepts children]" : "";
-    const events = def.events?.length
-      ? ` [events: ${def.events.join(", ")}]`
-      : "";
+    const listed = (def.events ?? []).filter((event) => !omitEvents.has(event));
+    const events = listed.length ? ` [events: ${listed.join(", ")}]` : "";
     lines.push(
       `- ${name}: ${formatProps(def.props, context.formatZodType, typeNames, omit)}${desc}${children}${events}`,
     );

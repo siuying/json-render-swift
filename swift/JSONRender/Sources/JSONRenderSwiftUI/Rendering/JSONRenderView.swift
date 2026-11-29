@@ -42,6 +42,8 @@ public struct JSONRenderView: View {
                 ElementView(key: root, parent: .empty)
             }
         }
+        // Elements check that this view still shows the session before their `disappear` runs.
+        .environment(\.jsonRenderViewRegistration, registration.id)
         .modifier(RootTransactionProbe())
         // A root with `visible` and `transition` animates coming and going as a child does in its
         // parent (``TransitionFallback``).
@@ -92,6 +94,12 @@ extension EnvironmentValues {
     @Entry var jsonRenderRootTransactionProbe: (@Sendable (Bool) -> Void)?
 }
 #endif
+
+extension EnvironmentValues {
+    /// The registration of the ``JSONRenderView`` an element renders in: committed to the session
+    /// while that view shows it (``FormSession/runLifecycleEvent(_:of:)``).
+    @Entry var jsonRenderViewRegistration: PolicyRegistrationID?
+}
 
 /// Identifies one ``ChildPolicyRegistration`` for its whole life. Never reused (unlike an object's
 /// address), so a withdrawal that runs late can't withdraw a newer registration's policy.

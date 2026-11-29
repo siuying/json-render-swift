@@ -34,6 +34,11 @@ struct ContractTests {
         compare(.screen, with: GeneratedContract.screen, "swiftui-screen")
     }
 
+    @Test func lifecycleEventsMatchTheCatalog() {
+        #expect(ElementLifecycle.events == GeneratedContract.lifecycleEvents)
+        #expect(ElementLifecycle.attachedTypes == GeneratedContract.lifecycleExceptions)
+    }
+
     @Test func styleModifiersAndTokensMatchTheCatalog() {
         #expect(ElementStyle.keys == GeneratedContract.styleModifierOrder)
         #expect(GeneratedContract.styleModifiers["padding"] == SpacingToken.names)

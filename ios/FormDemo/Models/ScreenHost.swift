@@ -41,12 +41,13 @@ final class ScreenHost {
     }
 
     /// Custom actions the app handles (announced to the model, and not reported as unknown by
-    /// validation). `refreshInbox` and `openAlbum` are the bundled fixtures' names.
-    nonisolated static let hostActions: Set<String> = ["log", "loadMore", "refresh", "signOut", "refreshInbox", "openAlbum"]
+    /// validation). `refreshInbox`, `openAlbum` and `loadArticles` are the bundled fixtures' names.
+    nonisolated static let hostActions: Set<String> = ["log", "loadMore", "refresh", "signOut", "refreshInbox", "openAlbum", "loadArticles"]
 
     /// Prompt rules describing ``hostActions`` to the model.
     nonisolated static let promptRules: [String] = [
         #"The app handles these custom actions; use no other custom actions. "loadMore" with params { "statePath": string }: call it from on.endReached of a List or lazy stack, with statePath the JSON Pointer of the array the list repeats (e.g. "/feed/posts"). The app appends a page of items to that array, and while it loads it sets the boolean "loading" next to the array to true (e.g. "/feed/loading"), so show a ProgressView with "visible": { "$state": "/feed/loading" }. "refresh" (no params): use it for on.refresh of a List. "log" with params { "message": string, "data"?: any }: records an event and shows a toast; use it for secondary buttons such as "Share" or "Add to favorites". "signOut" (no params) signs the user out; give it a confirm."#,
+        #""loadArticles" with params { "statePath": string }: appends help articles ({ id, title, summary, seen }) to that array, setting the boolean "loading" next to it while it loads; call it from on.appear of a help screen's root and show a ProgressView while loading."#,
         #"The app records the data of "submit" and returns at once, so chain "onSuccess": { "action": "dismiss" } (in a Sheet) or { "action": "pop" } (on a pushed screen) to close the screen after saving. openURL opens only http, https and mailto URLs."#,
     ]
 
@@ -137,6 +138,9 @@ final class ScreenHost {
             self?.record("signOut", params: params, systemImage: "rectangle.portrait.and.arrow.right")
             self?.notify(Toast(message: "Signed out (demo)"))
         }
+        actions.register("loadArticles") { [weak self] params, session in
+            try await self?.loadArticles(params, session: session)
+        }
         actions.register("openAlbum") { [weak self] params, _ in
             self?.record("openAlbum", params: params, systemImage: "photo.on.rectangle")
             self?.notify(Toast(message: "Open album"))
@@ -188,6 +192,33 @@ final class ScreenHost {
 
     private func urlPolicyDecision(for url: URL) -> JSONRenderURLPolicy.Decision {
         JSONRenderURLPolicy.standard.decision(for: url, from: .openURLAction)
+    }
+
+    /// The help articles `loadArticles` loads.
+    nonisolated static let articles: JSONValue = [
+        ["id": "reset", "title": "Reset your password", "summary": "Use Forgot password on the sign-in screen; the link is valid for an hour.", "seen": false],
+        ["id": "billing", "title": "Change your plan", "summary": "Plans change at the end of the billing period.", "seen": false],
+        ["id": "export", "title": "Export your data", "summary": "Settings, then Export, sends a ZIP file by email.", "seen": false],
+        ["id": "devices", "title": "Sign out of other devices", "summary": "Settings, then Security, lists every signed-in device.", "seen": false],
+    ]
+
+    /// Appends ``articles`` (those whose `id` the array doesn't have yet) to the array at the
+    /// `statePath` param after ``loadDelay`` (the help fixture's `appear`), with the boolean
+    /// `loading` next to the array `true` meanwhile.
+    private func loadArticles(_ params: [String: JSONValue], session: FormSession) async throws {
+        guard let pointer = params["statePath"]?.stringValue, let slash = pointer.lastIndex(of: "/"), !pointer.isEmpty else {
+            record("loadArticles", params: params, note: "No statePath", systemImage: "arrow.down.circle")
+            return
+        }
+        let flag = String(pointer[..<slash]) + "/loading"
+        session.store.set(true, at: flag)
+        defer { session.store.set(false, at: flag) }
+        try await Task.sleep(for: loadDelay)
+        let current = session.store.value(at: pointer)?.arrayValue ?? []
+        let ids = Set(current.compactMap { $0["id"]?.stringValue })
+        let added = (Self.articles.arrayValue ?? []).filter { !ids.contains($0["id"]?.stringValue ?? "") }
+        session.store.set(.array(current + added), at: pointer)
+        record("loadArticles", params: params, note: "Loaded \(added.count) articles", systemImage: "arrow.down.circle")
     }
 
     /// Appends a page of demo items to the list a `loadMore` is for: the array named by the

@@ -209,6 +209,18 @@ const displayComponents = {
     },
   },
 
+  Link: {
+    props: z.object({
+      label: z.string(),
+      url: z.string(),
+      systemImage: z.string().nullish(),
+      style: z.enum(["inline", "bordered", "borderedProminent"]).nullish(),
+    }),
+    description:
+      'A tappable link that opens url (https, or mailto: for email) through the app\'s openURL action, e.g. terms, a help page or a support address. style "inline" (default) is tinted text; "bordered" and "borderedProminent" look like Buttons. systemImage is an SF Symbol shown before the label. A url of another scheme renders disabled. Use Markdown for a link inside a sentence, Link for a link on its own.',
+    example: { label: "Terms of service", url: "https://example.com/terms", systemImage: "doc.text" },
+  },
+
   Label: {
     props: z.object({
       title: z.string(),
@@ -324,11 +336,35 @@ const formsComponents = {
 };
 
 /**
+ * Lifecycle events every laid-out screen component emits: `appear` when it comes on screen,
+ * `disappear` when it leaves. Described once in the prompt, not per component.
+ */
+export const lifecycleEvents = ["appear", "disappear"] as const;
+
+/** Components with no lifecycle events: attached to their parent, never shown in place. */
+export const componentsWithoutLifecycle: readonly string[] = ["ContextMenu", "SwipeActions"];
+
+/** `definitions` with the lifecycle events added to every component that is shown in place. */
+function withLifecycleEvents<T extends Record<string, object>>(definitions: T): T {
+  return Object.fromEntries(
+    Object.entries(definitions).map(([name, definition]) => {
+      const def = definition as { events?: string[] };
+      if (componentsWithoutLifecycle.includes(name)) return [name, def];
+      const clash = lifecycleEvents.filter((event) => def.events?.includes(event));
+      if (clash.length > 0) {
+        throw new Error(`${name} declares ${clash.join(", ")}, which are lifecycle events`);
+      }
+      return [name, { ...def, events: [...(def.events ?? []), ...lifecycleEvents] }];
+    }),
+  ) as T;
+}
+
+/**
  * Component definitions of the `swiftui-screen` catalog: app structure (navigation, tabs, sidebar,
  * sheets, toolbars), layout, collection, display, action, forms and chart components, each with
- * the style modifier props.
+ * the style modifier props and (except ContextMenu and SwipeActions) the lifecycle events.
  */
-export const screenComponentDefinitions = withStyleModifiers({
+export const screenComponentDefinitions = withLifecycleEvents(withStyleModifiers({
   ...navigationComponentDefinitions,
   ...layoutComponents,
   ...collectionComponents,
@@ -336,7 +372,7 @@ export const screenComponentDefinitions = withStyleModifiers({
   ...actionComponents,
   ...formsComponents,
   ...chartComponentDefinitions,
-});
+}));
 
 export type ScreenComponentName = keyof typeof screenComponentDefinitions;
 

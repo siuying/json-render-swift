@@ -53,7 +53,8 @@ public struct RenderLimits: Sendable, Hashable {
     /// diagnostic is logged once); state stays as the last chain left it, and the next change from
     /// outside starts a new cascade. It counts runs, not watchers, so watchers that keep getting
     /// new identities (a pushed screen re-pushing itself) stop too; one change watched by every row
-    /// of a list is one run per row. Default 1,000; values below 1 are raised to 1.
+    /// of a list is one run per row. The same number bounds the `appear` and `disappear` runs of one
+    /// ``LifecycleCascade``. Default 1,000; values below 1 are raised to 1.
     public var maxCascadeRuns: Int {
         didSet { if maxCascadeRuns < 1 { maxCascadeRuns = 1 } }
     }

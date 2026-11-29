@@ -8,7 +8,12 @@ import {
   objectPropContract,
   type ComponentContract,
 } from "./contract";
-import { screenBindableProps, screenComponentDefinitions } from "./screen-catalog";
+import {
+  componentsWithoutLifecycle,
+  lifecycleEvents,
+  screenBindableProps,
+  screenComponentDefinitions,
+} from "./screen-catalog";
 import {
   alignmentTokens,
   animationDurationRange,
@@ -67,7 +72,12 @@ function catalogLiteral(contracts: ComponentContract[]): string {
 export function swiftContractSource(): string {
   const forms = componentContracts(componentDefinitions, bindableProps);
   const modifiers = new Set<string>(styleModifierNames);
-  const screen = componentContracts(screenComponentDefinitions, screenBindableProps, modifiers);
+  const screen = componentContracts(
+    screenComponentDefinitions,
+    screenBindableProps,
+    modifiers,
+    new Set<string>(lifecycleEvents),
+  );
   const modifierContracts = styleModifierNames.map((name) =>
     objectPropContract(name, styleModifierProps[name]),
   );
@@ -83,8 +93,15 @@ enum GeneratedContract {
     /// The \`swiftui\` (forms) catalog.
     static let swiftui: [String: ComponentContract] = ${catalogLiteral(forms)}
 
-    /// The \`swiftui-screen\` catalog, without the style modifiers every component also accepts.
+    /// The \`swiftui-screen\` catalog, without the style modifiers every component also accepts
+    /// and the lifecycle events every component but \`lifecycleExceptions\` also emits.
     static let screen: [String: ComponentContract] = ${catalogLiteral(screen)}
+
+    /// The lifecycle events of the screen components.
+    static let lifecycleEvents: [String] = ${list(lifecycleEvents)}
+
+    /// The screen components without lifecycle events.
+    static let lifecycleExceptions: Set<String> = ${list(componentsWithoutLifecycle)}
 
     /// The screen style modifier props, in application order.
     static let styleModifierOrder: [String] = ${list(styleModifierNames)}
