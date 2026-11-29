@@ -584,6 +584,53 @@ function shareLinkIssues(key: string, props: Record<string, unknown>): SwiftUISp
   return issues;
 }
 
+/** The largest `html` a `WebView` shows, in UTF-8 bytes (`WebViewComponent.maxHTMLLength` in Swift). */
+export const webViewMaxHTMLBytes = 100_000;
+
+/**
+ * A `WebView`'s props: exactly one of `url` and `html`, a literal url that is https, and literal
+ * html within `webViewMaxHTMLBytes`. Outside them the web view shows its failure state.
+ */
+function webViewIssues(key: string, props: Record<string, unknown>): SwiftUISpecIssue[] {
+  const issues: SwiftUISpecIssue[] = [];
+  const has = (prop: string) => props[prop] !== undefined && props[prop] !== null;
+  if (has("url") === has("html")) {
+    issues.push({
+      severity: "error",
+      message: `Element "${key}" (WebView) needs exactly one of url and html; with ${has("url") ? "both" : "neither"} it shows nothing.`,
+      path: pointer(["elements", key, "props"]),
+      code: "props",
+    });
+  }
+  const url = props.url;
+  if (typeof url === "string" && !/^https:\/\/[^/?#\s]+/i.test(url)) {
+    issues.push({
+      severity: "warning",
+      message: `Element "${key}" (WebView) url "${url.slice(0, 80)}" is not an https URL. With the default web view policy only https pages load.`,
+      path: pointer(["elements", key, "props", "url"]),
+      code: "props",
+    });
+  }
+  const html = props.html;
+  if (typeof html === "string" && new TextEncoder().encode(html).length > webViewMaxHTMLBytes) {
+    issues.push({
+      severity: "error",
+      message: `Element "${key}" (WebView) html is over ${webViewMaxHTMLBytes} bytes, so it is not shown. Keep web content short.`,
+      path: pointer(["elements", key, "props", "html"]),
+      code: "props",
+    });
+  }
+  if (typeof html === "string" && /<script\b/i.test(html)) {
+    issues.push({
+      severity: "warning",
+      message: `Element "${key}" (WebView) html has a <script>; scripts don't run unless the app allows JavaScript, and fixed html loads nothing from the network.`,
+      path: pointer(["elements", key, "props", "html"]),
+      code: "props",
+    });
+  }
+  return issues;
+}
+
 export function validateSpecForCatalog(
   catalog: Catalog,
   spec: unknown,
@@ -790,6 +837,9 @@ export function validateSpecForCatalog(
       }
       if (element.type === "ShareLink" && known?.includes("text")) {
         issues.push(...shareLinkIssues(key, props));
+      }
+      if (element.type === "WebView" && known?.includes("html")) {
+        issues.push(...webViewIssues(key, props));
       }
       if (known) {
         for (const prop of Object.keys(props)) {

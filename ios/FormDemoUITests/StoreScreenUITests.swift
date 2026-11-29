@@ -56,4 +56,14 @@ final class StoreScreenUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Share store"].waitForExistence(timeout: 5),
                       app.buttons.allElementsBoundByIndex.map(\.label).joined(separator: " | "))
     }
+
+    @MainActor
+    func testTheNotesWebViewShowsItsFixedHTML() throws {
+        let app = launch()
+        let notes = app.webViews.firstMatch
+        for _ in 0..<4 where !notes.exists { app.swipeUp() }
+        XCTAssertTrue(notes.waitForExistence(timeout: 10), "the notes web view is on the screen")
+        XCTAssertTrue(notes.staticTexts["Before you visit"].waitForExistence(timeout: 10),
+                      notes.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " | "))
+    }
 }

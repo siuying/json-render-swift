@@ -585,6 +585,16 @@ enum GeneratedContract {
             acceptsChildren: false,
             bindable: []
         ),
+        "WebView": ComponentContract(
+            props: [
+                "url": [],
+                "html": [],
+                "height": [],
+            ],
+            events: [],
+            acceptsChildren: false,
+            bindable: []
+        ),
         "LabeledContent": ComponentContract(
             props: [
                 "label": [],
@@ -998,6 +1008,7 @@ enum GeneratedContract {
         "Image": "{\"systemName\":\"photo\",\"name\":\"Sample\",\"url\":\"Sample\",\"contentMode\":\"fit\",\"frame\":{\"maxWidth\":80,\"maxHeight\":80}}",
         "Badge": "{\"label\":\"New\",\"tone\":\"success\"}",
         "ProgressView": "{\"value\":{\"$state\":\"/order/progress\"},\"total\":1,\"label\":\"Preparing\",\"style\":\"linear\"}",
+        "WebView": "{\"url\":\"Sample\",\"html\":\"<h3>Opening hours</h3><p>Mon–Fri 7:00–18:00</p>\",\"height\":160}",
         "LabeledContent": "{\"label\":\"Guests\",\"value\":{\"$template\":\"${/form/guests} people\"}}",
         "Button": "{\"label\":\"Submit\",\"systemImage\":\"Sample\",\"role\":\"cancel\",\"style\":\"borderedProminent\",\"disabled\":true,\"fullWidth\":true,\"tint\":\"primary\"}",
         "ShareLink": "{\"label\":\"Share store\",\"systemImage\":\"Sample\",\"url\":{\"$state\":\"/store/url\"},\"text\":\"Sample\",\"subject\":{\"$state\":\"/store/name\"},\"message\":\"Sample\"}",

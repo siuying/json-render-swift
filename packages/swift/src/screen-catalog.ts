@@ -280,6 +280,17 @@ const displayComponents = {
     example: { value: { $state: "/order/progress" }, label: "Preparing" },
   },
 
+  WebView: {
+    props: z.object({
+      url: z.string().nullish(),
+      html: z.string().nullish(),
+      height: z.number().min(50).max(2000).nullish(),
+    }),
+    description:
+      'A web page (url, https only) or fixed HTML (html, at most 100,000 bytes) in a box height points tall (default 300; the page scrolls inside it). Use it sparingly, only for content that exists only as web content: formatted notes as html, or a page the user or the data names. Never invent URLs. JavaScript does not run unless the app allows it, html loads no images, styles or scripts from the network, and a link tapped inside it opens through the openURL action. Prefer native components for everything else.',
+    example: { html: "<h3>Opening hours</h3><p>Mon–Fri 7:00–18:00</p>", height: 160 },
+  },
+
   LabeledContent: {
     ...formComponents.LabeledContent,
     description:

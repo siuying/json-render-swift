@@ -136,6 +136,38 @@ JSONRenderView(session: session)
 
 Shared text can't be filtered by the policy. If generated specs may put state the user shouldn't send on in a ShareLink, leave that data out of state, or register your own `ShareLink` renderer with `.jsonRenderComponent("ShareLink") { … }`.
 
+## Web content
+
+A [`WebView`](/json-render-swift/screens/components/#webview) shows a web page or fixed HTML from the spec, so it is the component with the most reach: a page runs in WebKit and talks to its server. `JSONRenderWebViewPolicy` decides what a web view may show.
+
+| Policy | Shows |
+|---|---|
+| `JSONRenderWebViewPolicy.standard` (the default) | `https` pages from any host, and fixed `html`. No JavaScript. |
+| `JSONRenderWebViewPolicy(allowedHosts: ["help.example.com"])` | `https` pages from that host and its subdomains, and fixed `html`. |
+| `JSONRenderWebViewPolicy(allowsHTML: false)` | Pages only, no fixed `html`. |
+| `JSONRenderWebViewPolicy(allowsJavaScript: true)` | Lets pages run scripts. |
+| `JSONRenderWebViewPolicy(id:allowsHTML:allowsJavaScript:_:)` | Pages your closure allows (`.allow` or `.reject` per URL). |
+| `JSONRenderWebViewPolicy.disabled` | Nothing: every `WebView` shows "Web content is turned off" and contacts no server. |
+
+```swift
+JSONRenderView(session: session)
+    .jsonRenderRegistry(.screen)
+    .jsonRenderWebViewPolicy(JSONRenderWebViewPolicy(allowedHosts: ["help.example.com"]))
+```
+
+The policy checks every page the web view would show: the `url`, each server redirect and each frame. A page it refuses is never loaded; the web view shows its failure state, and a warning is logged. Fixed `html` loads with an `about:blank` base URL and doesn't load subresources, so it reaches no server, file or app resource, and its main frame can't navigate away. A page loaded from a `url` loads its own images, styles and scripts (scripts run only with `allowsJavaScript`) from any server; the policy sees pages and frames, not those subresources. Use `allowedHosts` when only your own pages should load.
+
+Whatever the policy:
+
+- **Links open outside.** A link tapped in the page never navigates the web view. It goes through the `JSONRenderURLPolicy` with the source `.webView`, and an allowed link runs the `openURL` action, so your `openURL` handler decides what opens. A page can open at most one link a second this way. Form submissions are cancelled.
+- **No shared data.** Each web view keeps its cookies, local storage and cache in its own non-persistent `WKWebsiteDataStore`, gone when the view goes. It doesn't see your app's cookies or other web views' data, and sends no credentials of yours.
+- **No prompts.** Camera, microphone and motion access are denied without asking. With JavaScript on, a script replaces `navigator.geolocation` so a page can't ask for the location. JavaScript alerts are dropped, confirms and prompts cancelled, file pickers never open.
+- **No windows.** Popups and `target="_blank"` links open no window (a tapped one goes to `openURL` as above), link previews are off, and responses WebKit can't show (downloads) are cancelled.
+
+<Aside type="caution" title="A page is still someone else's code">
+With a `url`, the user sees a page you don't control, inside your app. Turn on JavaScript only for hosts you trust, and prefer `allowedHosts` to the default any-host policy when you know where pages come from. To leave web content out entirely, use `.jsonRenderWebViewPolicy(.disabled)`.
+</Aside>
+
 ## Remote images
 
 An `Image` with a `url` loads a remote image ([Image](/json-render-swift/screens/components/#remote-images)). Loading one contacts its server as soon as the image is shown, without a tap, so image URLs have their own policy, `JSONRenderImagePolicy`, separate from the link policy above. A `JSONRenderURLPolicy` never sees image URLs.
@@ -302,6 +334,7 @@ A generated spec is data, not code: nothing in it is compiled or evaluated as a 
 | Show SF Symbols, bundled images and remote images the image policy allows (`https` by default). | Load an image from a file, or from a URL the image policy refuses, or send your app's cookies or credentials with an image request. (A PDF's images go through the `PDFImageLoader` you give `PDFRenderer`.) |
 | Open `Markdown` links and `Link`s the URL policy allows. | Open other link schemes from `Markdown` or a `Link`. |
 | Offer the share sheet for a URL the URL policy allows (source `.share`), or for up to 4,000 characters of text. | Share a URL the policy refuses, or anything without the user picking where it goes. |
+| Show a web page the web view policy allows (`https` by default), or up to 100,000 bytes of fixed HTML. | Run JavaScript unless you allow it, navigate the web view by a tapped link, read your app's cookies, or ask for the camera, microphone or location. |
 | Ask for a `confirm` dialog before an action. | Be relied on to ask: a spec may omit `confirm`. |
 | Validate fields with `checks` before `submit`. | Be relied on to validate: the model writes the checks. |
 | Nest, repeat and navigate; rendering stops at the render limits and watcher loops at the cascade budget. | Be relied on to stay cheap: its size, its state and its checks cost time and memory the limits don't bound ([Resource bounds](#resource-bounds)). |

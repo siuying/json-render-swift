@@ -7,7 +7,8 @@
     "store": {
       "name": "Northside Coffee",
       "summary": "Three places to drink, buy beans or watch the roaster.",
-      "url": "https://example.com/northside"
+      "url": "https://example.com/northside",
+      "notesHTML": "<h3>Before you visit</h3><ul><li><b>Harbour Street</b> has step-free access and a quiet room upstairs.</li><li>The Roastery runs cupping sessions on Saturdays at 10:00.</li><li>Bring your own cup for 20p off any drink.</li></ul>"
     },
     "stores": [
       {
@@ -100,7 +101,9 @@
         "title",
         "summary",
         "filter",
-        "stores"
+        "stores",
+        "notes-title",
+        "notes"
       ]
     },
     "title": {
@@ -256,6 +259,26 @@
         "subject": {
           "$item": "name"
         }
+      },
+      "children": []
+    },
+    "notes-title": {
+      "type": "Text",
+      "props": {
+        "content": "Visiting notes",
+        "style": "headline"
+      },
+      "children": []
+    },
+    "notes": {
+      "type": "WebView",
+      "props": {
+        "html": {
+          "$state": "/store/notesHTML"
+        },
+        "height": 200,
+        "cornerRadius": "md",
+        "accessibilityLabel": "Visiting notes"
       },
       "children": []
     }

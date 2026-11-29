@@ -53,6 +53,7 @@ const NEW_COMPONENTS = [
   "Markdown",
   "Link",
   "ShareLink",
+  "WebView",
   "Label",
   "Icon",
   "Image",
