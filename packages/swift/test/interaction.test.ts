@@ -87,6 +87,50 @@ describe("long press, context menus and swipe actions", () => {
     expect(issues).toEqual([["error", "/elements/swipe"]]);
   });
 
+  it("refuses swipe actions on a Section of a List, which is a group, not a row", () => {
+    const issues = interactionIssues(
+      {
+        root: { type: "List", props: {}, children: ["section"] },
+        section: { type: "Section", props: {}, repeat: { statePath: "/mail", key: "id" }, children: ["subject", "swipe"] },
+        subject: { type: "Text", props: { content: { $item: "subject" } }, children: [] },
+        swipe: { type: "SwipeActions", props: {}, children: ["pin"] },
+        pin: button("Pin"),
+      },
+      state,
+    );
+    expect(issues).toEqual([["error", "/elements/swipe"]]);
+  });
+
+  it("accepts rows of nested Sections and refuses a row template also used outside a List", () => {
+    const nested = interactionIssues(
+      {
+        root: { type: "List", props: {}, children: ["outer"] },
+        outer: { type: "Section", props: {}, children: ["inner"] },
+        inner: { type: "Section", props: {}, repeat: { statePath: "/mail", key: "id" }, children: ["row"] },
+        row: { type: "HStack", props: {}, children: ["subject", "swipe"] },
+        subject: { type: "Text", props: { content: { $item: "subject" } }, children: [] },
+        swipe: { type: "SwipeActions", props: {}, children: ["pin"] },
+        pin: button("Pin"),
+      },
+      state,
+    );
+    expect(nested).toEqual([]);
+
+    const shared = interactionIssues(
+      {
+        root: { type: "VStack", props: {}, children: ["list", "stack"] },
+        list: { type: "List", props: {}, repeat: { statePath: "/mail", key: "id" }, children: ["row"] },
+        stack: { type: "VStack", props: {}, repeat: { statePath: "/mail", key: "id" }, children: ["row"] },
+        row: { type: "HStack", props: {}, children: ["subject", "swipe"] },
+        subject: { type: "Text", props: { content: { $item: "subject" } }, children: [] },
+        swipe: { type: "SwipeActions", props: {}, children: ["pin"] },
+        pin: button("Pin"),
+      },
+      state,
+    );
+    expect(shared).toEqual([["error", "/elements/swipe"]]);
+  });
+
   it("refuses menu and swipe children that are not Buttons (or Dividers in a menu)", () => {
     const issues = interactionIssues(
       list(["menu", "swipe"], {

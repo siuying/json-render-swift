@@ -288,7 +288,7 @@ A label with its value on the trailing side, e.g. "Total" and "$42.00".
 
 <ComponentTable catalog="swiftui-screen" name="Button" />
 
-The forms `Button` plus `fullWidth`, `tint` and `on.longPress`. `fullWidth: true` stretches the label, and the bordered background with it, across the available width; use it for a call to action at the bottom of a screen. `tint` is a colour token for the button: the fill of a prominent button, or the background of a swipe button. `on.longPress` runs when the button is held down for half a second, with a light haptic; the tap that ends the hold doesn't run `on.press`. It is also a "Long press" accessibility action.
+The forms `Button` plus `fullWidth`, `tint` and `on.longPress`. `fullWidth: true` stretches the label, and the bordered background with it, across the available width; use it for a call to action at the bottom of a screen. `tint` is a colour token for the button: the fill of a prominent button, or the background of a swipe button. `on.longPress` runs when the button is held down for half a second, with a light haptic. Tap and hold are decided per touch: the touch that was held doesn't also run `on.press` when it lifts, however long it lasted, and a touch held and then dragged off the button runs nothing more. The next touch starts fresh. `on.longPress` is also a "Long press" accessibility action.
 
 Buttons in a toolbar, a `Menu`, a `ContextMenu` or `SwipeActions` are shown by the system as plain buttons: holding them runs `on.press`, never `on.longPress`, and the validator warns about it.
 
@@ -296,7 +296,15 @@ Buttons in a toolbar, a `Menu`, a `ContextMenu` or `SwipeActions` are shown by t
 
 <ComponentTable catalog="swiftui-screen" name="ContextMenu" />
 
-A menu shown when its parent is held down. Put it as a child of the element it belongs to (a `Card`, a stack, a `NavigationLink`, or the row element of a `List`); it is not laid out there. Its children are `Button`s and `Divider`s: each button shows its `label` and `systemImage`, `role: "destructive"` makes it red, and `visible` hides it. Inside a repeat, `$item` and `$index` in the buttons are the row's item.
+A menu shown when its parent is held down. Put it as a child of the element it belongs to (a `Card`, a stack, a `NavigationLink`, or the row element of a `List`); it is not laid out there. Its children are `Button`s and `Divider`s. Inside a repeat, `$item` and `$index` in the buttons are the row's item.
+
+Menu items (and swipe buttons) are drawn by the system, so they use only some of the `Button` props:
+
+| Used | Ignored |
+|---|---|
+| `label`, `systemImage`, `role: "destructive"` (red), `tint` (swipe buttons), `disabled`, `visible`, `accessibilityLabel`, `accessibilityHidden`, `on.press` | `style`, `fullWidth`, `role: "cancel"`, `on.longPress` and the layout and style modifiers (`padding`, `frame`, `background`, `foreground`, …) |
+
+A disabled item, or one whose `on.press` host action is still running, is greyed out and runs nothing, whether it is picked from the menu or run as an accessibility action. An item is checked again when it runs: one that has been hidden or disabled since the menu opened does nothing.
 
 ```json
 {
@@ -317,7 +325,9 @@ A menu shown when its parent is held down. Put it as a child of the element it b
 }
 ```
 
-The menu's buttons are also the parent's accessibility actions, so VoiceOver users reach them by name. A menu opens on a long press, so its parent (or a `List` whose rows have one) has no `on.longPress`. The parent needs children of its own to hold the menu: a `Text` can't, so wrap it in a stack. Only the first `ContextMenu` child is used. A menu preview is not supported.
+The menu's enabled buttons are also the parent's accessibility actions, so VoiceOver users reach them by name: the `accessibilityLabel` if set, else the `label`. Items with `accessibilityHidden: true` are left out of the actions. A menu opens on a long press, so its parent (or a `List` whose rows have one) has no `on.longPress`. The parent needs children of its own to hold the menu: a `Text` can't, so wrap it in a stack. Only the first `ContextMenu` child is used. A menu preview is not supported.
+
+When a spec streams in, an element other than a `List` row is rebuilt once when its first `ContextMenu` arrives, like an element gaining its first `Sheet`: values live in state, so only focus and scroll position inside it reset. A `List` row always carries its menu slot, so a row's first menu or swipe group changes nothing.
 
 ### SwipeActions
 
@@ -328,11 +338,13 @@ Buttons revealed by swiping a `List` row. Put it as a child of the row element (
 | Prop | Meaning |
 |---|---|
 | `edge` | `"trailing"` (the default; swipe left) or `"leading"` (swipe right). |
-| `allowsFullSwipe` | Whether a full swipe runs the first button. Defaults to `true`. |
+| `allowsFullSwipe` | Whether a full swipe runs the first button. Defaults to `true` when not set. |
 
-Its children are `Button`s: `label`, `systemImage`, `tint` (the button's background, e.g. `"warning"`), `role: "destructive"` and `visible`. The first button is the outermost one. When the `List` has `on.delete`, its Delete button comes first on the trailing edge and the group's buttons follow it. One group per edge is used: the first one.
+Both props can come from state or the row's item (`{ "$state": "/ui/fullSwipe" }`, `{ "$item": "swipeEdge" }`); they are read for each row when it draws. A value that doesn't resolve to a valid edge or a boolean turns full swipe off for that group (an invalid `edge` puts it on the trailing edge), so a full swipe never runs a button by accident. On the trailing edge this policy covers the list's Delete too.
 
-Only `List` rows can be swiped. In a `LazyVStack`, `VStack` or grid use a `ContextMenu` instead; the validator reports `SwipeActions` anywhere else as an error. The buttons are also the row's accessibility actions.
+Its children are `Button`s: `label`, `systemImage`, `tint` (the button's background, e.g. `"warning"`), `role: "destructive"` and `visible`. The first button is the outermost one. When the `List` has `on.delete`, its Delete button comes first on the trailing edge and the group's buttons follow it. One group per edge is used: the first visible one.
+
+Only `List` rows can be swiped. A `Section` in a `List` is a group of rows, not a row, so its own `SwipeActions` child is ignored; put the group on the element the `Section` repeats. In a `LazyVStack`, `VStack` or grid use a `ContextMenu` instead. The validator reports `SwipeActions` anywhere else as an error, including on a row element that a `List` and a stack both list. The buttons are also the row's accessibility actions.
 
 ## Next
 

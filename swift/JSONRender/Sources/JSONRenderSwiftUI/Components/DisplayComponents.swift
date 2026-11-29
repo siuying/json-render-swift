@@ -193,8 +193,14 @@ struct ButtonComponent: View {
     }
 
     private var isRunning: Bool {
-        let actions = context.element.on["press"]?.map(\.action) ?? []
-        return actions.contains { context.session.runningActions.contains($0) }
+        Self.isRunning(context.element, in: context.session)
+    }
+
+    /// Whether one of the button's `press` host actions is running (it is disabled meanwhile).
+    @MainActor
+    static func isRunning(_ element: Element, in session: FormSession) -> Bool {
+        let actions = element.on["press"]?.map(\.action) ?? []
+        return actions.contains { session.runningActions.contains($0) }
     }
 }
 

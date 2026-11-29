@@ -307,7 +307,8 @@ final class ScreenModeUITests: XCTestCase {
         waitFor(app.staticTexts["Archived Your invoice is ready"], in: app)
         XCTAssertFalse(app.staticTexts["Billing"].exists)
 
-        row("Build bot").press(forDuration: 1.2)
+        // Held on the sender, inside a nested stack of the row: the row's menu opens.
+        app.staticTexts["Build bot"].press(forDuration: 1.2)
         let unpin = app.buttons["Unpin"]
         waitFor(unpin, in: app)
         XCTAssertTrue(app.buttons["Share"].exists)
@@ -316,10 +317,17 @@ final class ScreenModeUITests: XCTestCase {
         unpin.tap()
         waitFor(app.staticTexts["Unpinned main is green again"], in: app)
 
-        app.buttons["Compose"].firstMatch.press(forDuration: 1.2)
+        // A long hold runs longPress only, however long it lasts.
+        let compose = app.buttons["Compose"].firstMatch
+        compose.press(forDuration: 3)
         waitFor(app.staticTexts["New message from template"], in: app)
         XCTAssertFalse(app.staticTexts["New message"].exists, "the tap ending the hold runs nothing")
-        app.buttons["Compose"].firstMatch.tap()
+
+        // Held, then dragged off: press doesn't run, and the next tap is a new touch that does.
+        compose.press(forDuration: 1, thenDragTo: app.staticTexts["Inbox"])
+        waitFor(app.staticTexts["New message from template"], in: app)
+        XCTAssertFalse(app.staticTexts["New message"].exists, "dragging off after a hold runs nothing")
+        compose.tap()
         waitFor(app.staticTexts["New message"], in: app)
     }
 

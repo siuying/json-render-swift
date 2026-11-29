@@ -211,11 +211,11 @@ struct ListRowModifier: ViewModifier {
                 .environment(\.jsonRenderListRowIsSelected, selected)
                 .longPressAction(rows.longPressable) { rows.longPress(row: row) }
                 .modifier(RowSwipeActions(rows: rows, row: row, path: path, attachments: attachments))
-                .modifier(ContextMenuAttachment(menu: attachments.contextMenu, parent: path))
+                .modifier(ContextMenuAttachment(parent: path))
         } else {
             tappableRow(content, row: row, value: value, selected: selected)
                 .modifier(RowSwipeActions(rows: rows, row: row, path: path, attachments: attachments))
-                .modifier(ContextMenuAttachment(menu: attachments.contextMenu, parent: path))
+                .modifier(ContextMenuAttachment(parent: path))
         }
     }
 

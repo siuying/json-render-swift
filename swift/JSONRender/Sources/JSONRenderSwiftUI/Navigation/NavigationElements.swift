@@ -52,6 +52,10 @@ enum NavigationElements {
     /// parent's long press and swipe actions to the `List` row they are in.
     static let attachmentTypes: Set<String> = [sheet, toolbarItem, contextMenu, swipeActions]
 
+    /// The attachments ``AttachedChildren`` applies, only to elements listing one. A context menu
+    /// is attached by ``ContextMenuAttachment`` and swipe actions by a `List` row.
+    static let presentationTypes: Set<String> = [sheet, toolbarItem]
+
     /// Elements that are a screen of their own: what `submit` validates by default is bounded by the
     /// nearest one (or a split-view column, ``FormSession/navigationBoundary(of:in:spec:)``). A
     /// `Form` is not one.

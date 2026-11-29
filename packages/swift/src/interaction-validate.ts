@@ -4,7 +4,8 @@
 // laid out, so its place in the tree is what makes it work.
 //
 // Errors, because the runtime never shows them:
-// - SwipeActions outside a List row (only List rows swipe);
+// - SwipeActions whose parent is not a List row in every place it is listed
+//   (only List rows swipe; a Section in a List is a group, not a row);
 // - a ContextMenu or SwipeActions child that is not a Button (or, in a
 //   ContextMenu, a Divider);
 // - an attachment whose parent never renders children (e.g. a Text);
@@ -51,13 +52,24 @@ export function interactionIssues(
   for (const [key, element] of Object.entries(elements)) {
     for (const child of children(element)) parents.set(child, [...(parents.get(child) ?? []), key]);
   }
-  /** A List row: a child of a List, or of a Section that is a child of a List. */
-  const isListRow = (key: string) =>
-    (parents.get(key) ?? []).some(
-      (parent) =>
-        typeOf(parent) === "List" ||
-        (typeOf(parent) === "Section" && (parents.get(parent) ?? []).some((list) => typeOf(list) === "List")),
+  /**
+   * Whether a Section lays its children out as List rows: it is a child of a List, or of such a
+   * Section (the renderer treats every Section there as a group of rows).
+   */
+  const sectionInList = (key: string, seen = new Set<string>()): boolean => {
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return (parents.get(key) ?? []).some(
+      (parent) => typeOf(parent) === "List" || (typeOf(parent) === "Section" && sectionInList(parent, seen)),
     );
+  };
+  /**
+   * Whether `key`, listed as a child of `parent`, is a List row there: not a Section (a Section in
+   * a List is a group, not a row), and its parent is a List or a Section of rows.
+   */
+  const isRowIn = (key: string, parent: string) =>
+    typeOf(key) !== "Section" &&
+    (typeOf(parent) === "List" || (typeOf(parent) === "Section" && sectionInList(parent)));
 
   for (const [key, element] of Object.entries(elements)) {
     const path = `/elements/${key}`;
@@ -90,12 +102,18 @@ export function interactionIssues(
         );
         continue;
       }
-      if (type === "SwipeActions" && !isListRow(owner)) {
-        report(
-          "error",
-          path,
-          `"${owner}" is not a List row; swipe actions only work on rows of a List (the element repeated in a List or in a Section of one). Use a ContextMenu elsewhere.`,
-        );
+      if (type === "SwipeActions") {
+        const placements = parents.get(owner) ?? [];
+        const notRow = placements.filter((parent) => !isRowIn(owner, parent));
+        if (placements.length === 0 || notRow.length > 0) {
+          const first = notRow[0];
+          const where = first === undefined ? "" : ` in "${first}" (${String(typeOf(first))})`;
+          report(
+            "error",
+            path,
+            `"${owner}"${where} is not a List row; swipe actions only work on rows of a List (the element repeated in a List or in a Section of one), and are ignored everywhere else. Use a ContextMenu there.`,
+          );
+        }
       }
     }
   }
@@ -124,7 +142,14 @@ export function interactionIssues(
       );
     }
     if (element.type === "List" && isRecord(element.on) && element.on.longPress !== undefined) {
-      const rows = attached.flatMap((child) => (typeOf(child) === "Section" ? children(elements[child]!) : [child]));
+      const rowsOf = (container: string, seen: Set<string>): string[] =>
+        children(elements[container] ?? {}).flatMap((child) => {
+          if (typeOf(child) !== "Section") return [child];
+          if (seen.has(child)) return [];
+          seen.add(child);
+          return rowsOf(child, seen);
+        });
+      const rows = rowsOf(key, new Set());
       const withMenu = rows.find((row) => children(elements[row] ?? {}).some((child) => typeOf(child) === "ContextMenu"));
       if (withMenu !== undefined) {
         report(

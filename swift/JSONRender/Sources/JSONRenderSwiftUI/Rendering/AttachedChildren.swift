@@ -27,10 +27,10 @@ extension PlannedChild {
     }
 }
 
-/// Attaches an element's `Sheet` children (presentations, anchored in its background),
-/// `ToolbarItem` children (its screen's toolbar) and first `ContextMenu` child (its context menu,
-/// unless the element is a `List` row: the row attaches it) to the element's view. `SwipeActions`
-/// children are attached only by a `List` row (``ListRowModifier``). Applied only to elements
+/// Attaches an element's `Sheet` children (presentations, anchored in its background) and
+/// `ToolbarItem` children (its screen's toolbar) to the element's view. A `ContextMenu` child is
+/// attached by ``ContextMenuAttachment``, applied to every element that can have one, and
+/// `SwipeActions` children only by a `List` row (``ListRowModifier``). Applied only to elements
 /// whose `children` name such an element, so it doesn't change the identity of any other element;
 /// an element gaining its first attachment while streaming rebuilds its subtree once (values live in
 /// state and in the session, so only focus and scroll position reset). A `NavigationStack` and a
@@ -43,21 +43,17 @@ struct AttachedChildren: ViewModifier {
     @MainActor
     static func modifier(for context: ComponentContext, screenSemantics: Bool) -> AttachedChildren? {
         guard screenSemantics, let spec = context.session.storedSpecValue, context.rendersChildren,
-              context.element.children.contains(where: { spec.elements[$0].map { NavigationElements.attachmentTypes.contains($0.type) } ?? false })
+              context.element.children.contains(where: { spec.elements[$0].map { NavigationElements.presentationTypes.contains($0.type) } ?? false })
         else { return nil }
         let ownToolbar: Set<String> = [NavigationElements.stack, NavigationElements.sheet]
         return AttachedChildren(parent: context.path, toolbar: !ownToolbar.contains(context.element.type))
     }
-
-    @Environment(\.jsonRenderListRowPath) private var listRowPath
 
     func body(content: Content) -> some View {
         let node = session.planNode(at: parent)
         let spec = session.spec
         let sheets = node?.children.filter { spec?.elements[$0.key]?.type == NavigationElements.sheet } ?? []
         let items = toolbar ? (node?.children.filter { spec?.elements[$0.key]?.type == NavigationElements.toolbarItem } ?? []) : []
-        // A List row's own menu is attached by the row, around its whole content.
-        let menu = listRowPath == parent ? nil : node?.children.first { spec?.elements[$0.key]?.type == NavigationElements.contextMenu }
         content
             .background {
                 ForEach(sheets) { sheet in
@@ -67,33 +63,6 @@ struct AttachedChildren: ViewModifier {
             .toolbar {
                 ToolbarItems(items: items, parent: parent, spec: spec)
             }
-            .modifier(ContextMenuAttachment(menu: menu, parent: parent))
-    }
-}
-
-/// `menu` (a planned `ContextMenu` child of the element at `parent`) as the view's context menu,
-/// or the view unchanged. Its buttons (``AttachedButton``) are also the view's accessibility
-/// actions, so assistive clients reach them as named actions without opening the menu.
-struct ContextMenuAttachment: ViewModifier {
-    let menu: PlannedChild?
-    let parent: InstancePath
-    @Environment(FormSession.self) private var session
-    @Environment(\.jsonRenderTheme) private var theme
-    @Environment(\.jsonRenderDialogRoot) private var dialogRoot
-
-    func body(content: Content) -> some View {
-        if let menu {
-            let items = AttachedButton.items(of: menu, in: parent, session: session, dialogRoot: dialogRoot)
-            content
-                .contextMenu {
-                    ForEach(items) { $0.view(theme: theme) }
-                }
-                .accessibilityActions {
-                    ForEach(items.filter { $0.context != nil }) { $0.view(theme: theme) }
-                }
-        } else {
-            content
-        }
     }
 }
 

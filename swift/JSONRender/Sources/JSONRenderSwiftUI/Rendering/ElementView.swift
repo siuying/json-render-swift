@@ -22,6 +22,7 @@ struct ElementView: View, Equatable {
     @Environment(FormSession.self) private var session
     @Environment(\.jsonRenderRegistry) private var registry
     @Environment(\.jsonRenderDialogRoot) private var dialogRoot
+    @Environment(\.jsonRenderListRowPath) private var listRowPath
 
     init(key: String, parent: InstancePath) {
         self.key = key
@@ -88,9 +89,20 @@ struct ElementView: View, Equatable {
         }
     }
 
-    /// `view` with the element's sheets and toolbar items attached (``AttachedChildren``).
+    /// `view` with the element's sheets and toolbar items attached (``AttachedChildren``), and in
+    /// a screen registry its context menu (``ContextMenuAttachment``).
     @ViewBuilder
     private func attached(_ view: some View, _ context: ComponentContext) -> some View {
+        if registry.hasScreenSemantics && ContextMenuAttachment.applies(to: context, isRow: listRowPath == context.path) {
+            presentations(view, context)
+                .modifier(ContextMenuAttachment(parent: context.path))
+        } else {
+            presentations(view, context)
+        }
+    }
+
+    @ViewBuilder
+    private func presentations(_ view: some View, _ context: ComponentContext) -> some View {
         if let attachments = AttachedChildren.modifier(for: context, screenSemantics: registry.hasScreenSemantics || session.hasScreenSemantics) {
             view.modifier(attachments)
         } else {

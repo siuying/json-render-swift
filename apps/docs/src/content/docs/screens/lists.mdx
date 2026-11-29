@@ -95,10 +95,10 @@ Actions on a single item go in a menu or behind a swipe, so the row's tap keeps 
 
 - A `ContextMenu` child of the row element (`message`) is the row's menu, shown when the row is held down. Its `Button`s run their `on.press` with the held row's `$item` and `$index`, and `visible` on a button reads the item, so a pinned message offers Unpin and an unpinned one Pin.
 - `SwipeActions` children of the row element add swipe buttons: `"edge": "leading"` for a swipe to the right, the default `"trailing"` for a swipe to the left. `tint` colours each button.
-- The list's `on.delete` still adds Delete. On the trailing edge it comes first, then the row's own buttons (here Archive). `allowsFullSwipe` on a group decides whether a full swipe runs the first button of that edge.
+- The list's `on.delete` still adds Delete. On the trailing edge it comes first, then the row's own buttons (here Archive). `allowsFullSwipe` on a group decides whether a full swipe runs the first button of that edge; it and `edge` may be bound to state or the item, and a value that doesn't resolve turns full swipe off.
 - `on.longPress` on the `List` runs when a row is held down, like `on.press` with the row's `$item`. A row with a `ContextMenu` can't also have it, because the menu opens on the same gesture.
 
-Swipe actions work only on `List` rows; SwiftUI has no swipe in a `LazyVStack` or grid. There, give the item a `ContextMenu`. Every menu item and swipe button is also an accessibility action on the row.
+Swipe actions work only on `List` rows (not on a `Section`, which groups rows); SwiftUI has no swipe in a `LazyVStack` or grid. There, give the item a `ContextMenu`. Every menu item and swipe button is also an accessibility action on the row.
 
 ## Filtered lists
 

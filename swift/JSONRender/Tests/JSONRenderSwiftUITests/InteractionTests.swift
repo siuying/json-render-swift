@@ -40,12 +40,38 @@ struct InteractionTests {
         return screenSpec(elements, state: ["rows": rows])
     }
 
-    @Test func aLongPressGateAbsorbsOnlyTheTapThatEndsTheHold() {
+    @Test func aLongPressGateDecidesPerTouchSequence() async {
         let gate = LongPressGate()
         #expect(!gate.absorbsTap(), "a tap without a long press runs")
+
+        gate.touchBegan()
         gate.fired()
-        #expect(gate.absorbsTap(), "the tap ending the hold runs nothing")
+        #expect(gate.absorbsTap(), "the tap ending a held touch runs nothing, however long the hold")
         #expect(!gate.absorbsTap(), "the next tap runs")
+
+        // Held, then dragged off or cancelled: no tap ends it, and the next touch is a new one.
+        gate.touchBegan()
+        gate.fired()
+        gate.touchEnded()
+        gate.touchBegan()
+        #expect(!gate.absorbsTap(), "a new touch's tap runs")
+
+        // Held and cancelled with no new touch (an accessibility activation comes next): the
+        // deferred clear for that touch clears it.
+        gate.touchBegan()
+        gate.fired()
+        let cancelled = gate.touchEnded()
+        gate.clear(ended: cancelled)
+        #expect(!gate.held, "the mark clears after the touch ends")
+        #expect(!gate.absorbsTap())
+
+        // A late clear from an earlier touch leaves a newer held touch alone.
+        gate.touchBegan()
+        let earlier = gate.touchEnded()
+        gate.touchBegan()
+        gate.fired()
+        gate.clear(ended: earlier)
+        #expect(gate.absorbsTap(), "the earlier touch's clear doesn't reach the held one")
     }
 
     @Test func attachmentsAreReadFromThePlan() {
@@ -64,6 +90,67 @@ struct InteractionTests {
         #expect(attachments.trailing?.allowsFullSwipe == true)
         let renderedChildren = session.planNode(at: row).map { ChildSelection.inPlace.children(of: $0, spec: session.spec, screenSemantics: true).map(\.key) }
         #expect(renderedChildren == ["title"], "attachments are not laid out in the row")
+    }
+
+    /// A swipe group's `edge` and `allowsFullSwipe` resolve in the row's scope; an expression that
+    /// doesn't resolve to a valid value turns full swipe off.
+    @Test func swipeGroupPropsResolveInTheRowScope() {
+        let session = FormSession(spec: screenSpec([
+            "root": ["type": "List", "repeat": ["statePath": "/rows", "key": "id"], "children": ["row"]],
+            "row": ["type": "HStack", "children": ["title", "group"]],
+            "title": ["type": "Text", "props": ["content": ["$item": "title"]]],
+            "group": ["type": "SwipeActions", "props": ["edge": ["$item": "edge"], "allowsFullSwipe": ["$item": "full"]], "children": []],
+        ], state: ["rows": [
+            ["id": "a", "title": "A", "edge": "leading", "full": false],
+            ["id": "b", "title": "B", "edge": "trailing", "full": true],
+            ["id": "c", "title": "C", "edge": "sideways", "full": true],
+            ["id": "d", "title": "D", "edge": "trailing"],
+            ["id": "e", "title": "E", "edge": "leading", "full": "yes"],
+        ]]))
+        func attachments(_ id: String) -> InteractionAttachments {
+            InteractionAttachments(at: InstancePath(scope: .main, steps: [.init(key: "root"), .init(key: "row", item: .key(id, occurrence: 0))]), session: session)
+        }
+        #expect(attachments("a").leading?.allowsFullSwipe == false && attachments("a").trailing == nil, "state puts it on the leading edge, no full swipe")
+        #expect(attachments("b").trailing?.allowsFullSwipe == true && attachments("b").leading == nil)
+        #expect(attachments("c").trailing?.allowsFullSwipe == false, "an invalid edge: trailing, full swipe off")
+        #expect(attachments("d").trailing?.allowsFullSwipe == false, "an unresolved policy: full swipe off")
+        #expect(attachments("e").leading?.allowsFullSwipe == false, "a non-boolean policy: full swipe off")
+
+        session.store.set(true, at: "/rows/0/full")
+        #expect(attachments("a").leading?.allowsFullSwipe == true, "the policy follows state")
+    }
+
+    /// Attachments streaming into a List row don't rebuild it: view state inside the row survives
+    /// its first menu and swipe group. (Elsewhere a first ContextMenu rebuilds its element once.)
+    @Test func streamedAttachmentsKeepTheHostsIdentity() throws {
+        let probe = IdentityProbe()
+        let registry = ComponentRegistry.screen.registering("Probe") { context in
+            IdentityProbeView(name: context.props.string("name") ?? "", probe: probe)
+        }
+        func spec(card: [JSONValue], row: [JSONValue]) -> Spec {
+            screenSpec([
+                "root": ["type": "VStack", "children": ["card", "list"]],
+                "card": ["type": "Card", "children": .array(["card-probe"] + card)],
+                "card-probe": ["type": "Probe", "props": ["name": "card"]],
+                "list": ["type": "List", "repeat": ["statePath": "/rows", "key": "id"], "children": ["row"]],
+                "row": ["type": "HStack", "children": .array(["row-probe"] + row)],
+                "row-probe": ["type": "Probe", "props": ["name": "row"]],
+                "menu": ["type": "ContextMenu", "children": ["share"]],
+                "share": Self.button("Share", on: ["action": "record"]),
+                "swipe": ["type": "SwipeActions", "children": ["share"]],
+            ], state: ["rows": [["id": "a"]]])
+        }
+        let session = FormSession(spec: spec(card: [], row: []))
+        let host = ScreenHosting.host(session, registry: registry)
+        defer { host.close() }
+        host.layout()
+        let first = probe.tokens
+        try #require(first["card"] != nil && first["row"] != nil)
+        for next in [spec(card: [], row: ["swipe"]), spec(card: [], row: ["menu", "swipe"]), spec(card: ["swipe"], row: ["menu", "swipe"])] {
+            session.spec = next
+            host.layout()
+            #expect(probe.tokens == first, "view state survives the attachment arriving")
+        }
     }
 
     #if os(macOS)
@@ -231,5 +318,117 @@ struct InteractionTests {
         for _ in 0..<20 { await Task.yield() }
         #expect(session.store.peek(at: "/nav/path") == [], "nothing is pushed")
     }
+
+    /// The menu's accessibility actions: named by `accessibilityLabel`, without hidden or disabled
+    /// items, and an action kept from before an item was disabled runs nothing.
+    @Test func menuAccessibilityActionsFollowLabelsHiddenAndDisabled() async throws {
+        let session = FormSession(spec: screenSpec([
+            "root": ["type": "Card", "children": ["title", "menu"]],
+            "title": ["type": "Text", "props": ["content": "Message"]],
+            "menu": ["type": "ContextMenu", "children": ["rename", "secret", "archive", "delete"]],
+            "rename": Self.button("Rename", on: ["action": "record", "params": ["via": "rename"]],
+                                  extra: ["props": ["label": "Rename", "accessibilityLabel": "Rename message"]]),
+            "secret": Self.button("Secret", on: ["action": "record", "params": ["via": "secret"]],
+                                  extra: ["props": ["label": "Secret", "accessibilityHidden": true]]),
+            "archive": Self.button("Archive", on: ["action": "record", "params": ["via": "archive"]],
+                                   extra: ["props": ["label": "Archive", "disabled": true]]),
+            "delete": Self.button("Delete", on: ["action": "record", "params": ["via": "delete"]],
+                                  extra: ["props": ["label": "Delete", "disabled": ["$state": "/ui/locked"]]]),
+        ], state: ["ui": ["locked": false]]))
+        var recorded: [JSONValue] = []
+        session.actions.register("record") { params, _ in recorded.append(.object(params)) }
+        let host = InteractionHost(JSONRenderView(session: session).jsonRenderRegistry(.screen))
+        defer { host.close() }
+        let node = try await host.wait {
+            host.nodes().first { node in node.customActions.contains { $0.name == "Rename message" } }
+        }
+        #expect(Set(node.customActions.map(\.name)) == ["Rename message", "Delete"], "no hidden or disabled items")
+
+        let delete = try #require(node.customActions.first { $0.name == "Delete" })
+        session.store.set(true, at: "/ui/locked")
+        try delete.perform()
+        for _ in 0..<30 { await Task.yield() }
+        #expect(recorded.isEmpty, "an item disabled since runs nothing")
+        let refreshed = try await host.wait {
+            host.nodes().first { node in node.customActions.contains { $0.name == "Rename message" } && !node.customActions.contains { $0.name == "Delete" } }
+        }
+        try #require(refreshed.customActions.first { $0.name == "Rename message" }).perform()
+        #expect(await eventually { recorded == [["via": "rename"]] })
+    }
+
+    /// A menu or swipe action whose host action is still running runs nothing, like a busy Button.
+    @Test func busyAttachedActionsDoNotRunAgain() async throws {
+        let session = FormSession(spec: list(rowChildren: ["menu", "swipe"], [
+            "menu": ["type": "ContextMenu", "children": ["sync"]],
+            "sync": Self.button("Sync", on: ["action": "sync"]),
+            "swipe": ["type": "SwipeActions", "children": ["upload"]],
+            "upload": Self.button("Upload", on: ["action": "sync"]),
+        ]))
+        var entered = 0
+        var release: CheckedContinuation<Void, Never>?
+        session.actions.register("sync") { _, _ in
+            entered += 1
+            await withCheckedContinuation { release = $0 }
+        }
+        let host = InteractionHost(JSONRenderView(session: session).jsonRenderRegistry(.screen))
+        defer { host.close() }
+        let row = try await host.wait {
+            host.nodes().first { node in node.label?.contains("Alpha") == true && node.customActions.contains { $0.name == "Sync" } }
+        }
+        let sync = try #require(row.customActions.first { $0.name == "Sync" })
+        let upload = try #require(row.customActions.first { $0.name == "Upload" })
+        try sync.perform()
+        #expect(await eventually { entered == 1 })
+        try sync.perform()
+        try upload.perform()
+        for _ in 0..<30 { await Task.yield() }
+        #expect(entered == 1, "the running action isn't entered again")
+        release?.resume()
+        #expect(await eventually { !session.runningActions.contains("sync") })
+    }
+
+    /// Holding a NavigationLink inside a selectable List runs the link's longPress only: nothing is
+    /// pushed, selected or pressed.
+    @Test func holdingALinkInASelectableListOnlyRunsItsLongPress() async throws {
+        let session = FormSession(spec: screenSpec([
+            "root": ["type": "NavigationStack", "props": ["path": ["$bindState": "/nav/path"]], "children": ["list", "detail"]],
+            "list": ["type": "List", "props": ["selection": ["$bindState": "/ui/selected"]],
+                     "on": ["press": ["action": "record", "params": ["via": "row"]]],
+                     "repeat": ["statePath": "/rows", "key": "id"], "children": ["link"]],
+            "link": ["type": "NavigationLink", "props": ["route": "detail", "label": ["$item": "title"]],
+                     "on": ["longPress": ["action": "record", "params": ["via": "hold", "row": ["id": ["$item": "id"]]]]]],
+            "detail": ["type": "NavigationDestination", "props": ["route": "detail"], "children": []],
+        ], state: ["nav": ["path": []], "ui": ["selected": .null], "rows": rows]))
+        var recorded: [JSONValue] = []
+        session.actions.register("record") { params, _ in recorded.append(.object(params)) }
+        let host = InteractionHost(JSONRenderView(session: session).jsonRenderRegistry(.screen))
+        defer { host.close() }
+        let beta = try await host.wait {
+            host.nodes().first { node in node.label?.contains("Beta") == true && node.customActions.contains { $0.name == "Long press" } }
+        }
+        try #require(beta.customActions.first { $0.name == "Long press" }).perform()
+        #expect(await eventually { recorded.count == 1 })
+        for _ in 0..<30 { await Task.yield() }
+        #expect(recorded == [["via": "hold", "row": ["id": "b"]]])
+        #expect(session.store.peek(at: "/nav/path") == [], "nothing is pushed")
+        #expect(session.store.peek(at: "/ui/selected") == .null, "nothing is selected")
+    }
     #endif
+}
+
+/// Records, per name, the token a view keeps in `@State`: a new token means SwiftUI rebuilt it.
+@MainActor
+final class IdentityProbe {
+    var tokens: [String: UUID] = [:]
+}
+
+private struct IdentityProbeView: View {
+    let name: String
+    let probe: IdentityProbe
+    @State private var token = UUID()
+
+    var body: some View {
+        let _ = (probe.tokens[name] = token)
+        Text(name)
+    }
 }
