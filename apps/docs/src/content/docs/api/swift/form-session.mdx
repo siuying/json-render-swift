@@ -256,7 +256,7 @@ Button("Submit from the toolbar") {
 public func streaming<T>(_ body: () async throws -> T) async rethrows -> T
 ```
 
-Runs `body`, which assigns a stream's partial specs, with `isStreaming` set, and clears the flag when `body` returns or throws (unless it was set before). No `appear` binding runs meanwhile; when it returns, the elements with `on.appear` on screen run it once. See [Streaming](/json-render-swift/screens/hosting/#streaming).
+Runs `body`, which assigns a stream's partial specs, with `isStreaming` set, and clears the flag when `body` returns or throws. Overlapping and nested calls share the flag: it goes back to what it was before the first of them when the last one ends. No `appear` binding runs meanwhile; when it returns, the elements with `on.appear` on screen run it once. See [Streaming](/json-render-swift/screens/hosting/#streaming).
 
 ### navigate(_:params:)
 

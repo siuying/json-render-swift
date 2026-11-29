@@ -726,14 +726,25 @@ sequenceDiagram
   S->>S: actions.run(bindings, origin, trigger: path)
 ```
 
-`reconcileLifecycle` runs after every state change (with the change's cascade, `LifecycleCascade.current`, and its
-plan and state before), after every re-plan, and on the next main-actor turn after views change (so a view replaced
-by another in one update is no exit and entry). Exits run before entries, so a replaced row's `disappear` precedes
-the new row's `appear`. Causality follows state, not time: a change a lifecycle chain makes passes its cascade to
-the exits and entries reconciled with it, and to the bound instances it starts showing that no view shows yet
-(`pendingLifecycleCauses`, taken by their entry when their view comes). View-driven entries (scrolling, the platform
-showing a screen) start new cascades. A cascade admits each `(path, event)` `maxRunsPerInstance` (4) times and
-`maxCascadeRuns` runs in all.
+`reconcileLifecycle` runs after state changes that can change what shows (a re-plan, a shown lifetime that ended, or
+a write related, in a `PointerIndex` rebuilt once per plan, to a pointer a `visible` condition, a stack path, a tab
+selection or a sheet presentation reads; item-scoped conditions add the repeated arrays), after unbound writes of
+`selection`, `path`, `isPresented` or `item` (`localValueDidChange`), after re-plans, and on the next main-actor turn
+after views change (so a view replaced by another in one update is no exit and entry). One pass memoizes mounts and
+each tab view's shown tab. Exits run before entries. A presented `Sheet` stops the walk up the path: it and its
+content show until dismissed, whatever the tab or stack that presented it does. A view that leaves the screen after
+the state already stopped showing its instance (or a sheet's placeholder) stays registered, dormant, until its
+lifetime ends, so state decides when the instance shows again. Split-view columns are not modelled; they follow the
+platform's callbacks.
+
+Causality follows state, not time: a change a lifecycle chain makes passes its cascade to the exits and entries
+reconciled with it. Entries whose views come later are noted per element (`PendingLifecycleCause`: a count and a
+lifetime-id watermark): one per shown lifetime the change retired (even when its replacement has the same path) and
+one per instance a re-plan added to the element. The next that many lifetimes of the element made after the change
+enter in that cascade; records are bounded by the elements with lifecycle bindings. View-driven entries otherwise
+start new cascades. A cascade admits each `(path, event)` `maxRunsPerInstance` (4) times and `maxCascadeRuns` runs in
+all. `streaming(_:)` counts its running calls and restores `isStreaming` when the last ends; the stream-end flush
+reconciles holding entries, then runs every waiting `appear` in plan order.
 
 Chains run on the next main-actor turn after checking the root generation, the binding, and that the
 `JSONRenderView` is still committed; each step rechecks the generation and the view (`lifecycleRendererWithdrawn`
@@ -741,8 +752,9 @@ also drops the view's reports without running anything). An `appear` asked for b
 `isStreaming` is checked when it dispatches, and the record stays for `streamDidEnd()`. An `appear` chain stops when
 its lifetime ends; a `disappear` chain's origin has `outlivesLifetimes`, so after a removal, pop or dismissal it runs
 with the item's last snapshot, and state built-ins with a computed destination stop it. Each lifecycle chain bumps
-its slot's epoch (`LifecycleSlot`: element, parent instance, item index); a `disappear` chain stops at its next step
-once the epoch moved, so an exit that awaited never overwrites what the replacing entry set up.
+its slot's epoch (`LifecycleSlot`: element, parent instance, item index; epochs come from one counter, and a slot's
+record is removed when its latest chain ends); a `disappear` chain stops at its next step once the epoch moved, so an
+exit that awaited never overwrites what the replacing entry set up.
 
 ## Validation
 

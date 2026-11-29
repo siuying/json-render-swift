@@ -281,7 +281,7 @@ session.renderLimits.maxElements = 5_000
 
 ## Streaming
 
-When you assign a stream's partial specs to `session.spec`, mark the session as streaming for the length of the stream. `session.streaming { … }` sets `session.isStreaming` while its body runs and clears it when the body returns or throws:
+When you assign a stream's partial specs to `session.spec`, mark the session as streaming for the length of the stream. `session.streaming { … }` sets `session.isStreaming` while its body runs and clears it when the body returns or throws. Overlapping calls share it: it is cleared when the last of them ends.
 
 ```swift
 try await session.streaming {
@@ -297,7 +297,7 @@ You can also set `session.isStreaming` yourself, and clear it when the stream en
 
 ## Lifecycle cascades
 
-An `appear` or `disappear` chain that changes state can make other elements appear or disappear. A change counts as the chain's when it is made in the chain's task or a task inheriting its task-local values (as for [watcher cascades](#watcher-cascades)). What that change shows or hides is reconciled with it and belongs to the chain's cascade, whatever the views do afterwards. So does the first appearance of an element it started showing whose view comes later, such as a row it added. One cascade runs the same event of one element instance at most 4 times, and at most `renderLimits.maxCascadeRuns` lifecycle events in all; past that nothing more runs in it and a warning is logged once. A change from the user, your app or the stream starts a new cascade, and so does a view coming on screen by scrolling.
+An `appear` or `disappear` chain that changes state can make other elements appear or disappear. A change counts as the chain's when it is made in the chain's task or a task inheriting its task-local values (as for [watcher cascades](#watcher-cascades)). What that change shows or hides is reconciled with it and belongs to the chain's cascade, whatever the views do afterwards. So do the first appearances of the rows it adds or replaces (counted per element: the next that many new rows of the element). Changes that can't change what shows (a write nothing's `visible`, a tab selection, a stack path or a sheet presentation reads) are not reconciled at all, so typing in a field costs nothing however many lifecycle elements are on screen. One cascade runs the same event of one element instance at most 4 times, and at most `renderLimits.maxCascadeRuns` lifecycle events in all; past that nothing more runs in it and a warning is logged once. A change from the user, your app or the stream starts a new cascade, and so does a view coming on screen by scrolling.
 
 ## Watcher cascades
 
