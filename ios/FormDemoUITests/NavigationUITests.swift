@@ -39,6 +39,32 @@ final class NavigationUITests: XCTestCase {
         )
     }
 
+    /// Remote `Image`s the image policy refuses show their failure state, read by VoiceOver with
+    /// the element's `accessibilityLabel`: the `systemName` fallback, and the `photo` placeholder
+    /// when there is no fallback. The URLs are refused before any request, so no network is used.
+    @MainActor
+    func testRefusedRemoteImagesShowTheirLabelledFallback() throws {
+        let app = try launch([
+            "root": "root",
+            "elements": [
+                "root": ["type": "VStack", "props": ["spacing": "lg"], "children": ["title", "fallback", "placeholder"]],
+                "title": text("Remote images"),
+                "fallback": ["type": "Image", "props": [
+                    "url": "http://example.com/insecure.png", "systemName": "person.crop.circle.fill",
+                    "frame": ["maxWidth": 96, "maxHeight": 96], "accessibilityLabel": "Refused avatar",
+                ], "children": []],
+                "placeholder": ["type": "Image", "props": [
+                    "url": "file:///etc/hosts", "frame": ["maxWidth": 96, "maxHeight": 96],
+                    "accessibilityLabel": "Refused photo",
+                ], "children": []],
+            ],
+        ])
+        waitFor(app.staticTexts["Remote images"], in: app)
+        let labels = { app.images.allElementsBoundByIndex.map(\.label).joined(separator: " | ") }
+        XCTAssertTrue(app.images["Refused avatar"].waitForExistence(timeout: 5), "images: \(labels())")
+        XCTAssertTrue(app.images["Refused photo"].waitForExistence(timeout: 5), "images: \(labels())")
+    }
+
     /// The sheet's content shows; a field in it takes typing; its button's confirmation is shown and
     /// confirming runs the action; swiping the sheet away writes `isPresented` back.
     @MainActor

@@ -9,10 +9,11 @@ import AppKit
 /// image), `contentMode` (fit/fill). Resizable: it scales to the frame it is given.
 ///
 /// `name` is looked up in ``SwiftUI/EnvironmentValues/jsonRenderImageBundle`` and names that
-/// look like paths or URLs are refused. `url` goes through ``JSONRenderURLPolicy`` (`https`
+/// look like paths or URLs are refused. `url` goes through ``JSONRenderImagePolicy`` (`https`
 /// only by default) and loads with the environment's ``JSONRenderImageLoader`` (see
-/// ``RemoteImage``); when set, `name` is ignored. A missing asset or failed load falls back to
-/// `systemName`, then to a placeholder symbol.
+/// ``RemoteImage``). An element with both `name` and `url` (which validation rejects, but a
+/// streamed spec can render) shows `name` and never fetches. A missing asset or failed load
+/// falls back to `systemName`, then to a placeholder symbol.
 struct ImageComponent: View {
     let context: ComponentContext
     @Environment(\.jsonRenderImageBundle) private var bundle
@@ -27,7 +28,7 @@ struct ImageComponent: View {
         let props = context.props
         let contentMode: SwiftUI.ContentMode = props.enum("contentMode", as: ContentMode.self) == .fill ? .fill : .fit
         let name = props.string("name"), systemName = props.string("systemName")
-        if let url = props.string("url") {
+        if let url = props.string("url"), name == nil {
             RemoteImage(source: url, fallbackSymbol: systemName, contentMode: contentMode)
         } else {
             image(name: name, systemName: systemName)
