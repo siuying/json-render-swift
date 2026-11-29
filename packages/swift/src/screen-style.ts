@@ -15,7 +15,7 @@ export const spacingTokens = ["none", "xs", "sm", "md", "lg", "xl"] as const;
 /** Corner radius tokens; `full` is a capsule. */
 export const cornerRadiusTokens = ["none", "sm", "md", "lg", "xl", "full"] as const;
 
-/** Semantic colour tokens: text, intent and background/surface levels. */
+/** Semantic colour tokens: text, intent, background/surface levels and the separator colour. */
 export const colorTokens = [
   "primary",
   "secondary",
@@ -26,6 +26,7 @@ export const colorTokens = [
   "background",
   "surface",
   "surfaceSecondary",
+  "separator",
 ] as const;
 
 /** Border widths, thinnest first (`border.width`). */
@@ -198,7 +199,7 @@ export const styleModifierDescriptions: Record<StyleModifierName, string> = {
   aspectRatio: `width / height (${aspectRatioRange.min} to ${aspectRatioRange.max}, e.g. 1 for a square, 1.78 for 16:9), or { ratio, contentMode?: "fit" | "fill" }: the element takes the largest box of that ratio that fits the space ("fill": the smallest that covers it) and its content is cut at the box's edges. With Image, set the Image's own contentMode too`,
   frame: `{ width?, height?, minWidth?, maxWidth?, minHeight?, maxHeight?, alignment? }: sizes in points; width/height fix that side (0 to ${frameSizeRange.max}) and replace its min/max; maxWidth/maxHeight "fill" takes all the space offered; alignment places the content inside the frame`,
   background: "colour token painted behind the element (after padding and frame)",
-  border: `colour token for a thin border, or { color?, width? } with a width token or points (${borderWidthRange.min} to ${borderWidthRange.max}); drawn inside the element's edge in its cornerRadius shape`,
+  border: `colour token for a thin border, or { color?, width? } with a width token or points (${borderWidthRange.min} to ${borderWidthRange.max}), color defaulting to "separator"; drawn inside the element's edge in its cornerRadius shape`,
   cornerRadius: "corner radius token; rounds the background and border and clips the content",
   shadow: "shadow token: a drop shadow around the element's shape, outside the corner radius clip. sm for a subtle lift, md for cards, lg for floating content",
   offset: `{ x?, y? } with spacing tokens or points (${offsetRange.min} to ${offsetRange.max}; positive x moves trailing, positive y down): moves how the element is drawn without changing its layout, so neighbours stay put and it can overlap them`,

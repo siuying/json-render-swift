@@ -24,6 +24,11 @@ struct ImageComponent: View {
 
     nonisolated static let contract = ComponentContract(props: ["systemName": [], "name": [], "url": [], "contentMode": ContentMode.names])
 
+    /// Whether an element of `type` with `props` shows a remote image (`url` without `name`).
+    nonisolated static func loadsRemotely(type: String, props: Props) -> Bool {
+        type == "Image" && props.string("url") != nil && props.string("name") == nil
+    }
+
     var body: some View {
         let props = context.props
         let contentMode: SwiftUI.ContentMode = props.enum("contentMode", as: ContentMode.self) == .fill ? .fill : .fit

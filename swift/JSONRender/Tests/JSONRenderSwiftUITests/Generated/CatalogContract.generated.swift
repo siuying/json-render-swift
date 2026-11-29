@@ -556,7 +556,7 @@ enum GeneratedContract {
         "Badge": ComponentContract(
             props: [
                 "label": [],
-                "tone": ["primary", "secondary", "accent", "success", "warning", "danger", "background", "surface", "surfaceSecondary"],
+                "tone": ["primary", "secondary", "accent", "success", "warning", "danger", "background", "surface", "surfaceSecondary", "separator"],
             ],
             events: [],
             acceptsChildren: false,
@@ -590,7 +590,7 @@ enum GeneratedContract {
                 "style": ["automatic", "borderedProminent", "bordered", "borderless", "plain"],
                 "disabled": [],
                 "fullWidth": [],
-                "tint": ["primary", "secondary", "accent", "success", "warning", "danger", "background", "surface", "surfaceSecondary"],
+                "tint": ["primary", "secondary", "accent", "success", "warning", "danger", "background", "surface", "surfaceSecondary", "separator"],
             ],
             events: ["press", "longPress"],
             acceptsChildren: false,
@@ -842,12 +842,12 @@ enum GeneratedContract {
         "padding": ["none", "xs", "sm", "md", "lg", "xl"],
         "aspectRatio": [],
         "frame": [],
-        "background": ["primary", "secondary", "accent", "success", "warning", "danger", "background", "surface", "surfaceSecondary"],
-        "border": ["primary", "secondary", "accent", "success", "warning", "danger", "background", "surface", "surfaceSecondary"],
+        "background": ["primary", "secondary", "accent", "success", "warning", "danger", "background", "surface", "surfaceSecondary", "separator"],
+        "border": ["primary", "secondary", "accent", "success", "warning", "danger", "background", "surface", "surfaceSecondary", "separator"],
         "cornerRadius": ["none", "sm", "md", "lg", "xl", "full"],
         "shadow": ["none", "sm", "md", "lg"],
         "offset": [],
-        "foreground": ["primary", "secondary", "accent", "success", "warning", "danger", "background", "surface", "surfaceSecondary"],
+        "foreground": ["primary", "secondary", "accent", "success", "warning", "danger", "background", "surface", "surfaceSecondary", "separator"],
         "opacity": [],
         "accessibilityLabel": [],
         "accessibilityHidden": [],
@@ -879,7 +879,7 @@ enum GeneratedContract {
             "alignment": ["topLeading", "top", "topTrailing", "leading", "center", "trailing", "bottomLeading", "bottom", "bottomTrailing"],
         ],
         "border": [
-            "color": ["primary", "secondary", "accent", "success", "warning", "danger", "background", "surface", "surfaceSecondary"],
+            "color": ["primary", "secondary", "accent", "success", "warning", "danger", "background", "surface", "surfaceSecondary", "separator"],
             "width": ["thin", "regular", "thick"],
         ],
         "offset": [
@@ -894,7 +894,7 @@ enum GeneratedContract {
 
     static let spacingTokens: [String] = ["none", "xs", "sm", "md", "lg", "xl"]
     static let cornerRadiusTokens: [String] = ["none", "sm", "md", "lg", "xl", "full"]
-    static let colorTokens: [String] = ["primary", "secondary", "accent", "success", "warning", "danger", "background", "surface", "surfaceSecondary"]
+    static let colorTokens: [String] = ["primary", "secondary", "accent", "success", "warning", "danger", "background", "surface", "surfaceSecondary", "separator"]
     static let alignmentTokens: [String] = ["topLeading", "top", "topTrailing", "leading", "center", "trailing", "bottomLeading", "bottom", "bottomTrailing"]
     static let animationTokens: [String] = ["default", "smooth", "snappy", "bouncy", "easeInOut", "linear", "none"]
     static let transitionTokens: [String] = ["opacity", "scale", "slide", "moveTop", "moveBottom", "moveLeading", "moveTrailing"]

@@ -251,6 +251,40 @@ function startsWith(path: readonly PropertyKey[], prefix: readonly Segment[]) {
   return prefix.every((segment, i) => String(path[i]) === String(segment));
 }
 
+interface ZodIssueLike {
+  code?: string;
+  path: PropertyKey[];
+  message: string;
+  errors?: ZodIssueLike[][];
+}
+
+/**
+ * The issues of `issue` that don't come from an expression (`opaque` paths, whose type is
+ * only known at runtime). A union that fails only because a member of one of its options is
+ * an expression (`border: { width: { "$state": "/w" } }`) is expanded into that option's
+ * member issues: none when the expressions were its only problem, otherwise the issues of
+ * the option that fits best, at their member paths (fewest issues, then the deepest paths).
+ */
+function memberIssues(issue: ZodIssueLike, opaque: readonly Segment[][]): ZodIssueLike[] {
+  if (opaque.some((o) => startsWith(issue.path, o))) return [];
+  const below = opaque.some((o) => o.length > issue.path.length && startsWith(o, issue.path as Segment[]));
+  if (issue.code !== "invalid_union" || !below || !issue.errors?.length) return [issue];
+  let best: ZodIssueLike[] | undefined;
+  let bestDepth = -1;
+  for (const option of issue.errors) {
+    const found = option.flatMap((sub) =>
+      memberIssues({ ...sub, path: [...issue.path, ...sub.path] }, opaque),
+    );
+    if (found.length === 0) return [];
+    const depth = Math.min(...found.map((f) => f.path.length));
+    if (!best || found.length < best.length || (found.length === best.length && depth > bestDepth)) {
+      best = found;
+      bestDepth = depth;
+    }
+  }
+  return best ?? [issue];
+}
+
 /** Map a Zod issue path on the substituted value back to the spec (inserting $then/$else). */
 function specPath(
   path: readonly PropertyKey[],
@@ -292,9 +326,7 @@ function validateDynamic(
       ...(parsed.success
         ? []
         : parsed.error.issues
-            .filter(
-              (issue) => !sub.opaque.some((o) => startsWith(issue.path, o)),
-            )
+            .flatMap((issue) => memberIssues(issue, sub.opaque))
             .map((issue) => {
               const path = pointer([
                 ...basePath,

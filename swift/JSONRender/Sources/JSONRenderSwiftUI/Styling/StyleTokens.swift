@@ -12,10 +12,10 @@ public enum CornerRadiusToken: String, CaseIterable, Sendable {
     case none, sm, md, lg, xl, full
 }
 
-/// Semantic colour tokens of the `swiftui-screen` catalog (`background`, `foreground`,
+/// Semantic colour tokens of the `swiftui-screen` catalog (`background`, `foreground`, `border`,
 /// `Badge.tone`). Colours come from ``JSONRenderTheme/colors``.
 public enum ColorToken: String, CaseIterable, Sendable {
-    case primary, secondary, accent, success, warning, danger, background, surface, surfaceSecondary
+    case primary, secondary, accent, success, warning, danger, background, surface, surfaceSecondary, separator
 }
 
 /// Border width tokens of the `swiftui-screen` catalog (`border.width`). Points come from

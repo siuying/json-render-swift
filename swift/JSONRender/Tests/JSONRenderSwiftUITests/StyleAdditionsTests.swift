@@ -18,11 +18,14 @@ struct StyleAdditionsTests {
         #expect(style(["border": "secondary"]).border == .init(color: .secondary, width: .token(.thin)))
         #expect(style(["border": ["color": "accent", "width": "thick"]]).border == .init(color: .accent, width: .token(.thick)))
         #expect(style(["border": ["width": 3]]).border == .init(color: ElementStyle.defaultBorderColor, width: .points(3)))
-        #expect(style(["border": ["width": 500]]).border?.width == .points(ElementStyle.maxBorderWidth))
-        #expect(style(["border": ["width": -2]]).border?.width == .points(0))
-        #expect(style(["border": [:]]).border == .init(color: .secondary, width: .token(.thin)))
-        #expect(style(["border": ["color": nil, "width": nil]]).border == .init(color: .secondary, width: .token(.thin)))
-        for junk: JSONValue in ["red", "#ccc", 1, true, ["color": "grey"], ["width": "hairline"], ["color": 3]] {
+        #expect(style(["border": ["width": 20]]).border?.width == .points(ElementStyle.maxBorderWidth))
+        #expect(style(["border": ["width": 0]]).border?.width == .points(0))
+        #expect(style(["border": [:]]).border == .init(color: .separator, width: .token(.thin)))
+        #expect(style(["border": ["color": nil, "width": nil]]).border == .init(color: .separator, width: .token(.thin)))
+        #expect(style(["border": "separator"]).border == .init(color: .separator, width: .token(.thin)))
+        // What the validator rejects draws no border: unknown members and widths out of range.
+        for junk: JSONValue in ["red", "#ccc", 1, true, ["color": "grey"], ["width": "hairline"], ["color": 3],
+                                ["width": 21], ["width": -1], ["style": "dashed"], ["color": "accent", "style": "dashed"]] {
             #expect(style(["border": junk]).border == nil, "\(junk)")
         }
     }
@@ -38,13 +41,14 @@ struct StyleAdditionsTests {
         #expect(style(["aspectRatio": ["ratio": 2, "contentMode": "stretch"]]).aspectRatio == .init(ratio: 2, contentMode: .fit))
         #expect(style(["aspectRatio": 1e9]).aspectRatio?.ratio == CGFloat(ElementStyle.aspectRatioRange.upperBound))
         #expect(style(["aspectRatio": 0.0001]).aspectRatio?.ratio == CGFloat(ElementStyle.aspectRatioRange.lowerBound))
-        for junk: JSONValue in [0, -1, "16:9", ["contentMode": "fill"], ["ratio": "wide"], true] {
+        #expect(style(["aspectRatio": ["ratio": 2, "contentMode": nil]]).aspectRatio == .init(ratio: 2, contentMode: .fit))
+        for junk: JSONValue in [0, -1, "16:9", ["contentMode": "fill"], ["ratio": "wide"], true, ["ratio": 1, "mode": "fill"]] {
             #expect(style(["aspectRatio": junk]).aspectRatio == nil, "\(junk)")
         }
 
         #expect(style(["offset": ["x": 4, "y": "sm"]]).offset == .init(x: .points(4), y: .token(.sm)))
         #expect(style(["offset": ["y": -1e9]]).offset == .init(x: nil, y: .points(-ElementStyle.maxOffset)))
-        for junk: JSONValue in [4, "sm", [:], ["x": "huge"], ["z": 1]] {
+        for junk: JSONValue in [4, "sm", [:], ["x": "huge"], ["z": 1], ["x": 4, "z": 1]] {
             #expect(style(["offset": junk]).offset == nil, "\(junk)")
         }
         #expect(style(["border": nil, "shadow": nil, "aspectRatio": nil, "offset": nil]).isEmpty)
@@ -91,6 +95,14 @@ struct StyleAdditionsTests {
         #expect(theme.borderWidth[.thin] == 0.5)
         #expect(theme.shadows[.md] == .init(color: .blue, radius: 3, x: 1, y: 2))
         #expect(theme != .standard)
+
+        // The three-parameter initializer is still there, and leaves borders and shadows standard.
+        let make: (TokenValues<SpacingToken, CGFloat>, TokenValues<CornerRadiusToken, CGFloat>, TokenValues<ColorToken, Color>)
+            -> JSONRenderTheme = JSONRenderTheme.init(spacing:cornerRadius:colors:)
+        let legacy = make(JSONRenderTheme.defaultSpacing, JSONRenderTheme.defaultCornerRadius, JSONRenderTheme.defaultColors)
+        #expect(legacy == .standard)
+        #expect(JSONRenderTheme(spacing: theme.spacing, cornerRadius: theme.cornerRadius, colors: theme.colors).borderWidth == JSONRenderTheme.defaultBorderWidth)
+        #expect(JSONRenderTheme.standard.colors[.separator] != JSONRenderTheme.standard.colors[.secondary])
     }
 
     // MARK: Layout
@@ -238,6 +250,24 @@ struct StyleAdditionsTests {
         }
         #expect(isRed(try pixel(themed(8), size: square, at: CGPoint(x: 6, y: 20))), "thin resolves through the theme")
         #expect(isWhite(try pixel(themed(1), size: square, at: CGPoint(x: 6, y: 20))))
+    }
+
+    /// A border as wide as half the short side or more fills the shape instead of vanishing
+    /// (a stroke inset by half its width would collapse the path).
+    @Test func bordersAsWideAsTheShapeFillIt() throws {
+        var theme = JSONRenderTheme()
+        theme.colors[.danger] = Color(red: 1, green: 0, blue: 0)
+        let small = ComponentRegistry.screen.registering("Swatch") { _ in Color.white.frame(width: 10, height: 10) }
+        let square = CGSize(width: 10, height: 10)
+        let cases: [(Double, String)] = [(10, "full"), (20, "full"), (5, "full"), (10, "none"), (20, "lg")]
+        for (width, corner) in cases {
+            let session = FormSession(spec: screenSpec(["root": ["type": "Swatch", "props": [
+                "border": ["color": "danger", "width": .number(width)], "cornerRadius": .string(corner),
+            ]]]))
+            let view = JSONRenderView(session: session).jsonRenderRegistry(small).jsonRenderTheme(theme)
+            #expect(isRed(try pixel(view, size: square, at: CGPoint(x: 5, y: 5))), "width \(width), \(corner): the centre")
+            #expect(isRed(try pixel(view, size: square, at: CGPoint(x: 1, y: 5))), "width \(width), \(corner): the edge")
+        }
     }
 
     @Test func shadowsShowOutsideTheCornerRadiusClip() throws {

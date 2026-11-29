@@ -413,6 +413,45 @@ struct MountedRemoteImageTests {
         host.close()
     }
 
+    /// With nothing offered (a fixed-size host), an image with an `aspectRatio` is the same
+    /// size while it loads, once it loads and when it fails: the box doesn't take the ideal size
+    /// of whichever phase shows.
+    @Test func anUnconstrainedRatioBoxKeepsItsSizeThroughEveryPhase() async throws {
+        let environment = RemoteImageEnvironment(loader: JSONRenderImageLoader { request in
+            guard request.url.lastPathComponent == "wide.png" else { throw URLError(.fileDoesNotExist) }
+            return remoteImagePNG(width: 300, height: 40)
+        })
+        let phases = RemoteImagePhases()
+        final class Sizes { var values: [CGSize] = [] }
+        let sizes = Sizes()
+        let session = FormSession(spec: screenSpec(
+            ["root": ["type": "Image", "props": ["url": ["$state": "/photo"], "systemName": "person.crop.circle.fill",
+                                                "contentMode": "fill", "aspectRatio": 2]]],
+            state: ["photo": "https://images.example.com/wide.png"]
+        ))
+        let host = ScreenHosting.Host(
+            RemoteImageRoot(session: session, environment: environment, observer: phases.observer)
+                .fixedSize()
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { sizes.values.append($0) }
+        )
+        defer { host.close() }
+        host.layout()
+        let loading = try #require(sizes.values.last)
+        try await settle(host) { phases.last("https://images.example.com/wide.png") == "image" }
+        #expect(phases.last("https://images.example.com/wide.png") == "image")
+        let loaded = try #require(sizes.values.last)
+
+        session.store.set("https://images.example.com/missing.png", at: "/photo")
+        try await settle(host) { phases.last("https://images.example.com/missing.png") == "failed" }
+        #expect(phases.last("https://images.example.com/missing.png") == "failed")
+        let failed = try #require(sizes.values.last)
+
+        let expected = CGSize(width: AspectRatioLayout.unconstrainedWidth, height: AspectRatioLayout.unconstrainedWidth / 2)
+        #expect(loading == expected)
+        #expect(loaded == expected)
+        #expect(failed == expected)
+    }
+
     /// The profile fixture's avatar loads from the checked-in asset through an injected loader.
     @Test func theProfileFixtureLoadsItsAvatar() async throws {
         let asset = try Data(contentsOf: Fixtures.root.deletingLastPathComponent().appendingPathComponent("assets/avatar.png"))

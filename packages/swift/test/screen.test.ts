@@ -365,6 +365,15 @@ describe("style modifiers", () => {
   it("accept borders, shadows, fixed sizes, aspect ratios and offsets", () => {
     for (const props of [
       { border: "secondary" },
+      { border: "separator", background: "surface" },
+      { border: { width: { $state: "/ui/borderWidth" } } },
+      { border: { color: { $state: "/ui/tone" }, width: "thick" } },
+      { border: { color: { $cond: { $state: "/ok" }, $then: "success", $else: "danger" } } },
+      { aspectRatio: { ratio: { $state: "/photo/ratio" } } },
+      { aspectRatio: { ratio: { $state: "/photo/ratio" }, contentMode: "fill" } },
+      { offset: { x: { $state: "/ui/dx" } } },
+      { padding: { horizontal: { $state: "/ui/inset" } } },
+      { animation: { duration: { $state: "/ui/duration" } } },
       { border: { color: "accent", width: "thick" } },
       { border: { width: 1.5 } },
       { border: { color: "danger" }, cornerRadius: "full" },
@@ -381,6 +390,19 @@ describe("style modifiers", () => {
       { shadow: { $cond: { $state: "/raised" }, $then: "lg", $else: "none" } },
     ]) {
       expect(text(props).issues, JSON.stringify(props)).toEqual([]);
+    }
+  });
+
+  it("report invalid literals next to expression members at the member's path", () => {
+    for (const [props, path] of [
+      [{ border: { width: { $state: "/w" }, color: "red" } }, "/elements/root/props/border/color"],
+      [{ border: { color: { $state: "/c" }, width: 99 } }, "/elements/root/props/border/width"],
+      [{ aspectRatio: { ratio: { $state: "/r" }, contentMode: "stretch" } }, "/elements/root/props/aspectRatio/contentMode"],
+      [{ offset: { x: { $state: "/x" }, y: 5000 } }, "/elements/root/props/offset/y"],
+    ] as const) {
+      const result = text(props);
+      expect(result.valid, JSON.stringify(props)).toBe(false);
+      expect(result.issues.map((i) => i.path), JSON.stringify(props)).toEqual([path]);
     }
   });
 

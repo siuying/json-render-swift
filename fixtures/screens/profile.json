@@ -47,7 +47,7 @@
     },
     "badge-pro": { "type": "Badge", "props": { "label": "Pro", "tone": "accent" }, "children": [] },
     "badge-team": { "type": "Badge", "props": { "label": { "$template": "${/user/teamSize} teammates" }, "tone": "secondary" }, "children": [] },
-    "about": { "type": "Card", "props": { "border": "secondary", "shadow": "md" }, "children": ["about-title", "about-text"] },
+    "about": { "type": "Card", "props": { "border": "separator", "shadow": "md" }, "children": ["about-title", "about-text"] },
     "about-title": { "type": "Text", "props": { "content": "About", "style": "headline" }, "children": [] },
     "about-text": {
       "type": "Markdown",

@@ -23,7 +23,8 @@ public struct JSONRenderTheme: Sendable, Hashable {
     /// capsule, so its value is unused.
     public var cornerRadius: TokenValues<CornerRadiusToken, CGFloat>
     /// Colour per token. Defaults: the primary/secondary label colours, the accent colour,
-    /// green/orange/red for success/warning/danger, and the system background levels.
+    /// green/orange/red for success/warning/danger, the system background levels and the system
+    /// separator colour.
     public var colors: TokenValues<ColorToken, Color>
     /// Border width per token, in points. Defaults: thin 1, regular 2, thick 4.
     public var borderWidth: TokenValues<BorderWidthToken, CGFloat>
@@ -44,6 +45,17 @@ public struct JSONRenderTheme: Sendable, Hashable {
         self.colors = colors
         self.borderWidth = borderWidth
         self.shadows = shadows
+    }
+
+    /// A theme with the standard border widths and shadows. Kept for references to the
+    /// three-parameter initializer (`JSONRenderTheme.init(spacing:cornerRadius:colors:)`).
+    public init(
+        spacing: TokenValues<SpacingToken, CGFloat>,
+        cornerRadius: TokenValues<CornerRadiusToken, CGFloat>,
+        colors: TokenValues<ColorToken, Color>
+    ) {
+        self.init(spacing: spacing, cornerRadius: cornerRadius, colors: colors,
+                  borderWidth: Self.defaultBorderWidth, shadows: Self.defaultShadows)
     }
 
     /// A drop shadow: colour, blur radius and offset in points (positive `y` is downward).
@@ -103,6 +115,7 @@ public struct JSONRenderTheme: Sendable, Hashable {
         case .background: SystemBackground.primary
         case .surface: SystemBackground.secondary
         case .surfaceSecondary: SystemBackground.tertiary
+        case .separator: SystemBackground.separator
         }
     }
 
@@ -176,16 +189,18 @@ public struct TokenValues<Token: Hashable & CaseIterable & Sendable, Value: Hash
     }
 }
 
-/// Page, card and inset background colours of the platform.
+/// Page, card and inset background colours and the separator colour of the platform.
 private enum SystemBackground {
     #if canImport(UIKit)
     static let primary = Color(uiColor: .systemBackground)
     static let secondary = Color(uiColor: .secondarySystemBackground)
     static let tertiary = Color(uiColor: .tertiarySystemBackground)
+    static let separator = Color(uiColor: .separator)
     #elseif canImport(AppKit)
     static let primary = Color(nsColor: .windowBackgroundColor)
     static let secondary = Color(nsColor: .controlBackgroundColor)
     static let tertiary = Color(nsColor: .underPageBackgroundColor)
+    static let separator = Color(nsColor: .separatorColor)
     #endif
 }
 

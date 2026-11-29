@@ -28,7 +28,7 @@ struct ElementStyle: Equatable {
     /// The largest offset along each axis, in points (either direction).
     static let maxOffset: CGFloat = 1_000
     /// The border colour when the object form leaves it unset.
-    static let defaultBorderColor = ColorToken.secondary
+    static let defaultBorderColor = ColorToken.separator
 
     struct Padding: Equatable {
         var top, leading, bottom, trailing: SpacingToken?
@@ -145,12 +145,13 @@ struct ElementStyle: Equatable {
     }
 
     /// A colour token (``BorderWidthToken/thin``), or `{ color?, width? }`. In the object form an
-    /// unset member takes its default; one set to an unknown value leaves the element unbordered.
+    /// unset (or `null`) member takes its default; an unknown member, an unknown token or a width
+    /// outside 0...``maxBorderWidth`` leaves the element unbordered, as the validator rejects it.
     private static func border(_ value: JSONValue?) -> Border? {
         if let color = value?.stringValue.flatMap(ColorToken.init(rawValue:)) {
             return Border(color: color, width: .token(.thin))
         }
-        guard let members = value?.objectValue else { return nil }
+        guard let members = value?.objectValue, hasOnlyKnownMembers(members, borderKeys) else { return nil }
         let border = Props(members)
         var color = defaultBorderColor
         if border["color"] != nil && border["color"] != .null {
@@ -161,8 +162,8 @@ struct ElementStyle: Equatable {
         if border["width"] != nil && border["width"] != .null {
             if let token = border.enum("width", as: BorderWidthToken.self) {
                 width = .token(token)
-            } else if let points = border.double("width") {
-                width = .points(CGFloat(min(max(points, 0), maxBorderWidth)))
+            } else if let points = border.double("width"), (0...Double(maxBorderWidth)).contains(points) {
+                width = .points(CGFloat(points))
             } else {
                 return nil
             }
@@ -173,6 +174,7 @@ struct ElementStyle: Equatable {
     /// A ratio, or `{ ratio, contentMode? }`; ratios outside ``aspectRatioRange`` are clamped,
     /// zero, negative and non-numeric ones read as absent.
     private static func aspectRatio(_ value: JSONValue?) -> AspectRatio? {
+        if let members = value?.objectValue, !hasOnlyKnownMembers(members, aspectRatioKeys) { return nil }
         let members = value?.objectValue.map(Props.init)
         guard let ratio = members?.double("ratio") ?? value?.doubleValue, ratio.isFinite, ratio > 0 else { return nil }
         let clamped = min(max(ratio, aspectRatioRange.lowerBound), aspectRatioRange.upperBound)
@@ -180,9 +182,15 @@ struct ElementStyle: Equatable {
         return AspectRatio(ratio: CGFloat(clamped), contentMode: fill ? .fill : .fit)
     }
 
+    /// Whether every non-null member of an object form is one of `keys` (the validator's strict
+    /// objects): a misspelled or unsupported member (`"style": "dashed"`) drops the prop.
+    private static func hasOnlyKnownMembers(_ members: [String: JSONValue], _ keys: [String]) -> Bool {
+        members.allSatisfy { $0.value == .null || keys.contains($0.key) }
+    }
+
     /// `{ x?, y? }`, each a spacing token or points clamped to ±``maxOffset``.
     private static func offset(_ value: JSONValue?) -> Offset? {
-        guard let members = value?.objectValue else { return nil }
+        guard let members = value?.objectValue, hasOnlyKnownMembers(members, offsetKeys) else { return nil }
         let axes = Props(members)
         func length(_ key: String) -> OffsetLength? {
             if let token = axes.enum(key, as: SpacingToken.self) { return .token(token) }
@@ -221,6 +229,9 @@ struct ElementStyleModifier: ViewModifier {
     let style: ElementStyle
     /// ``RenderLimits/maxNestedFrames`` of the session.
     let maxNestedFrames: Int
+    /// The content's ideal size changes by itself (a remote `Image`), so an aspect ratio box
+    /// with nothing offered takes a fixed size instead of the content's.
+    var contentChangesIdealSize = false
     @Environment(\.jsonRenderTheme) private var theme
 
     func body(content: Content) -> some View {
@@ -228,7 +239,8 @@ struct ElementStyleModifier: ViewModifier {
         let shadow = style.shadow.map { theme.shadows[$0] } ?? .none
         content
             .padding(padding)
-            .modifier(AppliedSizing(key: key, aspectRatio: style.aspectRatio, frame: style.frame, limit: maxNestedFrames))
+            .modifier(AppliedSizing(key: key, aspectRatio: style.aspectRatio, stableIdeal: contentChangesIdealSize,
+                                    frame: style.frame, limit: maxNestedFrames))
             .background { BackgroundFill(color: style.background.map { theme.colors[$0] }, shape: shape) }
             .overlay { BorderStroke(color: style.border.map { theme.colors[$0.color] }, width: borderWidth, shape: shape ?? .rectangle) }
             .clipShape(OptionalClipShape(shape: shape))
@@ -274,6 +286,7 @@ struct ElementStyleModifier: ViewModifier {
 private struct AppliedSizing: ViewModifier {
     let key: String
     let aspectRatio: ElementStyle.AspectRatio?
+    let stableIdeal: Bool
     let frame: ElementStyle.Frame?
     let limit: Int
     @Environment(\.jsonRenderFrameNesting) private var nesting
@@ -282,7 +295,7 @@ private struct AppliedSizing: ViewModifier {
         if aspectRatio != nil || frame != nil, nesting < limit {
             content
                 .environment(\.jsonRenderFrameNesting, nesting + 1)
-                .modifier(AspectRatioBox(aspectRatio: aspectRatio))
+                .modifier(AspectRatioBox(aspectRatio: aspectRatio, stableIdeal: stableIdeal))
                 .modifier(FlexibleFrame(frame: frame))
         } else {
             #if DEBUG
@@ -303,10 +316,11 @@ private struct AppliedSizing: ViewModifier {
 /// loads, after it loads and when it fails, and a `fill` image is cropped to the box.
 private struct AspectRatioBox: ViewModifier {
     let aspectRatio: ElementStyle.AspectRatio?
+    let stableIdeal: Bool
 
     func body(content: Content) -> some View {
         if let aspectRatio {
-            AspectRatioLayout(ratio: aspectRatio.ratio, fill: aspectRatio.contentMode == .fill) { content }
+            AspectRatioLayout(ratio: aspectRatio.ratio, fill: aspectRatio.contentMode == .fill, stableIdeal: stableIdeal) { content }
                 .clipped()
         } else {
             content
@@ -315,10 +329,17 @@ private struct AspectRatioBox: ViewModifier {
 }
 
 /// Sizes itself to a `ratio` box (width / height) and centres its one subview in it, proposing
-/// the box. When neither side is offered, the box takes the content's ideal width (or height).
+/// the box. When neither side is offered, the box takes the content's ideal width (or height),
+/// except when `stableIdeal` is set for content whose ideal size changes on its own (a remote
+/// image while it loads, once loaded and when it fails): then it is ``unconstrainedWidth``
+/// wide, so it never resizes between phases.
 struct AspectRatioLayout: Layout {
+    /// The box's width when nothing is offered and the content's ideal size isn't stable.
+    static let unconstrainedWidth: CGFloat = 100
+
     let ratio: CGFloat
     let fill: Bool
+    var stableIdeal = false
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let finite = { (value: CGFloat?) in value.flatMap { $0.isFinite ? max(0, $0) : nil } }
@@ -331,6 +352,9 @@ struct AspectRatioLayout: Layout {
         case let (nil, height?):
             return CGSize(width: height * ratio, height: height)
         case (nil, nil):
+            if stableIdeal {
+                return CGSize(width: Self.unconstrainedWidth, height: Self.unconstrainedWidth / ratio)
+            }
             let ideal = subviews.first?.sizeThatFits(.unspecified) ?? .zero
             if ideal.width > 0 { return CGSize(width: ideal.width, height: ideal.width / ratio) }
             return CGSize(width: ideal.height * ratio, height: ideal.height)
@@ -390,7 +414,7 @@ private struct BackgroundFill: View {
     }
 }
 
-/// The `border`, stroked inside the element's edge in its corner radius shape (a capsule for
+/// The `border`, drawn inside the element's edge in its corner radius shape (a capsule for
 /// `full`), so the clip never cuts it. Draws nothing without a border; never takes touches.
 private struct BorderStroke: View {
     let color: Color?
@@ -399,8 +423,26 @@ private struct BorderStroke: View {
 
     var body: some View {
         if let color, width > 0 {
-            shape.strokeBorder(color, lineWidth: width).allowsHitTesting(false)
+            BorderRing(shape: shape, width: width)
+                .fill(color, style: FillStyle(eoFill: true))
+                .allowsHitTesting(false)
         }
+    }
+}
+
+/// The ring between `shape` and `shape` inset by `width`, filled even-odd. A width of half the
+/// short side or more fills the whole shape (a stroke of that width would inset its path to
+/// nothing and draw nothing).
+struct BorderRing: Shape {
+    let shape: ElementShape
+    let width: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        let width = min(max(0, width), min(rect.width, rect.height) / 2)
+        var path = shape.path(in: rect)
+        guard width > 0 else { return Path() }
+        path.addPath(shape.inset(by: width).path(in: rect))
+        return path
     }
 }
 
@@ -423,7 +465,8 @@ extension ComponentContext {
 
     /// Applies the element's style modifiers (see ``ElementStyleModifier``).
     func styleModifier(defaults: [String: JSONValue] = [:]) -> ElementStyleModifier {
-        ElementStyleModifier(key: key, style: style(defaults: defaults), maxNestedFrames: session.renderLimits.maxNestedFrames)
+        ElementStyleModifier(key: key, style: style(defaults: defaults), maxNestedFrames: session.renderLimits.maxNestedFrames,
+                             contentChangesIdealSize: ImageComponent.loadsRemotely(type: element.type, props: props))
     }
 }
 
