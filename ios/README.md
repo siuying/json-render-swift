@@ -224,7 +224,7 @@ Examples (Examples menu or `-screen-example <id>`): `dashboard`, `profile`, `onb
 `settings`, `feed`, `gallery`, `todos`, `inbox`, `contacts`, `delivery` (animation), `help` (loads its articles
 on `appear`, `Link`s to terms and support), and the six apps `tabbed-app`,
 `master-detail`, `drilldown`, `settings-flow`, `mailbox` (swipe actions, context menu, long press) and `store` (a
-segmented filter above the store cards), which run full screen.
+segmented filter above the store cards, a toolbar `ShareLink` and one in each card's context menu), which run full screen.
 
 ![Screens mode](../docs/screenshots/screens-mode-empty.png)
 ![Replaying the dashboard stream](../docs/screenshots/screens-mode-streaming.png)

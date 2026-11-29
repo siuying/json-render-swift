@@ -169,6 +169,7 @@ public struct JSONRenderURLPolicy: Sendable {
         public var description: String { get }   // rawValue
         public static let markdownLink: Self
         public static let link: Self
+        public static let share: Self
     }
     public enum Decision: Sendable, Hashable { case allow, reject, handled }
     public typealias Decide = @MainActor @Sendable (_ url: URL, _ source: Source) -> Decision
@@ -185,9 +186,9 @@ Specs are usually generated, so the URLs in them are untrusted. Before a compone
 
 | Decision | Effect |
 |---|---|
-| `allow` | The URL is used. For a `Markdown` link or a `Link`, the `openURL` action runs with it. |
-| `reject` | Nothing happens. A warning with the URL's scheme is logged under the `JSONRenderSwiftUI` subsystem. |
-| `handled` | The policy dealt with the URL itself, for example by routing it inside the app. Nothing else happens. |
+| `allow` | The URL is used. For a `Markdown` link or a `Link`, the `openURL` action runs with it. A `ShareLink` shares it. |
+| `reject` | Nothing happens. A warning with the URL's scheme is logged under the `JSONRenderSwiftUI` subsystem (a `ShareLink` renders disabled instead, without a warning). |
+| `handled` | The policy dealt with the URL itself, for example by routing it inside the app. Nothing else happens. A `ShareLink` renders disabled. |
 
 `JSONRenderURLPolicy.standard` allows `http`, `https` and `mailto` (case-insensitive) and rejects everything else, including `javascript:`, `file:`, `tel:`, app schemes and relative links. Widen or narrow the schemes:
 
@@ -209,7 +210,7 @@ JSONRenderView(session: session)
     })
 ```
 
-`allowedSchemes` holds the lowercased schemes of a scheme-based policy, and is empty for a policy made with a closure. `Source` tells the policy where the URL came from; `markdownLink` is a link tapped in `Markdown` content and `link` a tapped [`Link`](/json-render-swift/screens/components/#link); both run the spec's `openURL` action when allowed. A scheme-based policy also decides, while rendering, which `Link`s are disabled; a policy made with a closure is called only when a link is tapped. More sources may be added, so check `source` before acting on a URL, and `switch` over sources with a `default`. `Image` URLs never reach this policy: they go through [`JSONRenderImagePolicy`](#jsonrenderimagepolicy). The explicit `openURL` action is not filtered by the policy: a host `openURL` handler or [`FormSession.urlOpener`](/json-render-swift/api/swift/form-session/#properties) decides what it opens. [Hosting screens](/json-render-swift/screens/hosting/) puts the policy together with the other controls a host has over a generated spec.
+`allowedSchemes` holds the lowercased schemes of a scheme-based policy, and is empty for a policy made with a closure. `Source` tells the policy where the URL came from; `markdownLink` is a link tapped in `Markdown` content and `link` a tapped [`Link`](/json-render-swift/screens/components/#link); both run the spec's `openURL` action when allowed. A scheme-based policy also decides, while rendering, which `Link`s are disabled; a policy made with a closure is called only when a link is tapped. `share` is the URL of a [`ShareLink`](/json-render-swift/screens/components/#sharelink). The share sheet opens without asking the app, so every policy, a closure too, is asked for `share` each time the button is drawn, and only `allow` shares the URL: decide `share` without side effects. More sources may be added, so check `source` before acting on a URL, and `switch` over sources with a `default`. `Image` URLs never reach this policy: they go through [`JSONRenderImagePolicy`](#jsonrenderimagepolicy). The explicit `openURL` action is not filtered by the policy: a host `openURL` handler or [`FormSession.urlOpener`](/json-render-swift/api/swift/form-session/#properties) decides what it opens. [Hosting screens](/json-render-swift/screens/hosting/) puts the policy together with the other controls a host has over a generated spec.
 
 ## JSONRenderImagePolicy
 

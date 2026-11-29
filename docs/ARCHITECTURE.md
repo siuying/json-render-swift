@@ -1053,6 +1053,7 @@ component. Components:
 - display: `Markdown` (inline; links run the `openURL` action when the `JSONRenderURLPolicy` allows them), `Link`
   (the same for one link; disabled when a scheme-based policy rejects its URL), `Label`,
   `Icon`, `Image` (SF Symbol, bundled asset name or `https` URL), `Badge`, `ProgressView`;
+- actions: `Button`, `ShareLink` (one `url` or `text` to the system share sheet; also a `ContextMenu` item), `ContextMenu`, `SwipeActions`;
 - collections: `List` (`style`, bindable `selection`; `press`, `delete`, `refresh`, `endReached`), `LazyVStack`,
   `LazyHStack` and `LazyVGrid` (fixed `columns` 1 to 6, or adaptive `minColumnWidth`), each with `endReached`;
 - app structure: `NavigationStack` (bindable `path`), `NavigationDestination`, `NavigationLink` (`press`),
@@ -1170,8 +1171,10 @@ flowchart TD
 ### URLs and images
 
 URLs from specs are untrusted. `JSONRenderURLPolicy` (environment, `.jsonRenderURLPolicy(_:)`) decides each link by
-`Source` (`markdownLink`, links tapped in `Markdown`; `link`, a tapped `Link`) as `allow`, `reject` (inert, a warning is logged) or `handled` (the
-host took it). Default: `http`, `https`, `mailto`, case-insensitive. The explicit `openURL` action is not filtered: a
+`Source` (`markdownLink`, links tapped in `Markdown`; `link`, a tapped `Link`; `share`, the URL a `ShareLink` shares) as `allow`, `reject` (inert, a warning is logged) or `handled` (the
+host took it). Default: `http`, `https`, `mailto`, case-insensitive. A `ShareLink` asks for `share` when it is drawn (the system sheet
+opens without a callback), so any policy, a closure too, decides it then; only `allow` shares, otherwise the button is
+disabled. Shared text is capped at 4,000 characters, a subject at 200 and a message at 1,000. The explicit `openURL` action is not filtered: a
 host handler or `FormSession.urlOpener` decides what it opens. `Source` is an open struct, so more sources can be added;
 `switch` over it with a `default`.
 
