@@ -142,7 +142,7 @@ The model learns about types from the catalog. Add the component to the TypeScri
 The catalog is the whole vocabulary. A model can lay out any screen from these components, bind them to state, filter and repeat lists, move between screens, and run actions. It can't:
 
 - draw custom graphics, animations or gestures beyond what the components do (taps, swipes on `List` rows, pull to refresh);
-- load images from anywhere but `https` URLs your [URL policy](/json-render-swift/screens/hosting/#remote-images) allows, or know an image URL your app didn't give it: put real image URLs in state;
+- load images from anywhere but `https` URLs your [image policy](/json-render-swift/screens/hosting/#remote-images) allows, or know an image URL your app didn't give it: put real image URLs in state;
 - fetch data, persist anything, or call APIs: it can only name host actions your app implements, and show what your app writes into state;
 - compute values beyond `$template`, `$cond` and the visibility operators (`$computed` is not supported);
 - nest without limit: specs past the [render limits](/json-render-swift/screens/hosting/#render-limits) are cut off.
@@ -164,7 +164,7 @@ let session = FormSession(renderLimits: RenderLimits(maxDepth: 16, maxElements: 
 When a generated screen is cut off, `session.isRenderTruncated` is `true`; say so to the model ("the screen is too large; simplify it") in the next edit prompt. See [Hosting Screens](/json-render-swift/screens/hosting/#render-limits).
 
 <Aside type="note">
-`Image` loads only SF Symbols and images bundled with the app. The prompt tells the model so, and a name shaped like a path or URL renders a placeholder.
+`Image` shows SF Symbols, images bundled with the app and `https` images from a `url`. The prompt tells the model to use `url` only for image URLs the user or the data provides, and a `name` shaped like a path or URL renders a placeholder. Put real image URLs in state, and limit the hosts with a [`JSONRenderImagePolicy`](/json-render-swift/screens/hosting/#remote-images).
 </Aside>
 
 ## Next

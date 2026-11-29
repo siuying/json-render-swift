@@ -1012,34 +1012,48 @@ expression, `null` or a value without a valid size is no frame.
 
 ### URLs and images
 
-URLs from specs are untrusted. `JSONRenderURLPolicy` (environment, `.jsonRenderURLPolicy(_:)`) decides each one by
-`Source` (`markdownLink`, links tapped in `Markdown`; `image`, an `Image` `url`) as `allow`, `reject` (inert, a warning is logged) or `handled` (the
-host took it). Default: `http`, `https`, `mailto` for links and `https` for images (any host unless
-`allowedImageHosts` is set), case-insensitive. The explicit `openURL` action is not filtered: a
+URLs from specs are untrusted. `JSONRenderURLPolicy` (environment, `.jsonRenderURLPolicy(_:)`) decides each link by
+`Source` (`markdownLink`, links tapped in `Markdown`) as `allow`, `reject` (inert, a warning is logged) or `handled` (the
+host took it). Default: `http`, `https`, `mailto`, case-insensitive. The explicit `openURL` action is not filtered: a
 host handler or `FormSession.urlOpener` decides what it opens. `Source` is an open struct, so more sources can be added;
 `switch` over it with a `default`.
 
 `Image` shows SF Symbols (`systemName`), images bundled with the app (`name`, looked up in
 `jsonRenderImageBundle`, the main bundle by default) and remote images (`url`). Names shaped like paths or URLs (a
 leading `/` or `~`, a `..` segment, `\` or `:`) are refused; asset-catalog folder namespaces (`Icons/star`) are allowed.
-A missing asset falls back to `systemName`, then to a placeholder symbol.
+A missing asset falls back to `systemName`, then to a placeholder symbol. An element with both `name` and `url` shows
+`name` and never fetches.
 
-A `url` (`RemoteImage`) is loaded in a `.task(id: url)`, so it starts when the image appears, is cancelled when it
-leaves, and restarts when the URL changes; a decoded image is kept in view state for its URL.
+Image URLs have their own policy, `JSONRenderImagePolicy` (`.jsonRenderImagePolicy(_:)`): showing an image contacts its
+server without a tap, so link policies, which may route URLs on `handled`, never see them. Default: `https` with a host,
+any host unless `allowedHosts` is set. URLs over 2,048 UTF-8 bytes, as written or once percent-encoded, are refused
+first.
+
+`RemoteImage` loads in a `.task(id:)` keyed by the URL, the policy's and the loader's ids, and the laid-out size in
+pixels (rounded up to 64). A change of URL, policy or loader cancels the running load and hides the previous result; a
+change of size only decodes again, keeping the current image until the new one is ready. Loads go through a shared
+limiter (four at a time) and a decoded-image cache (`NSCache`, 48 MB, keyed by loader, URL, size and content mode).
 
 ```mermaid
 flowchart LR
-    url["Image url"] --> policy{"JSONRenderURLPolicy<br/>source .image"}
-    policy -- "reject / handled" --> failed["failure state:<br/>systemName or photo symbol"]
-    policy -- allow --> loader["JSONRenderImageLoader<br/>(off the main actor, timeout)"]
+    url["Image url"] --> policy{"JSONRenderImagePolicy"}
+    policy -- reject --> failed["failure state:<br/>systemName or photo symbol"]
+    policy -- allow --> cache{"decoded cache"}
+    cache -- hit --> shown["resizable Image,<br/>contentMode fit / fill"]
+    cache -- miss --> limiter["limiter<br/>(4 at a time)"]
+    limiter --> loader["JSONRenderImageLoader<br/>(off the main actor, timeout)"]
+    loader -- "redirect" --> policy
     loader -- "error / timeout" --> failed
-    loader -- bytes --> decode["ImageIO: ≤ 40 MP,<br/>downsampled to 2,048 px"]
+    loader -- bytes --> decode["ImageIO: ≤ 40 MP,<br/>decoded at the shown size, ≤ 2,048 px"]
     decode -- "not an image" --> failed
-    decode --> shown["resizable Image,<br/>contentMode fit / fill"]
+    decode --> shown
 ```
 
-While loading, the frame shows a `ProgressView` on `surfaceSecondary`. The validator reports `name` together with `url`
-as an error, and warns about an `Image` with no source and about a literal `url` that is not `https`.
+The built-in loader uses its own `URLSession` (ephemeral, no cookie or credential storage, cookies neither sent nor
+accepted, its own memory `URLCache`) and a per-task delegate that asks the image policy about each redirect and refuses
+authentication challenges other than server trust. While loading, the frame shows a `ProgressView` on
+`surfaceSecondary`. The validator reports `name` together with `url` as an error, and warns about an `Image` with no
+source and about a literal `url` that is not `https`.
 
 ### Component registries
 
