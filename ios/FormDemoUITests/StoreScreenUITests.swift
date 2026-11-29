@@ -32,4 +32,28 @@ final class StoreScreenUITests: XCTestCase {
         app.buttons["All"].tap()
         XCTAssertTrue(app.staticTexts["Harbour Street"].waitForExistence(timeout: 5))
     }
+
+    @MainActor
+    func testTheToolbarShareOpensTheShareSheet() throws {
+        let app = launch()
+        let share = app.navigationBars.buttons["Share"]
+        XCTAssertTrue(share.waitForExistence(timeout: 5), app.buttons.allElementsBoundByIndex.map(\.label).joined(separator: " | "))
+        XCTAssertTrue(share.isEnabled)
+        share.tap()
+        // The system share sheet (its own process on recent iOS) shows the shared item's options.
+        let sheet = app.otherElements["ActivityListView"]
+        let copy = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Copy"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: 10) || app.buttons["Copy"].waitForExistence(timeout: 2) || copy.exists,
+                      "the share sheet opened")
+    }
+
+    @MainActor
+    func testAStoreCardMenuOffersItsShare() throws {
+        let app = launch()
+        let card = app.staticTexts["Market Hall"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        card.press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["Share store"].waitForExistence(timeout: 5),
+                      app.buttons.allElementsBoundByIndex.map(\.label).joined(separator: " | "))
+    }
 }

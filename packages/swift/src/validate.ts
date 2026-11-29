@@ -542,6 +542,48 @@ function linkURLIssues(key: string, props: Record<string, unknown>): SwiftUISpec
   ];
 }
 
+/** The limits a `ShareLink` renders within, in characters (`ShareLinkComponent` in Swift). */
+export const shareLimits = { text: 4000, subject: 200, message: 1000 } as const;
+
+/**
+ * A `ShareLink`'s props: exactly one of `url` and `text`, a literal url that is https, and literal
+ * text, subject and message within `shareLimits`. A ShareLink outside them renders disabled.
+ */
+function shareLinkIssues(key: string, props: Record<string, unknown>): SwiftUISpecIssue[] {
+  const issues: SwiftUISpecIssue[] = [];
+  const at = (prop: string) => pointer(["elements", key, "props", prop]);
+  const has = (prop: string) => props[prop] !== undefined && props[prop] !== null;
+  if (has("url") === has("text")) {
+    issues.push({
+      severity: "error",
+      message: `Element "${key}" (ShareLink) needs exactly one of url and text; with ${has("url") ? "both" : "neither"} it renders disabled.`,
+      path: pointer(["elements", key, "props"]),
+      code: "props",
+    });
+  }
+  const url = props.url;
+  if (typeof url === "string" && !/^https:\/\/[^/?#\s]+/i.test(url)) {
+    issues.push({
+      severity: "warning",
+      message: `Element "${key}" (ShareLink) url "${url.slice(0, 80)}" is not an https URL. Share https links; with the default URL policy, other schemes than http, https and mailto render the button disabled.`,
+      path: at("url"),
+      code: "props",
+    });
+  }
+  for (const [prop, limit] of Object.entries(shareLimits)) {
+    const value = props[prop];
+    if (typeof value === "string" && [...value].length > limit) {
+      issues.push({
+        severity: "error",
+        message: `Element "${key}" (ShareLink) ${prop} is ${[...value].length} characters; the limit is ${limit}, and a longer one renders the button disabled.`,
+        path: at(prop),
+        code: "props",
+      });
+    }
+  }
+  return issues;
+}
+
 export function validateSpecForCatalog(
   catalog: Catalog,
   spec: unknown,
@@ -745,6 +787,9 @@ export function validateSpecForCatalog(
       }
       if (element.type === "Link" && known?.includes("url")) {
         issues.push(...linkURLIssues(key, props));
+      }
+      if (element.type === "ShareLink" && known?.includes("text")) {
+        issues.push(...shareLinkIssues(key, props));
       }
       if (known) {
         for (const prop of Object.keys(props)) {

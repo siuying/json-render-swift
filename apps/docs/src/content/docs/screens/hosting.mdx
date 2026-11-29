@@ -115,6 +115,27 @@ The policy applies to `Markdown` links and `Link` elements. A `Button` bound to 
 Markdown links and `Link`s that the policy allows reach the same handler.
 </Aside>
 
+## Sharing
+
+A [`ShareLink`](/json-render-swift/screens/components/#sharelink) opens the system share sheet with one item, a URL or text. The user picks where it goes, but the sheet opens without asking your app, so the library decides what a ShareLink shares when it draws it, not when it is tapped:
+
+- A shared URL goes through the same `JSONRenderURLPolicy` as links, with the source `.share`. Only `.allow` shares it; `.reject` and `.handled` render the button disabled. The policy is asked each time the button is drawn, so decide `.share` without side effects.
+- Text is at most 4,000 characters, a subject 200 and a message 1,000. A ShareLink over a limit renders disabled; nothing is cut.
+- A ShareLink never reads your app's data: it shares only what its props say, which the spec builds from its own state.
+
+To share only links to your own site:
+
+```swift
+JSONRenderView(session: session)
+    .jsonRenderRegistry(.screen)
+    .jsonRenderURLPolicy(JSONRenderURLPolicy { url, source in
+        if source == .share { return url.host() == "example.com" ? .allow : .reject }
+        return JSONRenderURLPolicy.standard.decision(for: url, from: source)
+    })
+```
+
+Shared text can't be filtered by the policy. If generated specs may put state the user shouldn't send on in a ShareLink, leave that data out of state, or register your own `ShareLink` renderer with `.jsonRenderComponent("ShareLink") { … }`.
+
 ## Remote images
 
 An `Image` with a `url` loads a remote image ([Image](/json-render-swift/screens/components/#remote-images)). Loading one contacts its server as soon as the image is shown, without a tap, so image URLs have their own policy, `JSONRenderImagePolicy`, separate from the link policy above. A `JSONRenderURLPolicy` never sees image URLs.
@@ -279,7 +300,8 @@ A generated spec is data, not code: nothing in it is compiled or evaluated as a 
 | Name any action. | Run an action you didn't register, apart from the built-ins (state writes, `submit` validation, `showAlert`, `openURL`, navigation). |
 | Pass any params to your handlers. | Bypass a check your handler does. |
 | Show SF Symbols, bundled images and remote images the image policy allows (`https` by default). | Load an image from a file, or from a URL the image policy refuses, or send your app's cookies or credentials with an image request. (A PDF's images go through the `PDFImageLoader` you give `PDFRenderer`.) |
-| Open `Markdown` links the URL policy allows. | Open other link schemes from `Markdown`. |
+| Open `Markdown` links and `Link`s the URL policy allows. | Open other link schemes from `Markdown` or a `Link`. |
+| Offer the share sheet for a URL the URL policy allows (source `.share`), or for up to 4,000 characters of text. | Share a URL the policy refuses, or anything without the user picking where it goes. |
 | Ask for a `confirm` dialog before an action. | Be relied on to ask: a spec may omit `confirm`. |
 | Validate fields with `checks` before `submit`. | Be relied on to validate: the model writes the checks. |
 | Nest, repeat and navigate; rendering stops at the render limits and watcher loops at the cascade budget. | Be relied on to stay cheap: its size, its state and its checks cost time and memory the limits don't bound ([Resource bounds](#resource-bounds)). |

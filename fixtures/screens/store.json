@@ -6,7 +6,8 @@
     },
     "store": {
       "name": "Northside Coffee",
-      "summary": "Three places to drink, buy beans or watch the roaster."
+      "summary": "Three places to drink, buy beans or watch the roaster.",
+      "url": "https://example.com/northside"
     },
     "stores": [
       {
@@ -16,7 +17,8 @@
         "hours": "7:00–18:00",
         "address": "12 Harbour Street",
         "latitude": 51.5072,
-        "longitude": -0.1276
+        "longitude": -0.1276,
+        "url": "https://example.com/northside/harbour"
       },
       {
         "id": "market",
@@ -25,7 +27,8 @@
         "hours": "8:00–16:00",
         "address": "Unit 4, Market Hall",
         "latitude": 51.5155,
-        "longitude": -0.0922
+        "longitude": -0.0922,
+        "url": "https://example.com/northside/market"
       },
       {
         "id": "works",
@@ -34,7 +37,8 @@
         "hours": "9:00–17:00",
         "address": "3 Canal Works",
         "latitude": 51.5246,
-        "longitude": -0.0786
+        "longitude": -0.0786,
+        "url": "https://example.com/northside/works"
       }
     ],
     "ui": {
@@ -51,8 +55,32 @@
         "title": "Stores"
       },
       "children": [
-        "screen"
+        "screen",
+        "share-item"
       ]
+    },
+    "share-item": {
+      "type": "ToolbarItem",
+      "props": {
+        "placement": "trailing"
+      },
+      "children": [
+        "share"
+      ]
+    },
+    "share": {
+      "type": "ShareLink",
+      "props": {
+        "label": "Share",
+        "url": {
+          "$state": "/store/url"
+        },
+        "subject": {
+          "$state": "/store/name"
+        },
+        "message": "Our cafés and roastery"
+      },
+      "children": []
     },
     "screen": {
       "type": "ScrollView",
@@ -160,7 +188,8 @@
       },
       "children": [
         "store-header",
-        "store-address"
+        "store-address",
+        "store-menu"
       ]
     },
     "store-header": {
@@ -207,6 +236,26 @@
         },
         "style": "footnote",
         "foreground": "secondary"
+      },
+      "children": []
+    },
+    "store-menu": {
+      "type": "ContextMenu",
+      "props": {},
+      "children": [
+        "store-share"
+      ]
+    },
+    "store-share": {
+      "type": "ShareLink",
+      "props": {
+        "label": "Share store",
+        "url": {
+          "$item": "url"
+        },
+        "subject": {
+          "$item": "name"
+        }
       },
       "children": []
     }

@@ -23,9 +23,10 @@ import SwiftUI
 ///     })
 /// ```
 ///
-/// The policy applies to ``Source/markdownLink`` (links tapped in `Markdown` content) and
-/// ``Source/link`` (a tapped `Link` element). A scheme-based policy also decides, before the tap,
-/// which `Link`s render disabled; a custom one is asked only when the link is tapped. The
+/// The policy applies to ``Source/markdownLink`` (links tapped in `Markdown` content),
+/// ``Source/link`` (a tapped `Link` element) and ``Source/share`` (the URL a `ShareLink` shares). A
+/// scheme-based policy also decides, before the tap, which `Link`s render disabled; a custom one is
+/// asked only when the link is tapped. A `ShareLink` asks either kind when it is drawn. The
 /// `openURL` action itself is not filtered: a host handler or ``FormSession/urlOpener`` decides
 /// what it opens. `Image` URLs have their own policy, ``JSONRenderImagePolicy``; this one never
 /// sees them.
@@ -50,6 +51,12 @@ public struct JSONRenderURLPolicy: Sendable {
 
         /// A `Link` element, tapped by the user. An allowed URL runs the spec's `openURL` action.
         public static let link: Self = "link"
+
+        /// The URL of a `ShareLink` element, decided each time the button is drawn (the system share
+        /// sheet opens without asking the app). Only ``Decision/allow`` shares it; `.reject` and
+        /// `.handled` render the button disabled, so a policy should decide this source without side
+        /// effects.
+        public static let share: Self = "share"
     }
 
     /// What to do with a URL.

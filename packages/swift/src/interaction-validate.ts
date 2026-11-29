@@ -7,7 +7,7 @@
 // - SwipeActions whose parent is not a List row in every place it is listed
 //   (only List rows swipe; a Section in a List is a group, not a row);
 // - a ContextMenu or SwipeActions child that is not a Button (or, in a
-//   ContextMenu, a Divider);
+//   ContextMenu, a ShareLink or a Divider);
 // - an attachment whose parent never renders children (e.g. a Text);
 // - on.longPress on an element with a ContextMenu, or on a List whose rows
 //   have one (the menu takes the press).
@@ -88,14 +88,15 @@ export function interactionIssues(
     const type = element.type;
     if (type !== "ContextMenu" && type !== "SwipeActions") continue;
 
-    const allowed = type === "ContextMenu" ? ["Button", "Divider"] : ["Button"];
+    const allowed = type === "ContextMenu" ? ["Button", "ShareLink", "Divider"] : ["Button"];
+    const allowedText = allowed.length > 1 ? `${allowed.slice(0, -1).join(", ")} or ${allowed.at(-1)}` : allowed[0];
     children(element).forEach((child, index) => {
       const childType = typeOf(child);
       if (typeof childType === "string" && !allowed.includes(childType)) {
         report(
           "error",
           `${path}/children/${index}`,
-          `"${child}" is a ${childType}; ${type} children must be ${allowed.join(" or ")} elements.`,
+          `"${child}" is a ${childType}; ${type} children must be ${allowedText} elements.`,
         );
       }
       const childProps = elements[child]?.props;

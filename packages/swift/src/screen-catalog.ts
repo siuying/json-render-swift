@@ -300,11 +300,25 @@ const actionComponents = {
       'Tappable button; bind on.press to an action. style "borderedProminent" for the primary action, "bordered" for secondary ones. fullWidth: true stretches the button (e.g. a bottom call to action). systemImage is an SF Symbol name. tint is a colour token for the button (a swipe button\'s background). on.longPress runs when it is held down.',
   },
 
+  ShareLink: {
+    props: z.object({
+      label: z.string().nullish(),
+      systemImage: z.string().nullish(),
+      url: z.string().nullish(),
+      text: z.string().nullish(),
+      subject: z.string().nullish(),
+      message: z.string().nullish(),
+    }),
+    description:
+      'A button that opens the system share sheet with one item: url (an https link) or text (at most 4000 characters), never both. subject and message go with it where the receiving app uses them (an email subject and body). label defaults to "Share" and systemImage to "square.and.arrow.up". Put it in a ToolbarItem, a Menu or a ContextMenu, or on its own in a stack. A url the app\'s policy does not allow, or text over the limit, renders it disabled.',
+    example: { label: "Share store", url: { $state: "/store/url" }, subject: { $state: "/store/name" } },
+  },
+
   ContextMenu: {
     props: z.object({}),
     slots: ["default"],
     description:
-      'A menu shown when its parent is held down (a Card, a stack, a NavigationLink or a List row). Its children are Buttons (on.press, role "destructive", systemImage, visible) and Dividers. Put it as a child of the element it belongs to; it is not laid out there. Inside a repeat, $item in the Buttons is the row\'s item. An element with a ContextMenu has no on.longPress.',
+      'A menu shown when its parent is held down (a Card, a stack, a NavigationLink or a List row). Its children are Buttons (on.press, role "destructive", systemImage, visible), ShareLinks and Dividers. Put it as a child of the element it belongs to; it is not laid out there. Inside a repeat, $item in the Buttons is the row\'s item. An element with a ContextMenu has no on.longPress.',
   },
 
   SwipeActions: {

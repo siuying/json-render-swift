@@ -52,6 +52,7 @@ const NEW_COMPONENTS = [
   "DisclosureGroup",
   "Markdown",
   "Link",
+  "ShareLink",
   "Label",
   "Icon",
   "Image",

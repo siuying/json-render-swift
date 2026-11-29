@@ -200,7 +200,8 @@ extension View {
 }
 
 /// One visible child of a `ContextMenu` or `SwipeActions` element, resolved in its own scope (inside
-/// a repeat, the row's item): a `Button` or a `Divider`. Shown as a plain SwiftUI `Button` rather
+/// a repeat, the row's item): a `Button`, a `Divider` or (in a context menu only) a `ShareLink`, shown
+/// as a SwiftUI `ShareLink` (``ShareLinkComponent/view(props:policy:)``). Shown as a plain SwiftUI `Button` rather
 /// than a rendered element: menus and swipe actions read their buttons directly, and on iOS one
 /// wrapped in an element's modifiers shows but doesn't run. Other types are left out.
 ///
@@ -221,7 +222,10 @@ struct AttachedButton: Identifiable {
     /// The visible items of `attachment`, planned under the instance at `parent`; none when the
     /// attachment itself is hidden.
     @MainActor
-    static func items(of attachment: PlannedChild, in parent: InstancePath, session: FormSession, dialogRoot: PolicyRegistrationID?) -> [AttachedButton] {
+    static func items(
+        of attachment: PlannedChild, in parent: InstancePath, session: FormSession, dialogRoot: PolicyRegistrationID?,
+        allowsShare: Bool = false
+    ) -> [AttachedButton] {
         let path = parent.appending(attachment.key, item: attachment.item)
         guard session.visibleInstance(
             key: attachment.key, item: attachment.item, scope: attachment.scope, itemFilter: attachment.itemFilter, parent: parent
@@ -234,7 +238,8 @@ struct AttachedButton: Identifiable {
             switch element.type {
             case "Divider":
                 return AttachedButton(id: child.id, context: nil, child: child, attachment: path, isDisabled: false)
-            case "Button":
+            case "Button",
+                 "ShareLink" where allowsShare:
                 let context = ComponentContext(
                     key: child.key,
                     element: element,
@@ -246,7 +251,8 @@ struct AttachedButton: Identifiable {
                     itemScope: visible.itemScope,
                     dialogRoot: dialogRoot
                 )
-                let disabled = context.props.bool("disabled") == true || ButtonComponent.isRunning(context.element, in: session)
+                let disabled = element.type == "Button"
+                    && (context.props.bool("disabled") == true || ButtonComponent.isRunning(context.element, in: session))
                 return AttachedButton(id: child.id, context: context, child: child, attachment: path, isDisabled: disabled)
             default:
                 return nil
@@ -254,10 +260,13 @@ struct AttachedButton: Identifiable {
         }
     }
 
-    /// The text VoiceOver uses: `accessibilityLabel`, else `label`; `nil` for a divider or an item
-    /// with `accessibilityHidden`.
+    /// Whether the item is a `ShareLink`: the system share sheet, with no `press` to run.
+    var isShare: Bool { context?.element.type == "ShareLink" }
+
+    /// The text VoiceOver uses: `accessibilityLabel`, else `label`; `nil` for a divider, a share item
+    /// (VoiceOver reaches it in the menu) or an item with `accessibilityHidden`.
     var accessibilityName: String? {
-        guard let props = context?.props, props.bool("accessibilityHidden") != true else { return nil }
+        guard !isShare, let props = context?.props, props.bool("accessibilityHidden") != true else { return nil }
         return props.string("accessibilityLabel") ?? props.string("label") ?? ""
     }
 
@@ -290,8 +299,10 @@ struct AttachedButton: Identifiable {
     }
 
     @MainActor @ViewBuilder
-    func view(theme: JSONRenderTheme, swipe: Bool = false) -> some View {
-        if let context {
+    func view(theme: JSONRenderTheme, swipe: Bool = false, urlPolicy: JSONRenderURLPolicy = .standard) -> some View {
+        if let context, isShare {
+            ShareLinkComponent.view(props: context.props, policy: urlPolicy)
+        } else if let context {
             let props = context.props
             let label = props.string("label") ?? ""
             Button(role: props.string("role") == "destructive" ? .destructive : nil) {
@@ -340,15 +351,17 @@ struct ContextMenuAttachment: ViewModifier {
     @Environment(FormSession.self) private var session
     @Environment(\.jsonRenderTheme) private var theme
     @Environment(\.jsonRenderDialogRoot) private var dialogRoot
+    @Environment(\.jsonRenderURLPolicy) private var urlPolicy
 
     func body(content: Content) -> some View {
         let spec = session.spec
         let menu = session.planNode(at: parent)?.children.first { spec?.elements[$0.key]?.type == NavigationElements.contextMenu }
-        let items = menu.map { AttachedButton.items(of: $0, in: parent, session: session, dialogRoot: dialogRoot) } ?? []
+        let items = menu.map { AttachedButton.items(of: $0, in: parent, session: session, dialogRoot: dialogRoot, allowsShare: true) } ?? []
         let theme = theme
+        let urlPolicy = urlPolicy
         content
             .contextMenu {
-                ForEach(items) { $0.view(theme: theme) }
+                ForEach(items) { $0.view(theme: theme, urlPolicy: urlPolicy) }
             }
             .accessibilityActions {
                 ForEach(items) { $0.accessibilityAction() }

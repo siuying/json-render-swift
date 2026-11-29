@@ -113,7 +113,7 @@ export const navigationComponentDefinitions = {
     }),
     slots: ["default"],
     description:
-      'Puts its child (a Button or Menu) in the toolbar of the screen it is a child of (a NavigationStack root, NavigationDestination or Sheet), e.g. placement "trailing" for an Add button, "cancellation" / "confirmation" for a sheet\'s Cancel / Save.',
+      'Puts its child (a Button, ShareLink or Menu) in the toolbar of the screen it is a child of (a NavigationStack root, NavigationDestination or Sheet), e.g. placement "trailing" for an Add button, "cancellation" / "confirmation" for a sheet\'s Cancel / Save.',
     example: { placement: "trailing" },
   },
 
@@ -124,7 +124,7 @@ export const navigationComponentDefinitions = {
     }),
     slots: ["default"],
     description:
-      'A button that opens a menu of its children (Buttons, Dividers), e.g. in a ToolbarItem: { "label": "More", "systemImage": "ellipsis.circle" }.',
+      'A button that opens a menu of its children (Buttons, ShareLinks, Dividers), e.g. in a ToolbarItem: { "label": "More", "systemImage": "ellipsis.circle" }.',
     example: { label: "More", systemImage: "ellipsis.circle" },
   },
 };

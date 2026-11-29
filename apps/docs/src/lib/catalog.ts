@@ -406,7 +406,7 @@ const groupSpec: Record<CatalogId, { label: string; names: string[] }[]> = {
     { label: "Layout", names: ["ScrollView", "VStack", "HStack", "ZStack", "Grid", "GridRow", "Spacer", "Card", "DisclosureGroup", "Divider"] },
     { label: "Collections", names: ["List", "LazyVStack", "LazyHStack", "LazyVGrid"] },
     { label: "Display", names: ["Text", "Markdown", "Link", "Label", "Icon", "Image", "Badge", "ProgressView", "LabeledContent"] },
-    { label: "Actions", names: ["Button", "ContextMenu", "SwipeActions"] },
+    { label: "Actions", names: ["Button", "ShareLink", "ContextMenu", "SwipeActions"] },
     { label: "Pickers and segmented controls", names: ["Picker"] },
     { label: "Forms (shared with the forms catalog)", names: ["Form", "Section", "TextField", "SecureField", "Toggle", "DatePicker", "Stepper", "Slider"] },
     { label: "Charts (shared with the forms catalog)", names: chartNames },

@@ -311,11 +311,35 @@ The forms `Button` plus `fullWidth`, `tint` and `on.longPress`. `fullWidth: true
 
 Buttons in a toolbar, a `Menu`, a `ContextMenu` or `SwipeActions` are shown by the system as plain buttons: holding them runs `on.press`, never `on.longPress`, and the validator warns about it.
 
+### ShareLink
+
+<ComponentTable catalog="swiftui-screen" name="ShareLink" />
+
+A button that opens the system share sheet with one item: a `url` or a piece of `text`, never both. `subject` and `message` go with it where the receiving app uses them, such as the subject and body of an email. The label defaults to "Share" with the `square.and.arrow.up` symbol.
+
+```json
+{
+  "type": "ShareLink",
+  "props": { "label": "Share store", "url": "https://example.com/stores/harbour", "subject": "Northside Coffee" }
+}
+```
+
+Put it in a `ToolbarItem` for the screen's share, in a `Menu`, or in a `ContextMenu` for a row's share (inside a repeat, `{ "$item": "url" }` is the row's). It works in a stack too. Swipe actions don't take it.
+
+The share sheet opens without asking the app, so what is shared is decided when the button is drawn. A `url` goes through the [`JSONRenderURLPolicy`](/json-render-swift/api/swift/json-render-view/#jsonrenderurlpolicy) with the source `.share`, and only an `.allow` shares it. The button renders disabled, and shares nothing, when:
+
+- the policy returns `.reject` or `.handled` for the url (the default policy allows `http`, `https` and `mailto`);
+- the url is missing, isn't an absolute URL, or is longer than 2,048 bytes;
+- `text` is longer than 4,000 characters, `subject` longer than 200 or `message` longer than 1,000;
+- both `url` and `text` are set, or neither is.
+
+The validator reports a ShareLink with both or neither as an error, a literal `url` that isn't `https` as a warning, and literal text over a limit as an error. See [Hosting](/json-render-swift/screens/hosting/#sharing) for what the host controls.
+
 ### ContextMenu
 
 <ComponentTable catalog="swiftui-screen" name="ContextMenu" />
 
-A menu shown when its parent is held down. Put it as a child of the element it belongs to (a `Card`, a stack, a `NavigationLink`, or the row element of a `List`); it is not laid out there. Its children are `Button`s and `Divider`s. Inside a repeat, `$item` and `$index` in the buttons are the row's item.
+A menu shown when its parent is held down. Put it as a child of the element it belongs to (a `Card`, a stack, a `NavigationLink`, or the row element of a `List`); it is not laid out there. Its children are `Button`s, `ShareLink`s and `Divider`s. Inside a repeat, `$item` and `$index` in the buttons are the row's item. A `ShareLink` item opens the share sheet; it has no `on.press`, and it is not one of the parent's accessibility actions (VoiceOver reaches it in the menu).
 
 Menu items (and swipe buttons) are drawn by the system, so they use only some of the `Button` props:
 

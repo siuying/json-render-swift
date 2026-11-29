@@ -608,6 +608,19 @@ enum GeneratedContract {
             acceptsChildren: false,
             bindable: []
         ),
+        "ShareLink": ComponentContract(
+            props: [
+                "label": [],
+                "systemImage": [],
+                "url": [],
+                "text": [],
+                "subject": [],
+                "message": [],
+            ],
+            events: [],
+            acceptsChildren: false,
+            bindable: []
+        ),
         "ContextMenu": ComponentContract(
             props: [:],
             events: [],
@@ -987,6 +1000,7 @@ enum GeneratedContract {
         "ProgressView": "{\"value\":{\"$state\":\"/order/progress\"},\"total\":1,\"label\":\"Preparing\",\"style\":\"linear\"}",
         "LabeledContent": "{\"label\":\"Guests\",\"value\":{\"$template\":\"${/form/guests} people\"}}",
         "Button": "{\"label\":\"Submit\",\"systemImage\":\"Sample\",\"role\":\"cancel\",\"style\":\"borderedProminent\",\"disabled\":true,\"fullWidth\":true,\"tint\":\"primary\"}",
+        "ShareLink": "{\"label\":\"Share store\",\"systemImage\":\"Sample\",\"url\":{\"$state\":\"/store/url\"},\"text\":\"Sample\",\"subject\":{\"$state\":\"/store/name\"},\"message\":\"Sample\"}",
         "ContextMenu": "{}",
         "SwipeActions": "{\"edge\":\"trailing\",\"allowsFullSwipe\":true}",
         "Form": "{\"title\":\"Create Account\",\"subtitle\":\"Sample\"}",
