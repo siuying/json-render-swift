@@ -26,9 +26,14 @@ struct LifecycleView {
     let renderView: PolicyRegistrationID?
     /// Where its chains ask for dialogs (``DialogOrigin``).
     let dialogRoot: PolicyRegistrationID?
+    /// The view left the screen because the state stopped showing its instance (hidden by
+    /// `visible`, its tab deselected), or it is a `Sheet`'s placeholder: it stands for the
+    /// instance until its lifetime ends, so the state alone decides when the instance shows again
+    /// (or, for a sheet, when it is dismissed).
+    var isDormant = false
 }
 
-/// One instance the session counts as shown (``FormSession/reconcileLifecycle(cause:previous:)``).
+/// One instance the session counts as shown (``FormSession/reconcileLifecycle(cause:previous:holdingEntries:)``).
 struct ShownInstance {
     let key: String
     let lifetime: InstanceLifetime
@@ -38,8 +43,10 @@ struct ShownInstance {
     /// has ended since (``FormSession/isStreaming``). Only a counted appearance runs `appear`, and
     /// only a counted one runs `disappear` when it ends.
     var counted: Bool
-    let dialogRoot: PolicyRegistrationID?
-    let renderView: PolicyRegistrationID?
+    /// The view whose JSONRenderView shows it (another of its views takes over when that
+    /// JSONRenderView goes away).
+    var dialogRoot: PolicyRegistrationID?
+    var renderView: PolicyRegistrationID?
 }
 
 /// Where an instance is, for ordering an exit before the entry that replaces it: its element and
@@ -51,37 +58,79 @@ struct LifecycleSlot: Hashable {
     let index: Int?
 }
 
+/// Entries of an element that a lifecycle chain's change caused before their views existed: the
+/// next `remaining` lifetimes of the element made after the change (`after`) enter in `cascade`.
+struct PendingLifecycleCause {
+    let cascade: LifecycleCascade
+    var remaining: Int
+    let after: UInt64
+}
+
+/// What one reconcile pass reads, each at most once: mounts, and the shown tab of each tab view.
+struct LifecyclePass {
+    var mounts: MountResolver
+    var shownTabs: [Int: Int?] = [:]
+}
+
 extension FormSession {
     // MARK: Lifecycle events
     //
-    // Views report only that they are on screen (``lifecycleViewAppeared(_:view:)``). Whether an
-    // instance is shown is the session's call (``isLifecycleShown(_:in:mounts:)``): one of its views
+    // Views report only that they are on screen (``lifecycleViewAppeared(_:id:)``). Whether an
+    // instance is shown is the session's call (``isLifecycleShown(_:in:pass:)``): one of its views
     // is on screen in a JSONRenderView that still shows the session, its lifetime is live, and the
-    // resolved state shows it: it and its ancestors are visible, every Tab on its path is its tab
-    // view's selection, it is on the top screen of every stack on its path, and every Sheet on its
-    // path is presented. The session reconciles what is shown after every state change, re-plan,
-    // and (coalesced, on the next main-actor turn) change of the views on screen: exits first, then
-    // entries.
+    // resolved state shows it. The session reconciles what is shown after state changes that can
+    // change that (``lifecycleReads``), unbound navigation writes, re-plans, and (coalesced, on the
+    // next main-actor turn) changes of the views on screen: exits first, then entries.
+
+    /// Props whose unbound values decide what shows (a tab view's selection, a stack's path, a
+    /// sheet's presentation).
+    static let lifecycleLocalProps: Set<String> = ["selection", "path", "isPresented", "item"]
 
     /// A view started showing the instance whose lifetime is `view.lifetime` (or shows another
     /// lifetime of it now).
     func lifecycleViewAppeared(_ view: LifecycleView, id: UUID) {
+        lifecycleViews = lifecycleViews.filter { !($0.value.isDormant && $0.value.lifetime.id == view.lifetime.id) }
         lifecycleViews[id] = view
         scheduleLifecycleReconcile()
     }
 
     /// A view stopped showing its instance (it left the screen or now renders another session).
+    /// When the state no longer shows the instance (it already exited), or the view is a `Sheet`'s
+    /// placeholder, the registration stays, dormant (``LifecycleView/isDormant``).
     func lifecycleViewDisappeared(_ id: UUID) {
-        guard lifecycleViews.removeValue(forKey: id) != nil else { return }
+        guard var view = lifecycleViews[id] else { return }
+        let others = lifecycleViews.contains { $0.key != id && $0.value.lifetime.id == view.lifetime.id }
+        let isSheet = storedSpecValue?.elements[view.key]?.type == NavigationElements.sheet
+        if view.lifetime.isLive, !others, isSheet || shownInstances[view.lifetime.id] == nil {
+            view.isDormant = true
+            lifecycleViews[id] = view
+            return
+        }
+        lifecycleViews[id] = nil
         scheduleLifecycleReconcile()
     }
 
-    /// The JSONRenderView `renderView` stopped showing the session: what it showed is forgotten,
-    /// and nothing runs for it (no `disappear`, and its running lifecycle chains stop at their next
-    /// step). When it shows the session again, its instances appear again.
+    /// An unbound value changed (a native tab tap or `selectTab` on an unbound tab view, ...):
+    /// one that decides what shows reconciles like a state change.
+    func localValueDidChange(_ prop: String) {
+        guard Self.lifecycleLocalProps.contains(prop), !lifecycleViews.isEmpty || !shownInstances.isEmpty else { return }
+        reconcileLifecycle(cause: LifecycleCascade.current)
+    }
+
+    /// The JSONRenderView `renderView` stopped showing the session. Its views are forgotten; an
+    /// instance another JSONRenderView still shows stays shown (counted as it was), anything else
+    /// is dropped without running anything (no `disappear`, and its running lifecycle chains stop
+    /// at their next step). When it shows the session again, its instances appear again.
     func lifecycleRendererWithdrawn(_ renderView: PolicyRegistrationID) {
         lifecycleViews = lifecycleViews.filter { $0.value.renderView != renderView }
-        shownInstances = shownInstances.filter { $0.value.renderView != renderView }
+        for (id, shown) in shownInstances where shown.renderView == renderView {
+            if let survivor = lifecycleViews.values.first(where: { $0.lifetime.id == id }) {
+                shownInstances[id]?.renderView = survivor.renderView
+                shownInstances[id]?.dialogRoot = survivor.dialogRoot
+            } else {
+                shownInstances[id] = nil
+            }
+        }
     }
 
     /// Reconciles on the next main-actor turn (once for every view change until then), so a view
@@ -96,20 +145,24 @@ extension FormSession {
         }
     }
 
-    /// Runs `body`, which assigns a stream's partial specs, with ``isStreaming`` set, and clears it
-    /// when `body` returns or throws (unless it was already set), so the elements on screen then
-    /// run their `appear`.
+    /// Runs `body`, which assigns a stream's partial specs, with ``isStreaming`` set. Overlapping
+    /// and nested calls share it: it is cleared (back to what it was before the first) when the
+    /// last of them returns or throws, so the elements on screen then run their `appear`.
     public func streaming<T>(_ body: () async throws -> T) async rethrows -> T {
-        let outer = isStreaming
+        if streamingScopes == 0 { streamingWasSet = isStreaming }
+        streamingScopes += 1
         isStreaming = true
-        defer { isStreaming = outer }
+        defer {
+            streamingScopes -= 1
+            if streamingScopes == 0 { isStreaming = streamingWasSet }
+        }
         return try await body()
     }
 
-    /// A stream ended (``isStreaming`` turned `false`): every instance shown during it whose
-    /// appearance didn't count appears now, in render order.
+    /// A stream ended (``isStreaming`` turned `false`): every instance shown now whose appearance
+    /// didn't count appears, in render order.
     func streamDidEnd() {
-        reconcileLifecycle(cause: nil)
+        reconcileLifecycle(cause: nil, holdingEntries: true)
         let plan = renderPlan
         let pending = shownInstances.values.filter { !$0.counted && $0.generation == generation }
         for var shown in pending.sorted(by: { Self.order($0.lifetime, in: plan) < Self.order($1.lifetime, in: plan) }) {
@@ -125,22 +178,33 @@ extension FormSession {
         pendingLifecycleCauses = [:]
     }
 
-    /// Whether the plan instance `instance` is shown by the resolved state (see above): it mounts,
-    /// every `Tab` on its path is its tab view's selection, every screen on its path is the top of
-    /// its stack (a stack's root content while its path is empty, a path entry while it is the
-    /// last), and every `Sheet` on its path is presented.
-    func isLifecycleShown(_ instance: Int, in plan: RenderPlan, mounts: inout MountResolver) -> Bool {
-        guard mounts.isMounted(instance) else { return false }
-        let spec = mounts.spec
+    /// Whether the plan instance `instance` is shown by the resolved state: it mounts, and on its
+    /// path every `Tab` is its tab view's shown tab and every screen the top of its stack (a
+    /// stack's root content while its path is empty, a path entry while it is the last), up to
+    /// the nearest `Sheet`: a presented sheet and its content show until it is dismissed, whatever
+    /// happens to the screen that presented it.
+    func isLifecycleShown(_ instance: Int, in plan: RenderPlan, pass: inout LifecyclePass) -> Bool {
+        #if DEBUG
+        lifecycleShownChecks += 1
+        #endif
+        guard pass.mounts.isMounted(instance) else { return false }
+        let spec = pass.mounts.spec
         var current = instance
         while true {
             let node = plan.instances[current]
             let type = spec.elements[node.key]?.type
-            if type == NavigationElements.sheet, !isPresentedSheet(current, in: plan, state: mounts.state) { return false }
+            if type == NavigationElements.sheet { return isPresentedSheet(current, in: plan, state: pass.mounts.state) }
             guard let parent = node.parent else { return true }
             switch spec.elements[plan.instances[parent].key]?.type {
             case NavigationElements.tabView? where type == NavigationElements.tab:
-                if shownTab(of: parent, in: plan, mounts: &mounts) != current { return false }
+                let shown: Int?
+                if let known = pass.shownTabs[parent] {
+                    shown = known
+                } else {
+                    shown = shownTab(of: parent, in: plan, mounts: &pass.mounts)
+                    pass.shownTabs[parent] = .some(shown)
+                }
+                if shown != current { return false }
             case NavigationElements.stack? where !NavigationElements.attachmentTypes.contains(type ?? ""):
                 let entries = plan.source(of: parent).map { $0.kind == .navigationStack ? $0.items : [] } ?? []
                 if let item = node.item {
@@ -171,69 +235,124 @@ extension FormSession {
         }
     }
 
+    /// The element keys that bind a lifecycle event in the current spec (computed once per spec).
+    func lifecycleBoundKeys() -> [String] {
+        guard let spec = storedSpecValue else { return [] }
+        if let cached = lifecycleKeysCache, cached.digest == spec.digest { return cached.keys }
+        let keys = spec.elements.filter { ElementLifecycle.binds($0.value) }.map(\.key).sorted()
+        lifecycleKeysCache = (spec.digest, keys)
+        return keys
+    }
+
+    /// Whether a state change can change what is shown: it writes a pointer that a `visible`
+    /// condition, a stack path, a tab selection or a sheet presentation reads (an item-scoped one
+    /// reads the arrays repeats expand), or a shown lifetime ended.
+    func lifecycleMayChange(_ change: StateStore.Change) -> Bool {
+        if shownInstances.values.contains(where: { !$0.lifetime.isLive }) { return true }
+        return !lifecycleReads().related(to: change.pointers).isEmpty
+    }
+
+    /// What decides visibility and navigation, by pointer (rebuilt once per plan).
+    private func lifecycleReads() -> PointerIndex<Bool> {
+        if let cached = lifecycleReadsCache, cached.revision == planRevision { return cached.index }
+        var index = PointerIndex<Bool>()
+        var readsItems = false
+        func collect(_ value: JSONValue?) {
+            switch value {
+            case .object(let members)?:
+                for name in ["$state", "$bindState"] { if let pointer = members[name]?.stringValue { index.insert(true, at: pointer) } }
+                if members["$item"] != nil || members["$index"] != nil || members["$bindItem"] != nil { readsItems = true }
+                for member in members.values { collect(member) }
+            case .array(let items)?:
+                for item in items { collect(item) }
+            default:
+                break
+            }
+        }
+        for element in (storedSpecValue?.elements ?? [:]).values {
+            collect(element.visible)
+            switch element.type {
+            case NavigationElements.tabView: collect(element.props["selection"])
+            case NavigationElements.stack: collect(element.props["path"])
+            case NavigationElements.sheet: collect(element.props["isPresented"]); collect(element.props["item"])
+            default: break
+            }
+        }
+        let plan = renderPlan
+        for source in plan.repeatSources where readsItems || source.kind == .navigationStack {
+            index.insert(true, at: source.pointer)
+        }
+        lifecycleReadsCache = (planRevision, index)
+        return index
+    }
+
     /// Brings what is shown in line with the views on screen and the resolved state: instances that
     /// stopped being shown exit (`disappear`), then instances that started entering (`appear`).
     ///
-    /// `cause` is the cascade of the state change being reconciled, when a lifecycle chain made it:
-    /// what that change shows or hides belongs to it. With `previous` (that change's plan and state
-    /// before), the bound instances it starts showing that no view shows yet (a new row, a tab not
-    /// built yet) are noted, so their entry belongs to it when their view comes. Anything else
-    /// (the user scrolling, a host change, a stream) starts a new cascade.
-    func reconcileLifecycle(cause: LifecycleCascade?, previous: (plan: RenderPlan?, state: JSONValue)? = nil) {
+    /// `cause` is the cascade of the change being reconciled, when a lifecycle chain made it: what
+    /// that change shows or hides belongs to it. The entries it causes before their views exist
+    /// are noted per element (``PendingLifecycleCause``): one for each shown lifetime it retired (a
+    /// row replaced, even at the same path) and, with `previous` (the plan before a re-plan), one
+    /// for each instance it added to an element. Anything else (the user scrolling, a host change,
+    /// a stream) starts a new cascade. `holdingEntries` records entries without running them (the
+    /// stream's end runs them all in order).
+    func reconcileLifecycle(cause: LifecycleCascade?, previous: RenderPlan? = nil, holdingEntries: Bool = false) {
         guard !lifecycleViews.isEmpty || !shownInstances.isEmpty || cause != nil, let spec = storedSpecValue else { return }
+        #if DEBUG
+        lifecycleReconciles += 1
+        #endif
         let plan = renderPlan
         let state = store.peek(at: "") ?? .object([:])
-        var mounts = MountResolver(plan: plan, spec: spec, state: state)
+        var pass = LifecyclePass(mounts: MountResolver(plan: plan, spec: spec, state: state))
         var target: [UInt64: LifecycleView] = [:]
+        lifecycleViews = lifecycleViews.filter { !$0.value.isDormant || $0.value.lifetime.isLive }
         for view in lifecycleViews.values where target[view.lifetime.id] == nil && view.lifetime.isLive {
             if let renderView = view.renderView, committedPolicies[renderView] == nil { continue }
             guard spec.elements[view.key].map(ElementLifecycle.binds) == true,
                   let instance = plan.instance(at: view.lifetime.path),
-                  isLifecycleShown(instance, in: plan, mounts: &mounts) else { continue }
+                  isLifecycleShown(instance, in: plan, pass: &pass) else { continue }
             target[view.lifetime.id] = view
         }
         let exits = shownInstances.values.filter { target[$0.lifetime.id] == nil }
             .sorted { Self.order($0.lifetime, in: plan) < Self.order($1.lifetime, in: plan) }
         let entries = target.values.filter { shownInstances[$0.lifetime.id] == nil }
             .sorted { Self.order($0.lifetime, in: plan) < Self.order($1.lifetime, in: plan) }
+        if let cause {
+            // Entries this change causes later: the replacements of what it retired, and what it added.
+            var added: [String: Int] = [:]
+            for shown in exits where !shown.lifetime.isLive { added[shown.key, default: 0] += 1 }
+            if let previous {
+                for key in lifecycleBoundKeys() {
+                    let gained = (plan.instancesByKey[key]?.count ?? 0) - (previous.instancesByKey[key]?.count ?? 0)
+                    if gained > 0 { added[key, default: 0] += gained }
+                }
+            }
+            for (key, count) in added {
+                pendingLifecycleCauses[key] = PendingLifecycleCause(cascade: cause, remaining: count, after: InstanceLifetime.lastID)
+            }
+        }
         for shown in exits {
             shownInstances[shown.lifetime.id] = nil
-            let cascade = cause ?? pendingLifecycleCauses.removeValue(forKey: shown.lifetime.path) ?? LifecycleCascade()
-            if shown.counted { runLifecycleEvent(ElementLifecycle.disappear, of: shown, cascade: cascade) }
+            if shown.counted { runLifecycleEvent(ElementLifecycle.disappear, of: shown, cascade: cause ?? LifecycleCascade()) }
         }
         for view in entries {
             let shown = ShownInstance(
-                key: view.key, lifetime: view.lifetime, generation: generation, counted: !isStreaming,
+                key: view.key, lifetime: view.lifetime, generation: generation, counted: !isStreaming && !holdingEntries,
                 dialogRoot: view.dialogRoot, renderView: view.renderView
             )
             shownInstances[view.lifetime.id] = shown
-            let pending = pendingLifecycleCauses.removeValue(forKey: view.lifetime.path)
+            let pending = takePendingCause(for: view)
             if shown.counted { runLifecycleEvent(ElementLifecycle.appear, of: shown, cascade: cause ?? pending ?? LifecycleCascade()) }
         }
-        if let cause, let previous { notePendingCauses(cause, previous: previous, plan: plan, mounts: &mounts, shown: target) }
     }
 
-    /// Notes `cause` for the bound instances the change shows (shown now, not before) that no view
-    /// shows yet.
-    private func notePendingCauses(
-        _ cause: LifecycleCascade, previous: (plan: RenderPlan?, state: JSONValue), plan: RenderPlan,
-        mounts: inout MountResolver, shown: [UInt64: LifecycleView]
-    ) {
-        guard let spec = storedSpecValue else { return }
-        let shownPaths = Set(shown.values.map(\.lifetime.path))
-        var before = previous.plan.map { MountResolver(plan: $0, spec: spec, state: previous.state) }
-        for (key, element) in spec.elements where ElementLifecycle.binds(element) {
-            for instance in plan.instancesByKey[key] ?? [] {
-                let path = plan.path(to: instance)
-                guard !shownPaths.contains(path), isLifecycleShown(instance, in: plan, mounts: &mounts) else { continue }
-                var wasShown = false
-                if var old = before, let previousPlan = previous.plan, let index = previousPlan.instance(at: path) {
-                    wasShown = isLifecycleShown(index, in: previousPlan, mounts: &old)
-                    before = old
-                }
-                if !wasShown { pendingLifecycleCauses[path] = cause }
-            }
-        }
+    /// The cascade an entry of `view` belongs to when a lifecycle chain's earlier change caused it
+    /// (its lifetime was made after that change), counting it.
+    private func takePendingCause(for view: LifecycleView) -> LifecycleCascade? {
+        guard var pending = pendingLifecycleCauses[view.key], view.lifetime.id > pending.after else { return nil }
+        pending.remaining -= 1
+        pendingLifecycleCauses[view.key] = pending.remaining > 0 ? pending : nil
+        return pending.cascade
     }
 
     /// Render order of a lifetime's instance (instances no longer planned last).
@@ -262,7 +381,7 @@ extension FormSession {
     /// host actions and writes to literal paths run, state actions whose destination is computed
     /// from the item stop it; and once another lifecycle chain started in its slot (the row that
     /// replaced it appeared), it stops at its next step, so an exit whose handler awaited never
-    /// overwrites what the entry set up.
+    /// overwrites what the entry set up. A slot's record lives only while its latest chain runs.
     ///
     /// The run belongs to `cascade`, which bounds how often one instance and how many in all run
     /// lifecycle events because of each other's changes (``LifecycleCascade``).
@@ -271,8 +390,6 @@ extension FormSession {
         let path = lifetime.path
         let generation = shown.generation
         let key = shown.key
-        let root = shown.dialogRoot
-        let renderView = shown.renderView
         let disappearing = event == ElementLifecycle.disappear
         let slot = slot(of: shown)
         #if DEBUG
@@ -281,12 +398,18 @@ extension FormSession {
         Task { [weak self] in
             guard let self, generation == self.generation, let bindings = spec?.elements[key]?.on[event], !bindings.isEmpty
             else { return }
+            // The record may have moved to another JSONRenderView since (or be gone with its own).
+            let current = shownInstances[lifetime.id] ?? shown
+            let renderView = current.renderView
             let isCurrentView = { renderView.map { self.committedPolicies[$0] != nil } ?? true }
             guard isCurrentView() else { return }
-            if !disappearing, isStreaming {
-                // Asked for before the stream started: it appears when the stream ends.
-                if shownInstances[lifetime.id] != nil { shownInstances[lifetime.id]?.counted = false }
-                return
+            if !disappearing {
+                guard shownInstances[lifetime.id] != nil else { return }
+                if isStreaming {
+                    // Asked for before the stream started: it appears when the stream ends.
+                    shownInstances[lifetime.id]?.counted = false
+                    return
+                }
             }
             guard cascade.admit(path: path, event: event, limit: renderLimits.maxCascadeRuns) else {
                 #if DEBUG
@@ -297,15 +420,17 @@ extension FormSession {
             #if DEBUG
             lifecycleRuns.append((key, event, path))
             #endif
-            let epoch = (lifecycleSlotEpochs[slot] ?? 0) + 1
+            nextLifecycleEpoch &+= 1
+            let epoch = nextLifecycleEpoch
             lifecycleSlotEpochs[slot] = epoch
+            defer { if lifecycleSlotEpochs[slot] == epoch { lifecycleSlotEpochs[slot] = nil } }
             var origin: ActionOrigin?
             if actsAsInstance(path) {
                 origin = self.origin(for: lifetime)
                 if disappearing { origin?.outlivesLifetimes = true }
             }
             await LifecycleCascade.$current.withValue(cascade) {
-                await DialogOrigin.$current.withValue(root) {
+                await DialogOrigin.$current.withValue(current.dialogRoot) {
                     await actions.run(bindings, origin: origin, trigger: path, while: {
                         guard !Task.isCancelled, generation == self.generation, isCurrentView() else { return false }
                         if disappearing { return self.lifecycleSlotEpochs[slot] == epoch }

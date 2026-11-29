@@ -206,10 +206,21 @@ public final class FormSession {
     @ObservationIgnored var lifecycleViews: [UUID: LifecycleView] = [:]
     /// Instances a lifecycle chain's change started showing before any view showed them: their
     /// entry belongs to that chain's cascade (``LifecycleCascade``).
-    @ObservationIgnored var pendingLifecycleCauses: [InstancePath: LifecycleCascade] = [:]
+    @ObservationIgnored var pendingLifecycleCauses: [String: PendingLifecycleCause] = [:]
     @ObservationIgnored var lifecycleReconcileScheduled = false
-    /// Per slot, how many lifecycle chains started there (a `disappear` chain stops once another one did).
-    @ObservationIgnored var lifecycleSlotEpochs: [LifecycleSlot: Int] = [:]
+    /// Per slot, the epoch of the latest lifecycle chain running there (a `disappear` chain stops
+    /// once another one started); removed when that chain ends.
+    @ObservationIgnored var lifecycleSlotEpochs: [LifecycleSlot: UInt64] = [:]
+    @ObservationIgnored var nextLifecycleEpoch: UInt64 = 0
+    /// The element keys with lifecycle bindings, for the spec with this digest.
+    @ObservationIgnored var lifecycleKeysCache: (digest: Spec.Digest, keys: [String])?
+    /// What decides visibility and navigation, by pointer, for a plan revision.
+    @ObservationIgnored var lifecycleReadsCache: (revision: Int, index: PointerIndex<Bool>)?
+    /// Running ``streaming(_:)`` calls, and ``isStreaming`` before the first of them.
+    @ObservationIgnored var streamingScopes = 0
+    @ObservationIgnored var streamingWasSet = false
+    /// Set while a state change is reconciled (its re-plan doesn't reconcile lifecycle on its own).
+    @ObservationIgnored var reconcilingStateChange = false
 
     /// Whether the spec is still streaming in. Set it while you assign a stream's partial specs
     /// and clear it when the stream ends (or fails): meanwhile no `appear` bindings run, since the
@@ -246,6 +257,9 @@ public final class FormSession {
     @ObservationIgnored var lifecycleEventsRequested = 0
     @ObservationIgnored var lifecycleRuns: [(key: String, event: String, path: InstancePath)] = []
     @ObservationIgnored var refusedLifecycleRuns = 0
+    /// Lifecycle reconcile passes, and instances whose shown state they resolved.
+    @ObservationIgnored var lifecycleReconciles = 0
+    @ObservationIgnored var lifecycleShownChecks = 0
     /// Cascades that ran out of watcher runs (``RenderLimits/maxCascadeRuns``; instrumentation for
     /// tests, DEBUG builds only).
     @ObservationIgnored var exhaustedCascades = 0
@@ -368,7 +382,7 @@ public final class FormSession {
         for field in issuedFields(mounts: &mounts) where validation.field(for: field).validated {
             validate(field)
         }
-        reconcileLifecycle(cause: LifecycleCascade.current)
+        if !reconcilingStateChange { reconcileLifecycle(cause: LifecycleCascade.current) }
     }
 
     /// Where the repeat item of the instance at `path` was in `plan`, with its value in `state`.
@@ -491,6 +505,10 @@ public final class FormSession {
     private func stateDidChange(_ change: StateStore.Change) {
         guard spec != nil else { return }
         let planBefore = renderPlanCache
+        let revisionBefore = planRevision
+        let outerReconciling = reconcilingStateChange
+        reconcilingStateChange = true
+        defer { reconcilingStateChange = outerReconciling }
         // Lifetimes ended while reconciling with this change are ended by its commit.
         let outer = localValues.endingCommit
         localValues.endingCommit = change.commit
@@ -511,7 +529,10 @@ public final class FormSession {
             }
         }
         if !suppressWatchers { fireWatchers(change) }
-        reconcileLifecycle(cause: LifecycleCascade.current, previous: (planBefore, change.oldState))
+        let replanned = planRevision != revisionBefore
+        if replanned || lifecycleMayChange(change) {
+            reconcileLifecycle(cause: LifecycleCascade.current, previous: replanned ? planBefore : nil)
+        }
     }
 
     private func withoutFieldValidation(_ body: () -> Void) {

@@ -629,6 +629,185 @@ struct LifecycleTests {
             #expect(session.store.peek(at: "/shared") == "new", "a late exit doesn't overwrite what the entry set up")
         }
     }
+
+    // MARK: Second review regressions
+
+    @Test func aRowReplacedAtTheSamePathKeepsTheCascade() async {
+        let session = FormSession(spec: screenSpec([
+            "root": ["type": "VStack", "repeat": ["statePath": "/rows", "key": "id"], "children": ["row"]],
+            "row": ["type": "Text", "props": ["content": "Row"], "on": ["appear": ["action": "replace"]]],
+        ], state: ["rows": [["id": "a", "n": 0]]]))
+        var runs = 0
+        session.actions.register("replace") { _, session in
+            runs += 1
+            // Not the row's own handle: the slot is replaced, so the row gets a new lifetime.
+            session.store.set(["id": "a", "n": .number(Double(runs))], at: "/rows/0")
+        }
+        let host = ScreenHosting.host(session)
+        defer { host.close() }
+        #expect(await until(host) { session.refusedLifecycleRuns > 0 }, "runs: \(runs)")
+        await idle(host)
+        #expect(runs <= LifecycleCascade.maxRunsPerInstance, "the same path's new lifetimes stay in the cascade: \(runs)")
+    }
+
+    @Test func anOpenSheetStaysShownWhenItsPresentersTabIsDeselected() async {
+        let session = FormSession(spec: screenSpec([
+            "tabs": ["type": "TabView", "props": ["selection": ["$bindState": "/tab"]], "children": ["one", "two"]],
+            "one": ["type": "Tab", "props": ["title": "One", "systemImage": "1.circle", "value": "one"], "children": ["oneBody"]],
+            "oneBody": ["type": "VStack", "children": ["oneText", "sheet"]],
+            "oneText": ["type": "Text", "props": ["content": "One"]],
+            "sheet": [
+                "type": "Sheet", "props": ["isPresented": ["$bindState": "/ui/sheet"], "title": "Edit"], "children": ["sheetText"],
+                "on": ["appear": Self.log("appear sheet"), "disappear": Self.log("disappear sheet")],
+            ],
+            "sheetText": ["type": "Text", "props": ["content": "In the sheet"], "on": ["appear": Self.log("appear content"), "disappear": Self.log("disappear content")]],
+            "two": ["type": "Tab", "props": ["title": "Two", "systemImage": "2.circle", "value": "two"], "children": ["twoText"]],
+            "twoText": ["type": "Text", "props": ["content": "Two"]],
+        ], root: "tabs", state: ["tab": "one", "ui": ["sheet": false]]))
+        let log = Self.logging(session)
+        let host = ScreenHosting.Host(JSONRenderView(session: session).jsonRenderRegistry(.screen))
+        defer { host.close() }
+        session.store.set(true, at: "/ui/sheet")
+        #expect(await until(host) { log.count("appear sheet") == 1 }, "\(log.entries)")
+        // A button in the sheet selects the other tab: the sheet is still presented.
+        session.store.set("two", at: "/tab")
+        await idle(host, milliseconds: 200)
+        #expect(log.count("disappear sheet") == 0 && log.count("disappear content") == 0, "\(log.entries)")
+        session.store.set(false, at: "/ui/sheet")
+        #expect(await until(host) { log.count("disappear sheet") == 1 }, "\(log.entries)")
+    }
+
+    @Test func anUnboundTabSelectionReconciles() async {
+        let session = FormSession(spec: screenSpec([
+            "tabs": ["type": "TabView", "children": ["one", "two"]],
+            "one": ["type": "Tab", "props": ["title": "One", "systemImage": "1.circle", "value": "one"], "children": ["oneText"]],
+            "oneText": ["type": "Text", "props": ["content": "One"], "on": ["appear": Self.log("appear one"), "disappear": Self.log("disappear one")]],
+            "two": ["type": "Tab", "props": ["title": "Two", "systemImage": "2.circle", "value": "two"], "children": ["twoText"]],
+            "twoText": ["type": "Text", "props": ["content": "Two"], "on": ["appear": Self.log("appear two"), "disappear": Self.log("disappear two")]],
+        ], root: "tabs"))
+        let log = Self.logging(session)
+        let host = ScreenHosting.Host(JSONRenderView(session: session).jsonRenderRegistry(.screen))
+        defer { host.close() }
+        #expect(await until(host) { log.entries == ["appear one"] })
+        // Both tabs' content registered, as a platform keeping them alive would.
+        let twoPath = InstancePath(keys: ["tabs", "two", "twoText"])
+        session.lifecycleViewAppeared(LifecycleView(key: "twoText", lifetime: session.lifetime(at: twoPath), renderView: nil, dialogRoot: nil), id: UUID())
+        await idle(host, milliseconds: 50)
+        #expect(log.entries == ["appear one"])
+        await session.perform("selectTab", params: ["tab": "two"])
+        #expect(await until(host) { log.entries == ["appear one", "disappear one", "appear two"] }, "\(log.entries)")
+    }
+
+    @Test func unrelatedKeystrokesDontReconcileAThousandRows() async {
+        let items = JSONValue.array((0..<1_000).map { ["id": .string("i\($0)")] })
+        let session = FormSession(spec: screenSpec([
+            "root": ["type": "VStack", "children": ["field", "list"]],
+            "field": ["type": "TextField", "props": ["label": "Name", "value": ["$bindState": "/form/name"]]],
+            "list": ["type": "VStack", "repeat": ["statePath": "/items", "key": "id"], "children": ["row"]],
+            "row": ["type": "Text", "props": ["content": ["$item": "id"]], "visible": ["$state": "/ui/showRows"], "on": ["appear": ["action": "seen"]]],
+        ], state: ["items": items, "form": ["name": ""], "ui": ["showRows": true]], ), renderLimits: RenderLimits(maxElements: 20_000))
+        session.actions.register("seen") { _, _ in }
+        let plan = session.renderPlan
+        for instance in plan.instancesByKey["row"] ?? [] {
+            let path = plan.path(to: instance)
+            session.lifecycleViewAppeared(LifecycleView(key: "row", lifetime: session.lifetime(at: path), renderView: nil, dialogRoot: nil), id: UUID())
+        }
+        #expect(await eventually { session.shownInstances.count == 1_000 })
+        let reconciles = session.lifecycleReconciles
+        let checks = session.lifecycleShownChecks
+        for n in 0..<200 { session.store.set(.string(String(repeating: "a", count: n)), at: "/form/name") }
+        #expect(session.lifecycleReconciles == reconciles, "typing in an unrelated field reconciles nothing")
+        #expect(session.lifecycleShownChecks == checks)
+        // A write visibility reads does reconcile, once per write.
+        session.store.set(false, at: "/ui/showRows")
+        #expect(session.lifecycleReconciles == reconciles + 1)
+        #expect(session.shownInstances.isEmpty)
+    }
+
+    @Test func pendingCausesAndSlotRecordsDontAccumulate() async {
+        let session = FormSession(
+            spec: screenSpec([
+                "root": ["type": "VStack", "children": ["header", "list"]],
+                "header": ["type": "Text", "props": ["content": "Header"], "on": ["appear": ["action": "cycle"]]],
+                "list": ["type": "VStack", "repeat": ["statePath": "/rows", "key": "id"], "children": ["row"]],
+                "row": ["type": "Text", "props": ["content": ["$item": "id"]], "on": ["appear": ["action": "noop"]]],
+            ], state: ["rows": []]),
+            renderLimits: RenderLimits(maxElements: 3)
+        )
+        session.actions.register("noop") { _, _ in }
+        session.actions.register("cycle") { _, session in
+            for index in 0..<64 { session.store.set([["id": .string("k\(index)")]], at: "/rows") }
+        }
+        let host = ScreenHosting.host(session)
+        defer { host.close() }
+        await idle(host, milliseconds: 300)
+        #expect(session.pendingLifecycleCauses.count <= 1, "one record per element at most: \(session.pendingLifecycleCauses.count)")
+        #expect(session.lifecycleSlotEpochs.isEmpty, "no chain runs, so no slot is kept")
+    }
+
+    @Test func overlappingStreamingScopesClearOnceTheLastEnds() async {
+        final class Gate { var continuations: [CheckedContinuation<Void, Never>] = [] }
+        let gate = Gate()
+        let session = FormSession(spec: screenSpec(["root": .object(Self.banner())]))
+        let log = Self.logging(session)
+        let first = Task { await session.streaming { await withCheckedContinuation { gate.continuations.append($0) } } }
+        let second = Task { await session.streaming { await withCheckedContinuation { gate.continuations.append($0) } } }
+        #expect(await eventually { gate.continuations.count == 2 })
+        let lifetime = session.lifetime(at: InstancePath(keys: ["root"]))
+        session.lifecycleViewAppeared(LifecycleView(key: "root", lifetime: lifetime, renderView: nil, dialogRoot: nil), id: UUID())
+        for _ in 0..<20 { await Task.yield() }
+        gate.continuations[0].resume()
+        await first.value
+        #expect(session.isStreaming, "the other stream still runs")
+        for _ in 0..<20 { await Task.yield() }
+        #expect(log.entries.isEmpty)
+        gate.continuations[1].resume()
+        await second.value
+        #expect(!session.isStreaming)
+        #expect(await eventually { log.entries == ["appear"] })
+    }
+
+    @Test func closingOneOfTwoRenderersKeepsTheInstanceShown() async {
+        let session = FormSession(spec: screenSpec([
+            "root": ["type": "VStack", "children": ["banner", "other"]],
+            "banner": .object(Self.banner()),
+            "other": ["type": "Text", "props": ["content": "Other"], "visible": ["$state": "/other"]],
+        ], state: ["other": true]))
+        let log = Self.logging(session)
+        let first = ScreenHosting.host(session)
+        let second = ScreenHosting.host(session)
+        defer { second.close() }
+        #expect(await until(first) { log.entries == ["appear"] })
+        await idle(second, milliseconds: 100)
+        first.close()
+        await idle(second, milliseconds: 100)
+        session.store.set(false, at: "/other")
+        await idle(second, milliseconds: 150)
+        #expect(log.entries == ["appear"], "the surviving renderer still shows it: \(log.entries)")
+        #expect(session.shownInstances.count == 1)
+    }
+
+    @Test func theStreamEndRunsEveryWaitingAppearInRenderOrder() async {
+        let session = FormSession(spec: screenSpec([
+            "root": ["type": "VStack", "children": ["z", "a", "b"]],
+            "z": ["type": "Text", "props": ["content": "Z"], "on": ["appear": Self.log("z")]],
+            "a": ["type": "Text", "props": ["content": "A"], "on": ["appear": Self.log("a")]],
+            "b": ["type": "Text", "props": ["content": "B"], "on": ["appear": Self.log("b")]],
+        ]))
+        let log = Self.logging(session)
+        session.isStreaming = true
+        func view(_ key: String) -> LifecycleView {
+            LifecycleView(key: key, lifetime: session.lifetime(at: InstancePath(keys: ["root", key])), renderView: nil, dialogRoot: nil)
+        }
+        session.lifecycleViews[UUID()] = view("a")
+        session.lifecycleViews[UUID()] = view("b")
+        session.reconcileLifecycle(cause: nil)
+        // z's view registers just before the stream ends, before its reconcile ran.
+        session.lifecycleViews[UUID()] = view("z")
+        session.isStreaming = false
+        #expect(await eventually { log.entries.count == 3 })
+        #expect(log.entries == ["z", "a", "b"])
+    }
 }
 
 /// Holds the session a ``SessionSwapper`` renders.

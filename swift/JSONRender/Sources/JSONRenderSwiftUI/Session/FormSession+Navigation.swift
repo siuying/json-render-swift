@@ -231,7 +231,7 @@ extension FormSession {
         case .states(let writes):
             store.update(writes)
         case .local(let path, let prop, let value):
-            lifetime(at: path).set(value, for: prop)
+            if lifetime(at: path).set(value, for: prop) { localValueDidChange(prop) }
         }
     }
 

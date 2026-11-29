@@ -135,6 +135,7 @@ public struct ComponentContext {
                     guard lifetime.isLive else { return }
                     if let local {
                         guard local.set(newValue ?? .null, for: prop) else { return }
+                        session.localValueDidChange(prop)
                     } else if let pointer = pointer() {
                         session.write(as: lifetime) { session.store.set(newValue, at: pointer) }
                     } else {

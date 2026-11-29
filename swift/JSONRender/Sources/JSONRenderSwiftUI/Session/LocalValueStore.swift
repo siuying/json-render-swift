@@ -25,6 +25,8 @@ import Observation
 @Observable
 final class InstanceLifetime {
     private static var nextID: UInt64 = 0
+    /// The id of the last lifetime made: every lifetime made later has a greater id.
+    static var lastID: UInt64 { nextID }
 
     /// Unique per lifetime: never reused, so a retained token can't match a later lifetime.
     @ObservationIgnored let id: UInt64
