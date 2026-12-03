@@ -5,12 +5,15 @@ import UIKit
 import AppKit
 #endif
 
-/// `Image` — `systemName` (SF Symbol), `name` (an image in the app bundle), `contentMode`
-/// (fit/fill). Resizable: it scales to the frame it is given.
+/// `Image` — `systemName` (SF Symbol), `name` (an image in the app bundle), `url` (a remote
+/// image), `contentMode` (fit/fill). Resizable: it scales to the frame it is given.
 ///
-/// Only images bundled with the app load: `name` is looked up in ``SwiftUI/EnvironmentValues/jsonRenderImageBundle``
-/// and names that look like paths or URLs are refused. Remote images are not supported. A
-/// missing asset falls back to `systemName`, then to a placeholder symbol.
+/// `name` is looked up in ``SwiftUI/EnvironmentValues/jsonRenderImageBundle`` and names that
+/// look like paths or URLs are refused. `url` goes through ``JSONRenderImagePolicy`` (`https`
+/// only by default) and loads with the environment's ``JSONRenderImageLoader`` (see
+/// ``RemoteImage``). An element with both `name` and `url` (which validation rejects, but a
+/// streamed spec can render) shows `name` and never fetches. A missing asset or failed load
+/// falls back to `systemName`, then to a placeholder symbol.
 struct ImageComponent: View {
     let context: ComponentContext
     @Environment(\.jsonRenderImageBundle) private var bundle
@@ -19,14 +22,24 @@ struct ImageComponent: View {
         case fit, fill
     }
 
-    nonisolated static let contract = ComponentContract(props: ["systemName": [], "name": [], "contentMode": ContentMode.names])
+    nonisolated static let contract = ComponentContract(props: ["systemName": [], "name": [], "url": [], "contentMode": ContentMode.names])
+
+    /// Whether an element of `type` with `props` shows a remote image (`url` without `name`).
+    nonisolated static func loadsRemotely(type: String, props: Props) -> Bool {
+        type == "Image" && props.string("url") != nil && props.string("name") == nil
+    }
 
     var body: some View {
         let props = context.props
         let contentMode: SwiftUI.ContentMode = props.enum("contentMode", as: ContentMode.self) == .fill ? .fill : .fit
-        image(name: props.string("name"), systemName: props.string("systemName"))
-            .resizable()
-            .aspectRatio(contentMode: contentMode)
+        let name = props.string("name"), systemName = props.string("systemName")
+        if let url = props.string("url"), name == nil {
+            RemoteImage(source: url, fallbackSymbol: systemName, contentMode: contentMode)
+        } else {
+            image(name: name, systemName: systemName)
+                .resizable()
+                .aspectRatio(contentMode: contentMode)
+        }
     }
 
     private func image(name: String?, systemName: String?) -> Image {

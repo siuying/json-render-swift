@@ -27,7 +27,11 @@ struct StyleIdentityTests {
     private static let modifiers: [(String, JSONValue)] = [
         ("padding", "md"), ("padding", ["top": "lg"]), ("frame", ["maxWidth": "fill"]),
         ("background", "surface"), ("cornerRadius", "lg"), ("foreground", "accent"), ("opacity", 0.5),
-        ("accessibilityLabel", "Group"), ("accessibilityHidden", true),
+        ("accessibilityLabel", "Group"), ("accessibilityHidden", true), ("animation", "smooth"),
+        ("animation", ["curve": "snappy", "duration": 0.3]), ("transition", "scale"),
+        ("border", "secondary"), ("border", ["color": "accent", "width": 3]), ("shadow", "md"),
+        ("frame", ["width": 120, "height": 80]), ("aspectRatio", 1.5),
+        ("aspectRatio", ["ratio": 1, "contentMode": "fill"]), ("offset", ["x": 4, "y": "sm"]),
     ]
 
     private func spec(parentProps: [String: JSONValue]) -> Spec {
@@ -104,7 +108,10 @@ struct StyleIdentityTests {
         let host = ScreenHosting.host(session, registry: registry(probe))
         defer { host.close() }
         let typed = try type(into: probe, host: host)
-        for props: [String: JSONValue] in [["frame": ["maxWidth": 200]], [:], ["frame": ["minHeight": 40]], ["frame": "wide"], [:]] {
+        for props: [String: JSONValue] in [
+            ["frame": ["maxWidth": 200]], [:], ["frame": ["minHeight": 40]], ["frame": "wide"], [:],
+            ["frame": ["width": 100]], ["frame": ["width": 100], "aspectRatio": 2], ["aspectRatio": 2], [:],
+        ] {
             session.spec = spec(parentProps: props)
             host.layout()
             #expect(probe.seen.last == typed, "after a patch sets the parent's props to \(props)")

@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import MapKit
 import SwiftUI
 import Testing
 @testable import JSONRenderSwiftUI
@@ -35,6 +36,7 @@ struct InteractionContractTests {
         "SecureField": (["value": ""], [:]),
         "List": (["selection": .null], [:]),
         "NavigationStack": (["path": [["id": "a", "route": "next"]]], [:]),
+        "Map": ([:], ["markers": [["latitude": 51.5072, "longitude": -0.1276, "title": "Harbour"]]]),
     ]
 
     /// Children some components need to be driven: a stack's destination, a tab view's tabs.
@@ -109,7 +111,17 @@ struct InteractionContractTests {
 
     private typealias Driver = @MainActor (InteractionHost) async throws -> Void
 
-    private static let pressButton: Driver = { try await $0.node(role: "AXButton").press() }
+    private static let pressButton: Driver = { host in
+        try await host.node(role: "AXButton").press()
+        try await holdIfOffered(host)
+    }
+
+    /// Runs the "Long press" accessibility action when a node offers one (screen components
+    /// declaring `longPress`).
+    private static let holdIfOffered: Driver = { host in
+        let hold = host.nodes().lazy.compactMap { $0.customActions.first { $0.name == "Long press" } }.first
+        try hold?.perform()
+    }
 
     private static let drivers: [String: Driver] = [
         "Button": pressButton,
@@ -135,11 +147,13 @@ struct InteractionContractTests {
         "TextField": typeAndSubmit,
         "SecureField": typeAndSubmit,
         "List": { host in
-            // Tapping a row selects it and dispatches press; delete and refresh are the row's
-            // swipe action and the list's refresh, offered as accessibility actions.
+            // Tapping a row selects it and dispatches press; delete, refresh and longPress are the
+            // row's swipe action, the list's refresh and the row's hold, offered as accessibility
+            // actions.
             try await host.node(role: "AXButton").press()
             try await host.customAction(named: "Delete").perform()
             try await host.customAction(named: "Refresh").perform()
+            try await host.customAction(named: "Long press").perform()
         },
         // The link's press runs before its push (which has no stack here).
         "NavigationLink": pressButton,
@@ -154,6 +168,7 @@ struct InteractionContractTests {
         "LineChart": pressChartMark,
         "AreaChart": pressChartMark,
         "PieChart": pressChartMark,
+        "Map": selectMapMarker,
     ]
 
     private static let typeAndSubmit: Driver = { host in
@@ -162,6 +177,13 @@ struct InteractionContractTests {
         let editor = try #require(field.currentEditor() as? NSTextView)
         editor.insertText("typed", replacementRange: editor.selectedRange())
         editor.insertNewline(nil)
+    }
+
+    /// Selects the map's first marker, as a click on it does.
+    private static let selectMapMarker: Driver = { host in
+        let map = try await host.view(MKMapView.self)
+        let marker = try await host.wait { map.annotations.first }
+        map.selectAnnotation(marker, animated: false)
     }
 
     private static let pressChartMark: Driver = { host in

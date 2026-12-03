@@ -1,9 +1,9 @@
 ---
 title: JSONRenderTheme
-description: The values behind the swiftui-screen style tokens - JSONRenderTheme, TokenValues, SpacingToken, CornerRadiusToken and ColorToken - their defaults, and how to install a theme.
+description: The values behind the swiftui-screen style tokens - JSONRenderTheme, JSONRenderTheme.Shadow, TokenValues, SpacingToken, CornerRadiusToken, ColorToken, BorderWidthToken and ShadowToken - their defaults, and how to install a theme.
 ---
 
-`JSONRenderTheme` holds the value of every style token of the `swiftui-screen` catalog: spacing in points, corner radii and semantic colours. A spec only names tokens (`"padding": "lg"`, `"background": "surface"`); the theme in the SwiftUI environment decides what they look like. [Layout and Styling](/json-render-swift/screens/styling/) covers the tokens and modifier props from the spec author's side.
+`JSONRenderTheme` holds the value of every style token of the `swiftui-screen` catalog: spacing in points, corner radii, semantic colours, border widths and shadows. A spec only names tokens (`"padding": "lg"`, `"background": "surface"`); the theme in the SwiftUI environment decides what they look like. [Layout and Styling](/json-render-swift/screens/styling/) covers the tokens and modifier props from the spec author's side.
 
 ## JSONRenderTheme
 
@@ -12,17 +12,37 @@ public struct JSONRenderTheme: Sendable, Hashable {
     public var spacing: TokenValues<SpacingToken, CGFloat>
     public var cornerRadius: TokenValues<CornerRadiusToken, CGFloat>
     public var colors: TokenValues<ColorToken, Color>
+    public var borderWidth: TokenValues<BorderWidthToken, CGFloat>
+    public var shadows: TokenValues<ShadowToken, Shadow>
 
     public init(
         spacing: TokenValues<SpacingToken, CGFloat> = Self.defaultSpacing,
         cornerRadius: TokenValues<CornerRadiusToken, CGFloat> = Self.defaultCornerRadius,
-        colors: TokenValues<ColorToken, Color> = Self.defaultColors
+        colors: TokenValues<ColorToken, Color> = Self.defaultColors,
+        borderWidth: TokenValues<BorderWidthToken, CGFloat> = Self.defaultBorderWidth,
+        shadows: TokenValues<ShadowToken, Shadow> = Self.defaultShadows
+    )
+    public init(
+        spacing: TokenValues<SpacingToken, CGFloat>,
+        cornerRadius: TokenValues<CornerRadiusToken, CGFloat>,
+        colors: TokenValues<ColorToken, Color>
     )
 
     public static let standard: JSONRenderTheme
     public static let defaultSpacing: TokenValues<SpacingToken, CGFloat>
     public static let defaultCornerRadius: TokenValues<CornerRadiusToken, CGFloat>
     public static let defaultColors: TokenValues<ColorToken, Color>
+    public static let defaultBorderWidth: TokenValues<BorderWidthToken, CGFloat>
+    public static let defaultShadows: TokenValues<ShadowToken, Shadow>
+
+    public struct Shadow: Sendable, Hashable {
+        public var color: Color
+        public var radius: CGFloat
+        public var x: CGFloat
+        public var y: CGFloat
+        public init(color: Color, radius: CGFloat, x: CGFloat = 0, y: CGFloat = 0)
+        public static let none: Shadow
+    }
 }
 ```
 
@@ -31,9 +51,16 @@ public struct JSONRenderTheme: Sendable, Hashable {
 | `spacing` | `TokenValues<SpacingToken, CGFloat>` | Points per spacing token. |
 | `cornerRadius` | `TokenValues<CornerRadiusToken, CGFloat>` | Corner radius in points per token. The value of `full` is never read: `full` always rounds to a capsule. |
 | `colors` | `TokenValues<ColorToken, Color>` | The colour per token. |
-| `init(spacing:cornerRadius:colors:)` | | A theme. Each token set you leave out takes its default. |
+| `borderWidth` | `TokenValues<BorderWidthToken, CGFloat>` | Border width in points per token. Negative values count as 0 and values above 20 as 20; a width of half the element's short side or more fills its shape. |
+| `shadows` | `TokenValues<ShadowToken, Shadow>` | The shadow per token. A negative radius counts as 0. |
+| `init(spacing:cornerRadius:colors:borderWidth:shadows:)` | | A theme. Each token set you leave out takes its default. |
+| `init(spacing:cornerRadius:colors:)` | | A theme with the default border widths and shadows. The same as the initializer above; it stays so code that refers to it by this name, such as `JSONRenderTheme.init(spacing:cornerRadius:colors:)`, keeps compiling. |
 | `standard` | `JSONRenderTheme` | `JSONRenderTheme()`: every token at its default. The default value of `EnvironmentValues.jsonRenderTheme`. |
-| `defaultSpacing`, `defaultCornerRadius`, `defaultColors` | | The default token sets, for building a theme that changes only some tokens. |
+| `defaultSpacing`, `defaultCornerRadius`, `defaultColors`, `defaultBorderWidth`, `defaultShadows` | | The default token sets, for building a theme that changes only some tokens. |
+
+### Shadow
+
+`JSONRenderTheme.Shadow` is one drop shadow: its `color`, its blur `radius` and its offset `x` and `y` in points (positive `y` moves it down). `Shadow.none` is a clear shadow with radius 0, which draws nothing. The `shadow` modifier passes these values to SwiftUI's `shadow(color:radius:x:y:)`.
 
 ### Defaults
 
@@ -58,6 +85,20 @@ public struct JSONRenderTheme: Sendable, Hashable {
 | `background` | iOS: `UIColor.systemBackground`. macOS: `NSColor.windowBackgroundColor`. |
 | `surface` | iOS: `UIColor.secondarySystemBackground`. macOS: `NSColor.controlBackgroundColor`. |
 | `surfaceSecondary` | iOS: `UIColor.tertiarySystemBackground`. macOS: `NSColor.underPageBackgroundColor`. |
+| `separator` | iOS: `UIColor.separator`. macOS: `NSColor.separatorColor`. The default `border` colour. |
+
+| `BorderWidthToken` | `borderWidth` (points) |
+|---|---|
+| `thin` | 1 |
+| `regular` | 2 |
+| `thick` | 4 |
+
+| `ShadowToken` | Default shadow |
+|---|---|
+| `none` | `Shadow.none` |
+| `sm` | Black at 10% opacity, radius 2, `y` 1 |
+| `md` | Black at 14% opacity, radius 6, `y` 3 |
+| `lg` | Black at 18% opacity, radius 12, `y` 6 |
 
 ## TokenValues
 
@@ -107,11 +148,19 @@ public enum CornerRadiusToken: String, CaseIterable, Sendable {
 }
 
 public enum ColorToken: String, CaseIterable, Sendable {
-    case primary, secondary, accent, success, warning, danger, background, surface, surfaceSecondary
+    case primary, secondary, accent, success, warning, danger, background, surface, surfaceSecondary, separator
+}
+
+public enum BorderWidthToken: String, CaseIterable, Sendable {
+    case thin, regular, thick
+}
+
+public enum ShadowToken: String, CaseIterable, Sendable {
+    case none, sm, md, lg
 }
 ```
 
-The raw values are the token names a spec writes. A custom component can parse a token prop with [`Props.enum(_:as:)`](/json-render-swift/api/swift/component-registry/#props), for example `context.props.enum("tone", as: ColorToken.self)`. The TypeScript package exports the same names as `spacingTokens`, `cornerRadiusTokens` and `colorTokens` ([Style tokens and modifiers](/json-render-swift/api/typescript/swift/#style-tokens-and-modifiers)).
+The raw values are the token names a spec writes. A custom component can parse a token prop with [`Props.enum(_:as:)`](/json-render-swift/api/swift/component-registry/#props), for example `context.props.enum("tone", as: ColorToken.self)`. The TypeScript package exports the same names as `spacingTokens`, `cornerRadiusTokens`, `colorTokens`, `borderWidthTokens` and `shadowTokens` ([Style tokens and modifiers](/json-render-swift/api/typescript/swift/#style-tokens-and-modifiers)).
 
 ## Installing a theme
 
@@ -153,9 +202,11 @@ struct TonePill: View {
 
 | Tokens | Read by |
 |---|---|
-| `spacing` | The `padding` modifier (negative values count as 0), the `spacing` props of `ScrollView`, `Card`, `LazyVStack`, `LazyHStack`, `LazyVGrid` and the screen `VStack` and `HStack`, `Grid`'s `horizontalSpacing` and `verticalSpacing`, and `Spacer`'s `minLength`. A `Card` without `spacing` uses `sm`; a `Badge` is inset by `sm` horizontally and half of `xs` vertically. |
-| `cornerRadius` | The `cornerRadius` modifier, which rounds the background and clips the content (negative values count as 0). |
-| `colors` | The `background` and `foreground` modifiers, `Badge`'s `tone` (default `accent`), and the highlight of a selected `List` row (`accent` at 18% opacity). |
+| `spacing` | The `padding` modifier (negative values count as 0), spacing tokens in the `offset` modifier, the `spacing` props of `ScrollView`, `Card`, `LazyVStack`, `LazyHStack`, `LazyVGrid` and the screen `VStack` and `HStack`, `Grid`'s `horizontalSpacing` and `verticalSpacing`, and `Spacer`'s `minLength`. A `Card` without `spacing` uses `sm`; a `Badge` is inset by `sm` horizontally and half of `xs` vertically. |
+| `cornerRadius` | The `cornerRadius` modifier, which rounds the background and the border and clips the content (negative values count as 0). |
+| `borderWidth` | The `border` modifier: its shorthand form is `thin`, and its object form's `width` token. |
+| `shadows` | The `shadow` modifier. |
+| `colors` | The `background`, `foreground` and `border` modifiers, `Badge`'s `tone` (default `accent`), and the highlight of a selected `List` row (`accent` at 18% opacity). |
 
 A `Card` applies `padding` `md`, `background` `surface` and `cornerRadius` `lg` when the element leaves them unset. The modifiers are applied only by a registry with [`appliesStyleModifiers`](/json-render-swift/api/swift/component-registry/#componentregistry) on, such as `ComponentRegistry.screen`. The forms components of the `standard` registry use the platform's own styling and read no tokens.
 

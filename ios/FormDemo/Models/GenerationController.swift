@@ -259,6 +259,11 @@ final class GenerationController {
             return
         }
 
+        // No `appear` runs on partial screens: the elements on screen run theirs once the run ends.
+        let streaming = session
+        streaming.isStreaming = true
+        defer { streaming.isStreaming = false }
+
         var streamError: (any Error)?
         do {
             for try await event in stream {

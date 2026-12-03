@@ -7,6 +7,7 @@ import type { Spec } from "@json-render/core";
 import {
   catalog,
   colorTokens,
+  lifecycleEvents,
   componentDefinitions,
   cornerRadiusTokens,
   screenBindableProps,
@@ -28,7 +29,7 @@ const screenFixtures = readdirSync(screensDir)
   .filter((file) => file.endsWith(".json"))
   .sort();
 /** Actions the fixtures leave to the host app. */
-const hostActions = ["signOut", "loadMore", "refreshInbox", "openAlbum"];
+const hostActions = ["signOut", "loadMore", "refreshInbox", "openAlbum", "loadArticles"];
 
 const NEW_COMPONENTS = [
   "NavigationStack",
@@ -40,6 +41,8 @@ const NEW_COMPONENTS = [
   "Sheet",
   "ToolbarItem",
   "Menu",
+  "ContextMenu",
+  "SwipeActions",
   "ScrollView",
   "ZStack",
   "Grid",
@@ -48,6 +51,10 @@ const NEW_COMPONENTS = [
   "Card",
   "DisclosureGroup",
   "Markdown",
+  "Link",
+  "ShareLink",
+  "WebView",
+  "Map",
   "Label",
   "Icon",
   "Image",
@@ -91,11 +98,12 @@ describe("screen catalog", () => {
     const forms = Object.fromEntries(
       componentContracts(componentDefinitions, {}).map((c) => [c.name, c]),
     );
-    const screens = componentContracts(screenComponentDefinitions, {}, modifiers);
+    const screens = componentContracts(screenComponentDefinitions, {}, modifiers, new Set(lifecycleEvents));
     const changed: Record<string, string[]> = {
-      Text: ["weight", "alignment", "lineLimit", "-color"],
-      Button: ["fullWidth"],
+      Text: ["weight", "alignment", "lineLimit", "contentTransition", "-color"],
+      Button: ["fullWidth", "tint"],
     };
+    const addedEvents: Record<string, string[]> = { Button: ["longPress"] };
     for (const contract of screens) {
       const form = forms[contract.name];
       if (!form) continue;
@@ -104,7 +112,7 @@ describe("screen catalog", () => {
       const added = keys.filter((k) => !formKeys.includes(k));
       const removed = formKeys.filter((k) => !keys.includes(k)).map((k) => `-${k}`);
       expect([...added, ...removed], contract.name).toEqual(changed[contract.name] ?? []);
-      expect(contract.events, contract.name).toEqual(form.events);
+      expect(contract.events, contract.name).toEqual([...form.events, ...(addedEvents[contract.name] ?? [])]);
       expect(contract.acceptsChildren, contract.name).toBe(form.acceptsChildren);
     }
   });
@@ -172,6 +180,67 @@ describe("screen catalog", () => {
       valid: true,
       issues: [],
     });
+  });
+});
+
+describe("Image sources", () => {
+  const image = (props: Record<string, unknown>) =>
+    validate(screen({ root: { type: "Image", props, children: [] } }, { photo: { url: "https://example.com/a.jpg" } }));
+
+  it("accepts one of systemName, name or url, and systemName as a fallback", () => {
+    for (const props of [
+      { systemName: "photo" },
+      { name: "Hero" },
+      { url: "https://images.example.com/a.jpg" },
+      { url: "https://images.example.com/a.jpg", systemName: "person.crop.circle" },
+      { name: "Hero", systemName: "sparkles" },
+      { url: { $state: "/photo/url" }, frame: { maxWidth: "fill", maxHeight: 180 }, accessibilityLabel: "Photo" },
+    ]) {
+      expect(image(props), JSON.stringify(props)).toEqual({ valid: true, issues: [] });
+    }
+  });
+
+  it("rejects name together with url", () => {
+    expect(image({ name: "Hero", url: "https://example.com/a.jpg" })).toEqual({
+      valid: false,
+      issues: [
+        {
+          severity: "error",
+          code: "props",
+          path: "/elements/root/props/url",
+          message: 'Element "root" (Image) sets both name and url; use one (add systemName for a fallback symbol).',
+        },
+      ],
+    });
+  });
+
+  it("warns about an Image with no source", () => {
+    const result = image({ contentMode: "fit", url: null });
+    expect(result.valid).toBe(true);
+    expect(result.issues).toEqual([
+      {
+        severity: "warning",
+        code: "props",
+        path: "/elements/root/props",
+        message: 'Element "root" (Image) has no systemName, name or url; it shows a placeholder symbol.',
+      },
+    ]);
+  });
+
+  it("warns about literal urls that are not https", () => {
+    for (const url of ["http://example.com/a.jpg", "file:///etc/passwd", "data:image/png;base64,AAAA", "/a.jpg", "https://", "javascript:alert(1)"]) {
+      const result = image({ url });
+      expect(result.valid, url).toBe(true);
+      expect(result.issues.map((i) => [i.severity, i.code, i.path]), url).toEqual([
+        ["warning", "props", "/elements/root/props/url"],
+      ]);
+      expect(result.issues[0]!.message, url).toContain("is not an https URL");
+    }
+    expect(image({ url: "HTTPS://EXAMPLE.COM/A.JPG" }).issues).toEqual([]);
+  });
+
+  it("refuses a non-string url", () => {
+    expect(image({ url: 42 }).valid).toBe(false);
   });
 });
 
@@ -257,9 +326,11 @@ describe("repeat", () => {
   });
 
   it("collections declare their events and the List selection binding", () => {
-    expect(screenComponentDefinitions.List.events).toEqual(["press", "delete", "refresh", "endReached"]);
+    expect(screenComponentDefinitions.List.events).toEqual([
+      "press", "longPress", "delete", "refresh", "endReached", "appear", "disappear",
+    ]);
     for (const name of ["LazyVStack", "LazyHStack", "LazyVGrid"] as const) {
-      expect(screenComponentDefinitions[name].events).toEqual(["endReached"]);
+      expect(screenComponentDefinitions[name].events).toEqual(["endReached", "appear", "disappear"]);
     }
     expect(screenBindableProps.List).toEqual(["selection"]);
   });
@@ -290,11 +361,116 @@ describe("style modifiers", () => {
       { foreground: "red" },
       { cornerRadius: 8 },
       { frame: { maxWidth: "infinity" } },
-      { frame: { width: 100 } },
+      { frame: { width: "fill" } },
       { opacity: 2 },
     ]) {
       const result = text(props);
       expect(result.issues.length, JSON.stringify(props)).toBeGreaterThan(0);
+    }
+  });
+
+  it("accept borders, shadows, fixed sizes, aspect ratios and offsets", () => {
+    for (const props of [
+      { border: "secondary" },
+      { border: "separator", background: "surface" },
+      { border: { width: { $state: "/ui/borderWidth" } } },
+      { border: { color: { $state: "/ui/tone" }, width: "thick" } },
+      { border: { color: { $cond: { $state: "/ok" }, $then: "success", $else: "danger" } } },
+      { aspectRatio: { ratio: { $state: "/photo/ratio" } } },
+      { aspectRatio: { ratio: { $state: "/photo/ratio" }, contentMode: "fill" } },
+      { offset: { x: { $state: "/ui/dx" } } },
+      { padding: { horizontal: { $state: "/ui/inset" } } },
+      { animation: { duration: { $state: "/ui/duration" } } },
+      { border: { color: "accent", width: "thick" } },
+      { border: { width: 1.5 } },
+      { border: { color: "danger" }, cornerRadius: "full" },
+      { shadow: "none" },
+      { shadow: "md", cornerRadius: "lg", background: "surface" },
+      { frame: { width: 64, height: 64 } },
+      { frame: { width: 0, minHeight: 20, maxHeight: "fill" } },
+      { aspectRatio: 1 },
+      { aspectRatio: 1.78 },
+      { aspectRatio: { ratio: 0.75, contentMode: "fill" } },
+      { offset: { x: 4, y: -8 } },
+      { offset: { y: "sm" } },
+      { border: null, shadow: null, aspectRatio: null, offset: null },
+      { shadow: { $cond: { $state: "/raised" }, $then: "lg", $else: "none" } },
+    ]) {
+      expect(text(props).issues, JSON.stringify(props)).toEqual([]);
+    }
+  });
+
+  it("report invalid literals next to expression members at the member's path", () => {
+    for (const [props, path] of [
+      [{ border: { width: { $state: "/w" }, color: "red" } }, "/elements/root/props/border/color"],
+      [{ border: { color: { $state: "/c" }, width: 99 } }, "/elements/root/props/border/width"],
+      [{ aspectRatio: { ratio: { $state: "/r" }, contentMode: "stretch" } }, "/elements/root/props/aspectRatio/contentMode"],
+      [{ offset: { x: { $state: "/x" }, y: 5000 } }, "/elements/root/props/offset/y"],
+    ] as const) {
+      const result = text(props);
+      expect(result.valid, JSON.stringify(props)).toBe(false);
+      expect(result.issues.map((i) => i.path), JSON.stringify(props)).toEqual([path]);
+    }
+  });
+
+  it("reject unknown border, shadow and ratio values and out-of-range sizes", () => {
+    for (const props of [
+      { border: "red" },
+      { border: "#ccc" },
+      { border: { color: "grey" } },
+      { border: { width: "hairline" } },
+      { border: { width: 21 } },
+      { border: { width: -1 } },
+      { border: { color: "accent", style: "dashed" } },
+      { border: 1 },
+      { shadow: "xl" },
+      { shadow: true },
+      { shadow: { radius: 4 } },
+      { frame: { width: -1 } },
+      { frame: { height: 10_001 } },
+      { aspectRatio: 0 },
+      { aspectRatio: 20 },
+      { aspectRatio: "16:9" },
+      { aspectRatio: { contentMode: "fill" } },
+      { aspectRatio: { ratio: 1, contentMode: "stretch" } },
+      { offset: 4 },
+      { offset: { x: 5000 } },
+      { offset: { x: "huge" } },
+      { offset: { z: 1 } },
+    ]) {
+      expect(text(props).valid, JSON.stringify(props)).toBe(false);
+    }
+  });
+
+  it("accept animation curves, timed curves and transitions", () => {
+    for (const props of [
+      { animation: "smooth" },
+      { animation: "none" },
+      { animation: { curve: "snappy", duration: 0.3 } },
+      { animation: { duration: 2 } },
+      { animation: { curve: "easeInOut" } },
+      { transition: "moveTop" },
+      { transition: "scale", animation: "bouncy" },
+      { contentTransition: "numericText" },
+    ]) {
+      expect(text(props).issues, JSON.stringify(props)).toEqual([]);
+    }
+  });
+
+  it("reject unknown curves, transitions and out-of-range durations", () => {
+    for (const props of [
+      { animation: "wobbly" },
+      { animation: 0.3 },
+      { animation: { curve: "spring" } },
+      { animation: { duration: 0 } },
+      { animation: { duration: 5 } },
+      { animation: { curve: "smooth", delay: 1 } },
+      { transition: "fade" },
+      { transition: { move: "top" } },
+      { contentTransition: "interpolate" },
+    ]) {
+      const result = text(props);
+      expect(result.valid, JSON.stringify(props)).toBe(false);
     }
   });
 
@@ -391,7 +567,7 @@ describe("screen prompt", () => {
     expect(prompt).toContain("never put one inside a ScrollView or stack");
   });
 
-  it("teaches repeat, item scopes, keys, lists and loading more, but not remote images", () => {
+  it("teaches repeat, item scopes, keys, lists and loading more", () => {
     expect(prompt).toContain('REPEAT (the element-level "repeat" field):');
     for (const expression of ['{ "$item": "title" }', '{ "$index": true }', '{ "$bindItem": "done" }']) {
       expect(prompt).toContain(expression);
@@ -401,7 +577,14 @@ describe("screen prompt", () => {
     expect(prompt).toContain("on.endReached");
     expect(prompt).toContain("Never put a List inside a ScrollView");
     expect(screenPromptExampleJsonl).toContain('"repeat":{"statePath":"/order/lines","key":"id"}');
-    expect(prompt).toContain("Remote URLs are not supported");
+  });
+
+  it("teaches https-only remote images with a fallback symbol", () => {
+    expect(prompt).toContain("a remote image (url, https only)");
+    expect(prompt).toContain("Only https URLs load");
+    expect(prompt).toContain("never invent image URLs");
+    expect(prompt).not.toContain("Remote URLs are not supported");
+    expect(prompt).not.toContain("cannot load URLs");
   });
 
   it("leaves the forms prompt without repeat", () => {

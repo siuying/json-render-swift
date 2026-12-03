@@ -1,0 +1,65 @@
+{
+  "root": "screen",
+  "elements": {
+    "screen": { "type": "ScrollView", "props": {}, "children": ["content"] },
+    "content": {
+      "type": "VStack",
+      "props": { "spacing": "lg", "alignment": "leading", "padding": "lg", "animation": "smooth" },
+      "children": ["header", "progress-card", "bags-card", "details-toggle", "details-card"]
+    },
+    "header": {
+      "type": "VStack",
+      "props": { "spacing": "xs", "alignment": "leading" },
+      "children": ["title", "subtitle"]
+    },
+    "title": { "type": "Text", "props": { "content": "Order #1042", "style": "largeTitle", "weight": "bold" }, "children": [] },
+    "subtitle": { "type": "Text", "props": { "content": "Arrives Thursday", "style": "subheadline", "foreground": "secondary" }, "children": [] },
+    "progress-card": {
+      "type": "Card",
+      "props": { "frame": { "maxWidth": "fill", "alignment": "leading" } },
+      "children": ["progress", "stage"]
+    },
+    "progress": { "type": "ProgressView", "props": { "value": { "$state": "/order/progress" }, "label": "Delivery progress" }, "children": [] },
+    "stage": {
+      "type": "Picker",
+      "props": {
+        "label": "Stage",
+        "selection": { "$bindState": "/order/progress" },
+        "style": "segmented",
+        "options": [
+          { "label": "Packed", "value": 0.25 },
+          { "label": "Shipped", "value": 0.6 },
+          { "label": "Delivered", "value": 1 }
+        ]
+      },
+      "children": []
+    },
+    "bags-card": {
+      "type": "Card",
+      "props": { "frame": { "maxWidth": "fill", "alignment": "leading" } },
+      "children": ["bags-row", "bags-stepper"]
+    },
+    "bags-row": { "type": "HStack", "props": { "spacing": "sm" }, "children": ["bags-label", "bags-count"] },
+    "bags-label": { "type": "Label", "props": { "title": "Bags", "systemImage": "bag", "foreground": "secondary" }, "children": [] },
+    "bags-count": {
+      "type": "Text",
+      "props": { "content": { "$template": "${/order/bags}" }, "style": "title2", "weight": "semibold", "contentTransition": "numericText" },
+      "children": []
+    },
+    "bags-stepper": { "type": "Stepper", "props": { "label": "Number of bags", "value": { "$bindState": "/order/bags" }, "minimum": 1, "maximum": 9 }, "children": [] },
+    "details-toggle": { "type": "Toggle", "props": { "label": "Show delivery details", "isOn": { "$bindState": "/ui/showDetails" } }, "children": [] },
+    "details-card": {
+      "type": "Card",
+      "props": { "transition": "moveTop", "frame": { "maxWidth": "fill", "alignment": "leading" } },
+      "visible": { "$state": "/ui/showDetails" },
+      "children": ["courier", "address", "instructions"]
+    },
+    "courier": { "type": "LabeledContent", "props": { "label": "Courier", "value": "Northwind Express" }, "children": [] },
+    "address": { "type": "LabeledContent", "props": { "label": "Address", "value": "12 Harbour Road" }, "children": [] },
+    "instructions": { "type": "Text", "props": { "content": "Leave the parcel with the concierge.", "style": "footnote", "foreground": "secondary" }, "children": [] }
+  },
+  "state": {
+    "order": { "progress": 0.25, "bags": 2 },
+    "ui": { "showDetails": false }
+  }
+}

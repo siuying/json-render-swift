@@ -404,14 +404,26 @@ export const spacingTokens: readonly ["none", "xs", "sm", "md", "lg", "xl"];
 export const cornerRadiusTokens: readonly ["none", "sm", "md", "lg", "xl", "full"];
 export const colorTokens: readonly [
   "primary", "secondary", "accent", "success", "warning", "danger",
-  "background", "surface", "surfaceSecondary",
+  "background", "surface", "surfaceSecondary", "separator",
 ];
 export const alignmentTokens: readonly [
   "topLeading", "top", "topTrailing", "leading", "center", "trailing",
   "bottomLeading", "bottom", "bottomTrailing",
 ];
+export const animationTokens: readonly ["default", "smooth", "snappy", "bouncy", "easeInOut", "linear", "none"];
+export const transitionTokens: readonly [
+  "opacity", "scale", "slide", "moveTop", "moveBottom", "moveLeading", "moveTrailing",
+];
+export const borderWidthTokens: readonly ["thin", "regular", "thick"];
+export const shadowTokens: readonly ["none", "sm", "md", "lg"];
+export const animationDurationRange: { readonly min: 0.05; readonly max: 2 };
+export const frameSizeRange: { readonly min: 0; readonly max: 10000 };
+export const borderWidthRange: { readonly min: 0; readonly max: 20 };
+export const aspectRatioRange: { readonly min: 0.1; readonly max: 10 };
+export const offsetRange: { readonly min: -1000; readonly max: 1000 };
 export const styleModifierProps: {
-  padding, frame, background, cornerRadius, foreground, opacity, accessibilityLabel, accessibilityHidden
+  padding, aspectRatio, frame, background, border, cornerRadius, shadow, offset, foreground, opacity,
+  accessibilityLabel, accessibilityHidden, animation, transition
 };
 export type StyleModifierName = keyof typeof styleModifierProps;
 export const styleModifierNames: StyleModifierName[];
@@ -422,8 +434,12 @@ export function withStyleModifiers<T extends Record<string, { props: ZodObject }
 | Export | Description |
 |---|---|
 | `spacingTokens`, `cornerRadiusTokens`, `colorTokens`, `alignmentTokens` | The token names, in the order the prompt lists them. The Swift enums [`SpacingToken`, `CornerRadiusToken` and `ColorToken`](/json-render-swift/api/swift/theme/#token-enums) have the same raw values. |
-| `styleModifierProps` | The Zod schema of each modifier prop, all nullish: `padding` (a spacing token, or a strict object of `horizontal`, `vertical`, `top`, `bottom`, `leading`, `trailing` tokens), `frame` (a strict object of `minWidth`, `maxWidth`, `minHeight`, `maxHeight` in points, `"fill"` for the maximums, and an `alignment` token), `background` and `foreground` (colour tokens), `cornerRadius` (a corner radius token), `opacity` (0 to 1), `accessibilityLabel` (a string) and `accessibilityHidden` (a boolean). |
-| `styleModifierNames` | The modifier names in the order the renderer applies them: `padding`, `frame`, `background`, `cornerRadius`, `foreground`, `opacity`, `accessibilityLabel`, `accessibilityHidden`. |
+| `animationTokens`, `transitionTokens` | The `animation` curves and `transition` names. The Swift renderer reads the same names; see [Animation](/json-render-swift/screens/animation/). |
+| `borderWidthTokens`, `shadowTokens` | The `border` width and `shadow` names. The Swift enums [`BorderWidthToken` and `ShadowToken`](/json-render-swift/api/swift/theme/#token-enums) have the same raw values. |
+| `animationDurationRange` | The seconds an `animation` object's `duration` accepts: 0.05 to 2. |
+| `frameSizeRange`, `borderWidthRange`, `aspectRatioRange`, `offsetRange` | The numbers `frame` `width` and `height` (0 to 10,000 points), a `border` width (0 to 20 points), an `aspectRatio` (0.1 to 10) and each `offset` axis (-1,000 to 1,000 points) accept. |
+| `styleModifierProps` | The Zod schema of each modifier prop, all nullish: `padding` (a spacing token, or a strict object of `horizontal`, `vertical`, `top`, `bottom`, `leading`, `trailing` tokens), `aspectRatio` (a number within `aspectRatioRange`, or a strict object of that `ratio` and an optional `contentMode` `"fit"` or `"fill"`), `frame` (a strict object of `width` and `height` within `frameSizeRange`, `minWidth`, `maxWidth`, `minHeight`, `maxHeight` in points, `"fill"` for the maximums, and an `alignment` token), `background` and `foreground` (colour tokens), `border` (a colour token, or a strict object of an optional `color` token and an optional `width`: a border width token or points within `borderWidthRange`), `cornerRadius` (a corner radius token), `shadow` (a shadow token), `offset` (a strict object of optional `x` and `y`, each a spacing token or points within `offsetRange`), `opacity` (0 to 1), `accessibilityLabel` (a string), `accessibilityHidden` (a boolean), `animation` (a curve token, or a strict object of an optional `curve` token and an optional `duration` within `animationDurationRange`) and `transition` (a transition token). |
+| `styleModifierNames` | The modifier names in the order the renderer applies them: `padding`, `aspectRatio`, `frame`, `background`, `border`, `cornerRadius`, `shadow`, `offset`, `foreground`, `opacity`, `accessibilityLabel`, `accessibilityHidden`, then `animation` and `transition`, which wrap the whole element. |
 | `styleModifierDescriptions` | How the prompt describes each modifier. |
 | `withStyleModifiers(definitions)` | Returns the definitions with the modifier props added to each `props` object. Throws `Error("<Component> declares <props>, which are screen style modifiers")` when a component already has a prop with a modifier's name, so a modifier never silently replaces a component prop. Use it for components you add to a screen catalog of your own. |
 
@@ -493,6 +509,7 @@ Input that isn't an object with an `elements` object returns one `schema` error 
    - A prop whose schema is `.nullable()` and that the element omits is checked as `null`, so an omitted optional PDF prop passes. Props that aren't nullable keep their own rules.
    - A `checks` entry whose `type` isn't a built-in check type (catalogs with `checkTypes` only) is a host validator: it produces an `unknown_check` warning unless listed in `hostValidators`, its `args` must be an object, and its `message` is still type-checked.
    - Props the component doesn't declare produce warnings.
+   - An `Image` that declares `url` (`screenCatalog`): `name` together with `url` is a `props` error at `/elements/<key>/props/url`. An `Image` with none of `systemName`, `name` and `url` is a `props` warning at `/elements/<key>/props`, and a literal `url` string that isn't `https://` with a host is a `props` warning at `/elements/<key>/props/url`.
    - When the catalog declares `on`: each `on` event must be one the component emits. Each binding in a declared `on` or `watch` must name an action; catalog actions have their `params` checked the same way as props.
 4. **Form fields**: for `pdfCatalog` only, the [form rules](/json-render-swift/pdf/forms/#validation) (field names, duplicates, options). A catalog of your own with a `FieldSet` component doesn't get them.
 5. **Navigation**: for catalogs with a `NavigationStack` component (`screenCatalog`), the [navigation checks](#navigation-checks).
@@ -515,7 +532,7 @@ Input that isn't an object with an `elements` object returns one `schema` error 
 | `repeat_without_children` | error | 2 | Catalogs with `repeat` only. An element has `repeat` but no `children`. |
 | `repeat_item_outside_scope` | error | 2 | Catalogs with `repeat` only. An `{ "$item": ... }` `statePath` with no repeating ancestor. |
 | `repeat_state_mismatch` | error | 2 | Catalogs with `repeat` only. The spec has `state` and the value at a repeat's `statePath` isn't an array (nested repeats are checked against the outer array's first item). |
-| `props` | error | 3 | A prop value doesn't match the component's schema, or a host check's `args` isn't an object. |
+| `props` | error | 3 | A prop value doesn't match the component's schema, a host check's `args` isn't an object, or a screen `Image` sets both `name` and `url`. As a warning: a screen `Image` with no source, or with a literal `url` that isn't `https`. |
 | `expression` | error | 3 | A malformed expression: a non-string `$state`, `$bindState` or `$template`, a `$cond` without `$then`/`$else` or with an invalid condition, or (with `repeat`) a non-string `$item` or `$bindItem` or an `$index` other than `true`. |
 | `unsupported_expression` | warning | 3 | `$computed` in any catalog, and `$item`, `$index` or `$bindItem` in a catalog without `repeat`. They resolve to absent. |
 | `unknown_prop` | warning | 3 | A prop the component doesn't declare; the renderer ignores it. |
@@ -526,6 +543,7 @@ Input that isn't an object with an `elements` object returns one `schema` error 
 | `duplicate_field_name`, `invalid_field_name`, `reserved_value`, `duplicate_option` | error | 4 | `pdfCatalog` only. See [Fillable forms](/json-render-swift/pdf/forms/#validation). |
 | `repeated_field_name`, `invalid_option_value` | warning | 4 | `pdfCatalog` only. |
 | `navigation` | warning, error | 5 | Catalogs with `NavigationStack` only. See [Navigation checks](#navigation-checks). |
+| `interaction` | warning, error | 5 | Catalogs with `ContextMenu` and `SwipeActions` only. See [Context menu and swipe checks](#context-menu-and-swipe-checks). |
 
 Core's `orphaned_element` never occurs, because orphan checking is off.
 
@@ -546,6 +564,20 @@ For a catalog whose components include `NavigationStack`, the validator reports 
 | `.../params/sheet` | A `present` or `dismiss` names a `sheet` that isn't a `Sheet`. |
 
 A target named by a literal key (`stack`, `tabView`) is checked against that element only; otherwise against the whole spec. Bindings are checked in `on` and `watch`, follow-ups (`onSuccess`, `onError`) included. Params written as expressions aren't checked.
+
+### Context menu and swipe checks
+
+A `ContextMenu` or `SwipeActions` element is attached to its parent rather than laid out, so where it sits decides whether it shows. The validator reports misplaced ones with code `interaction`.
+
+| Path | Severity | Reported when |
+|---|---|---|
+| `/elements/<swipe>` | error | A `SwipeActions` whose parent is not a `List` row everywhere it is listed: a row is a non-`Section` child of a `List`, or of a `Section` in one (sections nest). A `Section` itself is a group, not a row. Every ancestry path is checked on its own, so a row element, or a `Section` of rows, that a stack also lists is reported, naming the stack. |
+| `/elements/<attachment>/children/<i>` | error | A `ContextMenu` child that isn't a `Button` or `Divider`, or a `SwipeActions` child that isn't a `Button`. |
+| `/elements/<attachment>` | error | The parent's type has no children (e.g. `Text`), so the attachment is never shown. |
+| `/elements/<key>/on/longPress` | error | `on.longPress` on an element with a `ContextMenu` child, or on a `List` whose rows have one. |
+| `/elements/<key>/on/longPress` | warning | `on.longPress` on a `Button` in a `ToolbarItem`, `Menu`, `ContextMenu` or `SwipeActions`, where holding it runs `on.press`. |
+| `/elements/<attachment>` | warning | A second `ContextMenu`, or a second `SwipeActions` for the same edge, on one element (the first is used; only edges written as literals or left unset are compared), or an attachment no element lists. |
+| `/elements/<button>/props/accessibilityHidden` | warning | `accessibilityHidden` on a `SwipeActions` button, which the system exposes to VoiceOver anyway. |
 
 ```ts
 const report = validateSpecForCatalog(catalog, {

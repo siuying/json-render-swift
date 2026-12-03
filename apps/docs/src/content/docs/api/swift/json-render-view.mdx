@@ -137,20 +137,35 @@ extension EnvironmentValues {
     @Entry public var jsonRenderTheme: JSONRenderTheme = .standard
     @Entry public var jsonRenderURLPolicy: JSONRenderURLPolicy = .standard
     @Entry public var jsonRenderImageBundle: Bundle = .main
+    @Entry public var jsonRenderImagePolicy: JSONRenderImagePolicy = .standard
+    @Entry public var jsonRenderImageLoader: JSONRenderImageLoader = .default
+    @Entry public var jsonRenderWebViewPolicy: JSONRenderWebViewPolicy = .standard
+    @Entry public var jsonRenderSharePolicy: JSONRenderSharePolicy = .standard
+    @Entry public var jsonRenderMapShowsUserLocation: Bool = false
 }
 
 extension View {
     public func jsonRenderTheme(_ theme: JSONRenderTheme) -> some View
     public func jsonRenderURLPolicy(_ policy: JSONRenderURLPolicy) -> some View
     public func jsonRenderImageBundle(_ bundle: Bundle) -> some View
+    public func jsonRenderImagePolicy(_ policy: JSONRenderImagePolicy) -> some View
+    public func jsonRenderImageLoader(_ loader: JSONRenderImageLoader) -> some View
+    public func jsonRenderWebViewPolicy(_ policy: JSONRenderWebViewPolicy) -> some View
+    public func jsonRenderSharePolicy(_ policy: JSONRenderSharePolicy) -> some View
+    public func jsonRenderMapShowsUserLocation(_ shows: Bool = true) -> some View
 }
 ```
 
 | Value | Description |
 |---|---|
 | `jsonRenderTheme` | The values behind the screen style tokens: spacing, corner radii and colours. See [JSONRenderTheme](/json-render-swift/api/swift/theme/). |
-| `jsonRenderURLPolicy` | Which URLs from the spec are used, e.g. tapped `Markdown` links (`http`, `https` and `mailto` by default). See [JSONRenderURLPolicy](#jsonrenderurlpolicy). |
-| `jsonRenderImageBundle` | The bundle the screen `Image` component loads its `name` from (default `Bundle.main`), for assets in a framework or package. Names that look like paths or URLs are refused; remote images are not supported. |
+| `jsonRenderURLPolicy` | Which links from the spec are used: tapped `Markdown` links, `Link`s and links in a `WebView` (`http`, `https` and `mailto` by default). See [JSONRenderURLPolicy](#jsonrenderurlpolicy). |
+| `jsonRenderImageBundle` | The bundle the screen `Image` component loads its `name` from (default `Bundle.main`), for assets in a framework or package. Names that look like paths or URLs are refused. |
+| `jsonRenderImagePolicy` | Which `Image` URLs load (`https` by default). See [JSONRenderImagePolicy](#jsonrenderimagepolicy). |
+| `jsonRenderImageLoader` | What fetches the `url` of a screen `Image` once the image policy allows it. See [JSONRenderImageLoader](#jsonrenderimageloader). |
+| `jsonRenderMapShowsUserLocation` | Whether `Map` elements show the user's position (`false` by default). The library never asks for location permission: the position shows only when your app already has it. See [Hosting › Maps](/json-render-swift/screens/hosting/#maps). |
+| `jsonRenderSharePolicy` | What a `ShareLink` may share (`https` URLs and text by default), or `.disabled` for nothing. See [JSONRenderSharePolicy](#jsonrendersharepolicy). |
+| `jsonRenderWebViewPolicy` | What a `WebView` may show (`https` pages and fixed HTML, no JavaScript, by default; fixed HTML never runs scripts), or `.disabled` for none. See [JSONRenderWebViewPolicy](#jsonrenderwebviewpolicy). |
 
 ## JSONRenderURLPolicy
 
@@ -162,6 +177,8 @@ public struct JSONRenderURLPolicy: Sendable {
         public init(stringLiteral value: String)
         public var description: String { get }   // rawValue
         public static let markdownLink: Self
+        public static let link: Self
+        public static let webView: Self
     }
     public enum Decision: Sendable, Hashable { case allow, reject, handled }
     public typealias Decide = @MainActor @Sendable (_ url: URL, _ source: Source) -> Decision
@@ -170,6 +187,7 @@ public struct JSONRenderURLPolicy: Sendable {
     public init(allowedSchemes: Set<String> = ["http", "https", "mailto"])
     public init(_ decide: @escaping Decide)
     public static let standard: JSONRenderURLPolicy
+    public static let linkSchemes: Set<String>   // ["https", "mailto"]
     @MainActor public func decision(for url: URL, from source: Source) -> Decision
 }
 ```
@@ -178,19 +196,23 @@ Specs are usually generated, so the URLs in them are untrusted. Before a compone
 
 | Decision | Effect |
 |---|---|
-| `allow` | The URL is used. For a `Markdown` link, the `openURL` action runs with it. |
+| `allow` | The URL is used. For a `Markdown` link, a `Link` or a link in a `WebView`, the `openURL` action runs with it. |
 | `reject` | Nothing happens. A warning with the URL's scheme is logged under the `JSONRenderSwiftUI` subsystem. |
 | `handled` | The policy dealt with the URL itself, for example by routing it inside the app. Nothing else happens. |
 
-`JSONRenderURLPolicy.standard` allows `http`, `https` and `mailto` (case-insensitive) and rejects everything else, including `javascript:`, `file:`, `tel:`, app schemes and relative links. Widen or narrow the schemes, or decide each URL yourself:
+`JSONRenderURLPolicy.standard` allows `http`, `https` and `mailto` (case-insensitive) and rejects everything else, including `javascript:`, `file:`, `tel:`, app schemes and relative links. For the `link` source it allows only `linkSchemes` (`https` and `mailto`). A policy you make, `JSONRenderURLPolicy()` included, applies its schemes to every source. Widen or narrow the schemes:
 
 ```swift
 JSONRenderView(session: session)
     .jsonRenderURLPolicy(JSONRenderURLPolicy(allowedSchemes: ["https", "myapp"]))
+```
 
+Or decide each URL yourself:
+
+```swift
 JSONRenderView(session: session)
     .jsonRenderURLPolicy(JSONRenderURLPolicy { url, source in
-        if url.scheme == "myapp" {
+        if source == .markdownLink, url.scheme == "myapp" {
             router.open(url)
             return .handled
         }
@@ -198,7 +220,131 @@ JSONRenderView(session: session)
     })
 ```
 
-`allowedSchemes` holds the lowercased schemes of a scheme-based policy, and is empty for a policy made with a closure. `Source` tells the policy where the URL came from; `markdownLink` is a link tapped in `Markdown` content, which runs the spec's `openURL` action when allowed. More sources may be added, so `switch` over them with a `default`. The explicit `openURL` action is not filtered by the policy: a host `openURL` handler or [`FormSession.urlOpener`](/json-render-swift/api/swift/form-session/#properties) decides what it opens. [Hosting screens](/json-render-swift/screens/hosting/) puts the policy together with the other controls a host has over a generated spec.
+`allowedSchemes` holds the lowercased schemes of a scheme-based policy, and is empty for a policy made with a closure. `Source` tells the policy where the URL came from; `markdownLink` is a link tapped in `Markdown` content and `link` a tapped [`Link`](/json-render-swift/screens/components/#link); both run the spec's `openURL` action when allowed. A scheme-based policy also decides, while rendering, which `Link`s are disabled; a policy made with a closure is called only when a link is tapped. `webView` is a link tapped inside a [`WebView`](/json-render-swift/screens/components/#webview): the web view never navigates in place, the policy in the environment when the link is tapped decides, and an allowed link runs the `openURL` action. What a `ShareLink` shares is [`JSONRenderSharePolicy`](#jsonrendersharepolicy)'s to decide; this policy never sees it. More sources may be added, so check `source` before acting on a URL, and `switch` over sources with a `default`. `Image` URLs never reach this policy: they go through [`JSONRenderImagePolicy`](#jsonrenderimagepolicy). Nor do the pages a `WebView` loads: they go through [`JSONRenderWebViewPolicy`](#jsonrenderwebviewpolicy). The explicit `openURL` action is not filtered by the policy: a host `openURL` handler or [`FormSession.urlOpener`](/json-render-swift/api/swift/form-session/#properties) decides what it opens. [Hosting screens](/json-render-swift/screens/hosting/) puts the policy together with the other controls a host has over a generated spec.
+
+## JSONRenderImagePolicy
+
+```swift
+public struct JSONRenderImagePolicy: Sendable {
+    public enum Decision: Sendable, Hashable { case allow, reject }
+    public typealias Decide = @MainActor @Sendable (_ url: URL) -> Decision
+
+    public let allowedSchemes: Set<String>
+    public let allowedHosts: Set<String>?
+    public init(allowedSchemes: Set<String> = ["https"], allowedHosts: Set<String>? = nil)
+    public init(id: String = UUID().uuidString, _ decide: @escaping Decide)
+    public static let standard: JSONRenderImagePolicy
+    public static let none: JSONRenderImagePolicy
+    @MainActor public func decision(for url: URL) -> Decision
+}
+```
+
+Decides which `Image` URLs load. A rejected URL is never fetched; the image shows its failure state and a warning is logged. The built-in loader also asks the policy about every redirect before following it.
+
+`standard` allows `https` URLs that have a host, from any host. `none` allows nothing. A scheme-based policy allows URLs whose scheme is in `allowedSchemes` (case-insensitive) and that have a host; when `allowedHosts` is set, the host must be one of them or a subdomain of one (`"example.com"` also allows `cdn.example.com`). A policy made with a closure decides each URL itself.
+
+An image loads again when the policy changes. Scheme-based policies compare by value; a closure policy is identified by `id`, which is new for each instance unless you pass one, so store the policy or give it a fixed `id`.
+
+## JSONRenderWebViewPolicy
+
+```swift
+public struct JSONRenderWebViewPolicy: Sendable {
+    public enum Decision: Sendable, Hashable { case allow, reject }
+    public typealias Decide = @MainActor @Sendable (_ url: URL) -> Decision
+
+    public let isEnabled: Bool
+    public let allowsJavaScript: Bool
+    public let allowsHTML: Bool
+    public let allowedSchemes: Set<String>
+    public let allowedHosts: Set<String>?
+    public init(allowedSchemes: Set<String> = ["https"], allowedHosts: Set<String>? = nil,
+                allowsHTML: Bool = true, allowsJavaScript: Bool = false)
+    public init(id: String = UUID().uuidString, allowsHTML: Bool = true, allowsJavaScript: Bool = false,
+                _ decide: @escaping Decide)
+    public static let standard: JSONRenderWebViewPolicy
+    public static let disabled: JSONRenderWebViewPolicy
+    @MainActor public func decision(for url: URL) -> Decision
+}
+```
+
+Decides what a [`WebView`](/json-render-swift/screens/components/#webview) element shows. The policy is asked for every page the web view would show: its `url`, each server redirect and each frame. A refused page is never loaded; the element shows "Couldn't load this page" and a warning is logged.
+
+`standard` allows `https` URLs that have a host, from any host, and fixed `html`, with JavaScript off. A scheme-based policy allows URLs whose scheme is in `allowedSchemes` and that have a host; with `allowedHosts`, the host must be one of them or a subdomain of one. A policy made with a closure decides each URL itself. `allowsHTML: false` refuses the `html` prop, and `allowsJavaScript: true` lets `url` pages run scripts (fixed `html` never does). A URL with credentials (`user:password@`) is always refused. `disabled` shows nothing: every `WebView` renders "Web content is turned off" and contacts no server.
+
+Whatever the policy, a web view keeps its data in a non-persistent store of its own, shows no link previews, popups, dialogs or file pickers, downloads nothing, and gets no camera, microphone, motion or location access. Fixed `html` loads nothing over `http`, `https`, `ws` or `wss`, and with `allowedHosts` a page's subresources from other hosts (whole authority, numeric port; credentials blocked) are blocked, both by WebKit content rule lists (compiled once per rule set; a web view waits for its list and shows its failure state if it can't be compiled). Links tapped in it go through the current [`JSONRenderURLPolicy`](#jsonrenderurlpolicy) with the source `.webView`; on a page that runs JavaScript, each needs the user's confirmation first, never replacing another confirmation, and a cancel stops that page asking again. [Hosting › Web content](/json-render-swift/screens/hosting/#web-content) describes the security model.
+
+A web view loads again when the policy changes. Scheme-based policies compare by value; a closure policy is identified by `id`, which is new for each instance unless you pass one, so store the policy or give it a fixed `id`.
+
+## JSONRenderSharePolicy
+
+```swift
+public struct JSONRenderSharePolicy: Sendable {
+    public struct Request: Sendable, Hashable {
+        public enum Item: Sendable, Hashable { case url(URL), text(String) }
+        public let item: Item
+        public let subject: String?
+        public let message: String?
+        public init(item: Item, subject: String? = nil, message: String? = nil)
+    }
+    public typealias Decide = @Sendable (_ request: Request) -> Bool
+
+    public let allowedSchemes: Set<String>
+    public let allowsText: Bool
+    public init(allowedSchemes: Set<String> = ["https"], allowsText: Bool = true)
+    public init(_ decide: @escaping Decide)
+    public static let standard: JSONRenderSharePolicy
+    public static let disabled: JSONRenderSharePolicy
+    public func allows(_ request: Request) -> Bool
+}
+```
+
+Decides what a [`ShareLink`](/json-render-swift/screens/components/#sharelink) may share, in every placement: a stack, a toolbar, a `Menu` and a `ContextMenu`. The system share sheet opens without asking the app, so the policy is asked when the button is drawn, and again on redraws: it must be pure. A refused share renders the button disabled.
+
+`standard` shares `https` URLs that have a host, and text. A scheme-based policy shares URLs whose scheme is in `allowedSchemes` and that have a host, and text when `allowsText`. `disabled` shares nothing. A closure decides each `Request` itself. Every policy sees only shares within the built-in limits: text up to 4,000 Unicode scalars and 12,000 UTF-8 bytes, a subject up to 200 and 600, a message up to 1,000 and 3,000, and URLs up to 2,048 bytes.
+
+## JSONRenderImageLoader
+
+```swift
+public struct JSONRenderImageLoader: Sendable {
+    public struct Request: Sendable {
+        public let url: URL
+        public init(url: URL, permits: @escaping @Sendable (URL) async -> Bool = { _ in true })
+        public func permits(_ url: URL) async -> Bool
+    }
+    public typealias Load = @Sendable (_ request: Request) async throws -> Data
+
+    public let timeout: Duration
+    public init(id: String = UUID().uuidString, timeout: Duration = .seconds(20), _ load: @escaping Load)
+    public static let `default`: JSONRenderImageLoader
+    public static let session: URLSession
+    public static func urlSession(_ session: URLSession = JSONRenderImageLoader.session, maxBytes: Int = 10_000_000,
+                                  requestTimeout: TimeInterval = 15) -> JSONRenderImageLoader
+    public static let disabled: JSONRenderImageLoader
+}
+```
+
+Fetches the bytes of a screen `Image` `url` after the [image policy](#jsonrenderimagepolicy) allows it. `request.permits(_:)` runs the environment's image policy on another URL; a loader that follows redirects itself should call it for each destination.
+
+The renderer calls `load` off the main actor when the image appears, at most four loads at a time across the app. It decodes the bytes with ImageIO at the size the image is shown (images over 40 million pixels are refused; none is decoded larger than 2,048 pixels on its longest side, so a decoded image takes at most about 16 MB), keeps sources up to 4 MB to decode again when the image's size changes, and shows the failure state when `load` throws, takes longer than `timeout`, or returns data that is not an image. The load is cancelled when the image leaves the screen, or its `url`, the image policy or the loader changes; a loader that ignores cancellation finishes in the background and its result is dropped. An image loads again when the loader changes; a loader is identified by its `id` and `timeout`, so store it or give it a fixed `id`. Decoded images are never shared between views, since what a loader returns can depend on the user it authenticates as; cache responses in the loader if you need to.
+
+| Loader | Behaviour |
+|---|---|
+| `default` | `urlSession()`. |
+| `session` | The built-in loader's `URLSession`: no cookie storage, cookies neither sent nor accepted, no credential storage, its own 20 MB memory cache. |
+| `urlSession(_:maxBytes:requestTimeout:)` | `GET` with `Accept: image/*` and `requestTimeout`. Each redirect is checked with the image policy before it is followed. Authentication challenges other than server trust are refused, so no credentials are sent. A non-2xx status or a body over `maxBytes` throws. |
+| `disabled` | Throws for every URL, so every remote image shows its failure state. For previews, snapshots and offline modes. |
+
+```swift
+extension JSONRenderImageLoader {
+    static let app = JSONRenderImageLoader(id: "app-cache") { request in
+        try await ImageCache.shared.data(for: request.url)
+    }
+}
+
+JSONRenderView(session: session)
+    .jsonRenderRegistry(.screen)
+    .jsonRenderImageLoader(.app)
+```
 
 ## RenderLimits
 
@@ -206,7 +352,7 @@ JSONRenderView(session: session)
 public struct RenderLimits: Sendable, Hashable {
     public var maxDepth: Int         // levels that render, root included; default 16
     public var maxElements: Int      // rendered element instances (and skipped child references); default 10,000
-    public var maxNestedFrames: Int  // applied `frame` modifiers along one path (screens); default 8
+    public var maxNestedFrames: Int  // applied `frame` and `aspectRatio` modifiers along one path (screens); default 8
     public var maxCascadeRuns: Int   // watcher runs one change can set off in total; default 1,000
     public init(maxDepth: Int = 16, maxElements: Int = 10_000, maxNestedFrames: Int = 8, maxCascadeRuns: Int = 1_000)
     public static let standard: RenderLimits
@@ -219,8 +365,8 @@ Bounds on how much of a spec a session renders and runs: how many element instan
 |---|---|---|
 | `maxDepth` | 16 | How many levels render, the root's included. |
 | `maxElements` | 10,000 | Element instances that render, counting an element once per place it appears (each `repeat` row, each pushed screen). The same number separately bounds child references that render nothing: a key repeated in one `children` list, a missing key, a reference cycle. |
-| `maxNestedFrames` | 8 | How many `frame` style modifiers apply along one path from the root (screen registry). A frame inside this many applied frames is ignored, and logged in DEBUG builds. Only frames that apply count: an unset expression, `null` or a value without a valid size is no frame. |
-| `maxCascadeRuns` | 1,000 | How many `watch` runs one cascade may start in total. A cascade is everything one change from outside the watchers (user input, a host write, a stream update, an event's chain) sets off: the watchers it triggers, the watchers their changes trigger, and so on, across awaits. Past it no watcher starts in that cascade and a warning is logged once; the next change from outside starts a new cascade. A cascade follows its chain's task as a task-local value: a change a handler makes from `Task.detached`, a dispatch queue, a completion handler or a timer starts a new cascade with a fresh budget. See [Watchers](/json-render-swift/watchers/#cascades). |
+| `maxNestedFrames` | 8 | How many `frame` and `aspectRatio` style modifiers apply along one path from the root (screen registry); an element with both counts once. A frame or aspect ratio inside this many is ignored, and logged in DEBUG builds. Only those that apply count: an unset expression, `null` or a value without a valid size or ratio is none. |
+| `maxCascadeRuns` | 1,000 | How many `watch` runs one cascade may start in total. A cascade is everything one change from outside the watchers (user input, a host write, a stream update, an event's chain) sets off: the watchers it triggers, the watchers their changes trigger, and so on, across awaits. Past it no watcher starts in that cascade and a warning is logged once; the next change from outside starts a new cascade. A cascade follows its chain's task as a task-local value: a change a handler makes from `Task.detached`, a dispatch queue, a completion handler or a timer starts a new cascade with a fresh budget. See [Watchers](/json-render-swift/watchers/#cascades). The same number bounds the `appear` and `disappear` runs of one [lifecycle cascade](/json-render-swift/screens/hosting/#lifecycle-cascades). |
 | `standard` | | `RenderLimits()`: the defaults above. |
 
 Elements are counted in render order (depth first, children in order) from the root, hidden ones included. Past a limit the renderer stops descending and draws a placeholder in place of the cut-off children (a caption in DEBUG builds, nothing in release builds), and [`session.isRenderTruncated`](/json-render-swift/api/swift/form-session/#properties) is `true`. Cut-off elements take no part in validation, `submit` or `watch`. Children of a component that doesn't render them don't count.

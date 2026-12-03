@@ -286,7 +286,8 @@ enum GeneratedContract {
         ),
     ]
 
-    /// The `swiftui-screen` catalog, without the style modifiers every component also accepts.
+    /// The `swiftui-screen` catalog, without the style modifiers every component also accepts
+    /// and the lifecycle events every component but `lifecycleExceptions` also emits.
     static let screen: [String: ComponentContract] = [
         "NavigationStack": ComponentContract(
             props: [
@@ -316,7 +317,7 @@ enum GeneratedContract {
                 "label": [],
                 "systemImage": [],
             ],
-            events: ["press"],
+            events: ["press", "longPress"],
             acceptsChildren: true,
             bindable: []
         ),
@@ -444,7 +445,7 @@ enum GeneratedContract {
                 "spacing": ["none", "xs", "sm", "md", "lg", "xl"],
                 "alignment": ["leading", "center", "trailing"],
             ],
-            events: ["press"],
+            events: ["press", "longPress"],
             acceptsChildren: true,
             bindable: []
         ),
@@ -468,7 +469,7 @@ enum GeneratedContract {
                 "style": ["automatic", "plain", "inset", "grouped"],
                 "selection": [],
             ],
-            events: ["press", "delete", "refresh", "endReached"],
+            events: ["press", "longPress", "delete", "refresh", "endReached"],
             acceptsChildren: true,
             bindable: ["selection"]
         ),
@@ -508,6 +509,7 @@ enum GeneratedContract {
                 "weight": ["regular", "medium", "semibold", "bold"],
                 "alignment": ["leading", "center", "trailing"],
                 "lineLimit": [],
+                "contentTransition": ["numericText"],
             ],
             events: [],
             acceptsChildren: false,
@@ -517,6 +519,17 @@ enum GeneratedContract {
             props: [
                 "content": [],
                 "style": ["largeTitle", "title", "title2", "headline", "subheadline", "body", "callout", "caption", "footnote"],
+            ],
+            events: [],
+            acceptsChildren: false,
+            bindable: []
+        ),
+        "Link": ComponentContract(
+            props: [
+                "label": [],
+                "url": [],
+                "systemImage": [],
+                "style": ["inline", "bordered", "borderedProminent"],
             ],
             events: [],
             acceptsChildren: false,
@@ -545,6 +558,7 @@ enum GeneratedContract {
             props: [
                 "systemName": [],
                 "name": [],
+                "url": [],
                 "contentMode": ["fit", "fill"],
             ],
             events: [],
@@ -554,7 +568,7 @@ enum GeneratedContract {
         "Badge": ComponentContract(
             props: [
                 "label": [],
-                "tone": ["primary", "secondary", "accent", "success", "warning", "danger", "background", "surface", "surfaceSecondary"],
+                "tone": ["primary", "secondary", "accent", "success", "warning", "danger", "background", "surface", "surfaceSecondary", "separator"],
             ],
             events: [],
             acceptsChildren: false,
@@ -568,6 +582,30 @@ enum GeneratedContract {
                 "style": ["linear", "circular"],
             ],
             events: [],
+            acceptsChildren: false,
+            bindable: []
+        ),
+        "WebView": ComponentContract(
+            props: [
+                "url": [],
+                "html": [],
+                "height": [],
+            ],
+            events: [],
+            acceptsChildren: false,
+            bindable: []
+        ),
+        "Map": ComponentContract(
+            props: [
+                "latitude": [],
+                "longitude": [],
+                "span": [],
+                "markers": [],
+                "interactive": [],
+                "style": ["standard", "hybrid", "imagery"],
+                "height": [],
+            ],
+            events: ["press"],
             acceptsChildren: false,
             bindable: []
         ),
@@ -588,9 +626,38 @@ enum GeneratedContract {
                 "style": ["automatic", "borderedProminent", "bordered", "borderless", "plain"],
                 "disabled": [],
                 "fullWidth": [],
+                "tint": ["primary", "secondary", "accent", "success", "warning", "danger", "background", "surface", "surfaceSecondary", "separator"],
             ],
-            events: ["press"],
+            events: ["press", "longPress"],
             acceptsChildren: false,
+            bindable: []
+        ),
+        "ShareLink": ComponentContract(
+            props: [
+                "label": [],
+                "systemImage": [],
+                "url": [],
+                "text": [],
+                "subject": [],
+                "message": [],
+            ],
+            events: [],
+            acceptsChildren: false,
+            bindable: []
+        ),
+        "ContextMenu": ComponentContract(
+            props: [:],
+            events: [],
+            acceptsChildren: true,
+            bindable: []
+        ),
+        "SwipeActions": ComponentContract(
+            props: [
+                "edge": ["trailing", "leading"],
+                "allowsFullSwipe": [],
+            ],
+            events: [],
+            acceptsChildren: true,
             bindable: []
         ),
         "Form": ComponentContract(
@@ -816,19 +883,31 @@ enum GeneratedContract {
         ),
     ]
 
+    /// The lifecycle events of the screen components.
+    static let lifecycleEvents: [String] = ["appear", "disappear"]
+
+    /// The screen components without lifecycle events.
+    static let lifecycleExceptions: Set<String> = ["ContextMenu", "SwipeActions"]
+
     /// The screen style modifier props, in application order.
-    static let styleModifierOrder: [String] = ["padding", "frame", "background", "cornerRadius", "foreground", "opacity", "accessibilityLabel", "accessibilityHidden"]
+    static let styleModifierOrder: [String] = ["padding", "aspectRatio", "frame", "background", "border", "cornerRadius", "shadow", "offset", "foreground", "opacity", "accessibilityLabel", "accessibilityHidden", "animation", "transition"]
 
     /// The screen style modifier props and the string values each accepts.
     static let styleModifiers: [String: Set<String>] = [
         "padding": ["none", "xs", "sm", "md", "lg", "xl"],
+        "aspectRatio": [],
         "frame": [],
-        "background": ["primary", "secondary", "accent", "success", "warning", "danger", "background", "surface", "surfaceSecondary"],
+        "background": ["primary", "secondary", "accent", "success", "warning", "danger", "background", "surface", "surfaceSecondary", "separator"],
+        "border": ["primary", "secondary", "accent", "success", "warning", "danger", "background", "surface", "surfaceSecondary", "separator"],
         "cornerRadius": ["none", "sm", "md", "lg", "xl", "full"],
-        "foreground": ["primary", "secondary", "accent", "success", "warning", "danger", "background", "surface", "surfaceSecondary"],
+        "shadow": ["none", "sm", "md", "lg"],
+        "offset": [],
+        "foreground": ["primary", "secondary", "accent", "success", "warning", "danger", "background", "surface", "surfaceSecondary", "separator"],
         "opacity": [],
         "accessibilityLabel": [],
         "accessibilityHidden": [],
+        "animation": ["default", "smooth", "snappy", "bouncy", "easeInOut", "linear", "none"],
+        "transition": ["opacity", "scale", "slide", "moveTop", "moveBottom", "moveLeading", "moveTrailing"],
     ]
 
     /// Members of the modifiers' object forms (`padding` edges, `frame` sizes) and their values.
@@ -841,19 +920,51 @@ enum GeneratedContract {
             "leading": ["none", "xs", "sm", "md", "lg", "xl"],
             "trailing": ["none", "xs", "sm", "md", "lg", "xl"],
         ],
+        "aspectRatio": [
+            "ratio": [],
+            "contentMode": ["fit", "fill"],
+        ],
         "frame": [
+            "width": [],
+            "height": [],
             "minWidth": [],
             "maxWidth": ["fill"],
             "minHeight": [],
             "maxHeight": ["fill"],
             "alignment": ["topLeading", "top", "topTrailing", "leading", "center", "trailing", "bottomLeading", "bottom", "bottomTrailing"],
         ],
+        "border": [
+            "color": ["primary", "secondary", "accent", "success", "warning", "danger", "background", "surface", "surfaceSecondary", "separator"],
+            "width": ["thin", "regular", "thick"],
+        ],
+        "offset": [
+            "x": ["none", "xs", "sm", "md", "lg", "xl"],
+            "y": ["none", "xs", "sm", "md", "lg", "xl"],
+        ],
+        "animation": [
+            "curve": ["default", "smooth", "snappy", "bouncy", "easeInOut", "linear", "none"],
+            "duration": [],
+        ],
     ]
 
     static let spacingTokens: [String] = ["none", "xs", "sm", "md", "lg", "xl"]
     static let cornerRadiusTokens: [String] = ["none", "sm", "md", "lg", "xl", "full"]
-    static let colorTokens: [String] = ["primary", "secondary", "accent", "success", "warning", "danger", "background", "surface", "surfaceSecondary"]
+    static let colorTokens: [String] = ["primary", "secondary", "accent", "success", "warning", "danger", "background", "surface", "surfaceSecondary", "separator"]
     static let alignmentTokens: [String] = ["topLeading", "top", "topTrailing", "leading", "center", "trailing", "bottomLeading", "bottom", "bottomTrailing"]
+    static let animationTokens: [String] = ["default", "smooth", "snappy", "bouncy", "easeInOut", "linear", "none"]
+    static let transitionTokens: [String] = ["opacity", "scale", "slide", "moveTop", "moveBottom", "moveLeading", "moveTrailing"]
+    static let borderWidthTokens: [String] = ["thin", "regular", "thick"]
+    static let shadowTokens: [String] = ["none", "sm", "md", "lg"]
+    /// Bounds of a frame's fixed `width` and `height`, in points.
+    static let frameSize: ClosedRange<Double> = 0...10000
+    /// Bounds of a border width in points.
+    static let borderWidth: ClosedRange<Double> = 0...20
+    /// Bounds of an aspect ratio.
+    static let aspectRatio: ClosedRange<Double> = 0.1...10
+    /// Bounds of an offset along each axis, in points.
+    static let offset: ClosedRange<Double> = -1000...1000
+    /// Bounds of an `animation` duration, in seconds.
+    static let animationDuration: ClosedRange<Double> = 0.05...2
 
     /// Per forms component, its catalog example over a sample value for every prop, as JSON.
     static let swiftuiSampleProps: [String: String] = [
@@ -903,21 +1014,27 @@ enum GeneratedContract {
         "LazyVStack": "{\"spacing\":\"md\",\"alignment\":\"leading\"}",
         "LazyHStack": "{\"spacing\":\"md\",\"alignment\":\"top\"}",
         "LazyVGrid": "{\"columns\":2,\"minColumnWidth\":1,\"spacing\":\"md\",\"alignment\":\"leading\"}",
-        "Text": "{\"content\":\"Welcome back\",\"style\":\"title\",\"weight\":\"bold\",\"alignment\":\"leading\",\"lineLimit\":1,\"foreground\":\"primary\"}",
+        "Text": "{\"content\":\"Welcome back\",\"style\":\"title\",\"weight\":\"bold\",\"alignment\":\"leading\",\"lineLimit\":1,\"contentTransition\":\"numericText\",\"foreground\":\"primary\"}",
         "Markdown": "{\"content\":\"By continuing you accept the [terms](https://example.com/terms).\",\"style\":\"footnote\"}",
+        "Link": "{\"label\":\"Terms of service\",\"url\":\"https://example.com/terms\",\"systemImage\":\"doc.text\",\"style\":\"inline\"}",
         "Label": "{\"title\":\"Free delivery\",\"systemImage\":\"shippingbox\",\"style\":\"largeTitle\"}",
         "Icon": "{\"name\":\"checkmark.circle.fill\",\"style\":\"title\",\"foreground\":\"success\"}",
-        "Image": "{\"systemName\":\"photo\",\"name\":\"Sample\",\"contentMode\":\"fit\",\"frame\":{\"maxWidth\":80,\"maxHeight\":80}}",
+        "Image": "{\"systemName\":\"photo\",\"name\":\"Sample\",\"url\":\"Sample\",\"contentMode\":\"fit\",\"frame\":{\"maxWidth\":80,\"maxHeight\":80}}",
         "Badge": "{\"label\":\"New\",\"tone\":\"success\"}",
         "ProgressView": "{\"value\":{\"$state\":\"/order/progress\"},\"total\":1,\"label\":\"Preparing\",\"style\":\"linear\"}",
+        "WebView": "{\"url\":\"Sample\",\"html\":\"<h3>Opening hours</h3><p>Mon–Fri 7:00–18:00</p>\",\"height\":160}",
+        "Map": "{\"latitude\":51.5072,\"longitude\":-0.1276,\"span\":0.05,\"markers\":{\"$state\":\"/stores\"},\"interactive\":true,\"style\":\"standard\",\"height\":220}",
         "LabeledContent": "{\"label\":\"Guests\",\"value\":{\"$template\":\"${/form/guests} people\"}}",
-        "Button": "{\"label\":\"Submit\",\"systemImage\":\"Sample\",\"role\":\"cancel\",\"style\":\"borderedProminent\",\"disabled\":true,\"fullWidth\":true}",
+        "Button": "{\"label\":\"Submit\",\"systemImage\":\"Sample\",\"role\":\"cancel\",\"style\":\"borderedProminent\",\"disabled\":true,\"fullWidth\":true,\"tint\":\"primary\"}",
+        "ShareLink": "{\"label\":\"Share store\",\"systemImage\":\"Sample\",\"url\":{\"$state\":\"/store/url\"},\"text\":\"Sample\",\"subject\":{\"$state\":\"/store/name\"},\"message\":\"Sample\"}",
+        "ContextMenu": "{}",
+        "SwipeActions": "{\"edge\":\"trailing\",\"allowsFullSwipe\":true}",
         "Form": "{\"title\":\"Create Account\",\"subtitle\":\"Sample\"}",
         "Section": "{\"header\":\"Account\",\"footer\":\"Sample\"}",
         "TextField": "{\"label\":\"Email\",\"placeholder\":\"you@example.com\",\"value\":{\"$bindState\":\"/form/email\"},\"keyboard\":\"email\",\"contentType\":\"email\",\"autocapitalization\":\"never\",\"multiline\":true,\"lineLimit\":1,\"disabled\":true,\"checks\":[{\"type\":\"required\",\"message\":\"Email is required\"},{\"type\":\"email\",\"message\":\"Enter a valid email\"}],\"enabled\":null,\"validateOn\":\"blur\"}",
         "SecureField": "{\"label\":\"Password\",\"placeholder\":\"Sample\",\"value\":{\"$bindState\":\"/form/password\"},\"contentType\":\"newPassword\",\"disabled\":true,\"checks\":[{\"type\":\"required\",\"message\":\"Password is required\"},{\"type\":\"minLength\",\"args\":{\"min\":8},\"message\":\"At least 8 characters\"}],\"enabled\":null,\"validateOn\":\"blur\"}",
         "Toggle": "{\"label\":\"Subscribe to newsletter\",\"isOn\":{\"$bindState\":\"/form/newsletter\"},\"disabled\":true,\"checks\":[],\"enabled\":null,\"validateOn\":\"change\"}",
-        "Picker": "{\"label\":\"Plan\",\"selection\":{\"$bindState\":\"/form/plan\"},\"options\":[{\"label\":\"Free\",\"value\":\"free\"},{\"label\":\"Pro\",\"value\":\"pro\"}],\"style\":\"segmented\",\"disabled\":true,\"checks\":[],\"enabled\":null,\"validateOn\":\"change\"}",
+        "Picker": "{\"label\":\"Show\",\"selection\":{\"$bindState\":\"/ui/filter\"},\"options\":[{\"label\":\"All\",\"value\":\"all\"},{\"label\":\"Open now\",\"value\":\"open\"},{\"label\":\"Favourites\",\"value\":\"favourite\",\"systemImage\":\"star\"}],\"style\":\"segmented\",\"disabled\":true,\"checks\":[],\"enabled\":null,\"validateOn\":\"change\"}",
         "DatePicker": "{\"label\":\"Date of birth\",\"selection\":{\"$bindState\":\"/form/birthday\"},\"components\":\"date\",\"minimum\":\"Sample\",\"maximum\":\"2010-12-31\",\"style\":\"automatic\",\"disabled\":true,\"checks\":[],\"enabled\":null,\"validateOn\":\"change\"}",
         "Stepper": "{\"label\":{\"$template\":\"Guests: ${/form/guests}\"},\"value\":{\"$bindState\":\"/form/guests\"},\"minimum\":1,\"maximum\":10,\"step\":1,\"disabled\":true,\"checks\":[],\"enabled\":null}",
         "Slider": "{\"label\":\"Satisfaction\",\"value\":{\"$bindState\":\"/form/satisfaction\"},\"minimum\":0,\"maximum\":10,\"step\":1,\"showValue\":true,\"disabled\":true,\"checks\":[],\"enabled\":null}",

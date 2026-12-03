@@ -68,6 +68,7 @@ Each render gets a fresh `ComponentContext` (a `@MainActor` struct). Props are a
 | `field` | `FormField?` | The validation field, when the element has `checks` and a `$bindState` value prop. |
 | `errors` | `[String]` | Validation errors to show. Empty until the field has been validated. |
 | `binding(_:emitsChange:finishesEditing:)` | `Binding<JSONValue?>` | Two-way binding for a value prop. |
+| `binding(_:emitsChange:finishesEditing:animates:)` | `Binding<JSONValue?>` | The same, with `animates` (no default). |
 | `emit(_:)` | `(String) -> Void` | Dispatches the element's bindings for an event. |
 | `didFinishEditing()` | `() -> Void` | Marks the end of editing (blur). |
 
@@ -101,12 +102,13 @@ let disabled = context.props.bool("disabled") == true
 - If the prop is `{ "$bindState": "/form/rating" }`, the binding reads and writes that pointer in `session.store`. Writing `nil` removes the value from state.
 - If the prop is a literal or missing, the binding reads the prop and writes to a value the session keeps for this element instance, so the control still works but nothing reaches state. The value survives the view being rebuilt; see [Values of unbound inputs](/json-render-swift/rendering/#values-of-unbound-inputs).
 
-The two flags control what a write does after storing the value:
+The flags control what a write does:
 
 | Parameter | Default | Effect of each write |
 |---|---|---|
 | `emitsChange` | `true` | Dispatches the element's `change` bindings. |
 | `finishesEditing` | `false` | Calls `didFinishEditing()`, which validates `validateOn: "blur"` fields. Use it for controls without a focus state (toggles, pickers, steppers). |
+| `animates` | `true` | Lets the write, and the `change` action and watchers it starts, animate inside an element with [`animation`](/json-render-swift/screens/animation/). Pass `false` (with `binding(_:emitsChange:finishesEditing:animates:)`) for continuous input (typing, dragging), so the screen follows it without lag, as the built-in text fields and `Slider` do. |
 
 Wrap the `JSONValue?` binding in a typed one for SwiftUI controls:
 

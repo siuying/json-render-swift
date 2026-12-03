@@ -42,6 +42,12 @@ public struct JSONRenderView: View {
                 ElementView(key: root, parent: .empty)
             }
         }
+        // Elements check that this view still shows the session before their `disappear` runs.
+        .environment(\.jsonRenderViewRegistration, registration.id)
+        .modifier(RootTransactionProbe())
+        // A root with `visible` and `transition` animates coming and going as a child does in its
+        // parent (``TransitionFallback``).
+        .modifier(TransitionFallback(watch: registry.appliesStyleModifiers ? session.rootTransitionWatch() : .none))
         .environment(session)
         .modifier(SessionDialogs(session: session))
     }
@@ -60,6 +66,39 @@ public struct JSONRenderView: View {
         let openURL = openURL
         session.openURLAction = { openURL($0) }
     }
+}
+
+/// DEBUG builds: reports whether the transactions the root is inserted and removed in animate,
+/// to ``EnvironmentValues/jsonRenderRootTransactionProbe`` (tests). Nothing in release builds.
+private struct RootTransactionProbe: ViewModifier {
+    #if DEBUG
+    @Environment(\.jsonRenderRootTransactionProbe) private var probe
+    #endif
+
+    func body(content: Content) -> some View {
+        #if DEBUG
+        if let probe {
+            content.transaction { probe($0.animation != nil) }
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
+}
+
+#if DEBUG
+extension EnvironmentValues {
+    /// Tests: called with whether each transaction updating the root's container animates.
+    @Entry var jsonRenderRootTransactionProbe: (@Sendable (Bool) -> Void)?
+}
+#endif
+
+extension EnvironmentValues {
+    /// The registration of the ``JSONRenderView`` an element renders in: committed to the session
+    /// while that view shows it (``FormSession/runLifecycleEvent(_:of:)``).
+    @Entry var jsonRenderViewRegistration: PolicyRegistrationID?
 }
 
 /// Identifies one ``ChildPolicyRegistration`` for its whole life. Never reused (unlike an object's

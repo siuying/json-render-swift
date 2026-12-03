@@ -34,6 +34,11 @@ struct ContractTests {
         compare(.screen, with: GeneratedContract.screen, "swiftui-screen")
     }
 
+    @Test func lifecycleEventsMatchTheCatalog() {
+        #expect(ElementLifecycle.events == GeneratedContract.lifecycleEvents)
+        #expect(ElementLifecycle.attachedTypes == GeneratedContract.lifecycleExceptions)
+    }
+
     @Test func styleModifiersAndTokensMatchTheCatalog() {
         #expect(ElementStyle.keys == GeneratedContract.styleModifierOrder)
         #expect(GeneratedContract.styleModifiers["padding"] == SpacingToken.names)
@@ -48,11 +53,38 @@ struct ContractTests {
         #expect(frame["alignment"] == AlignmentToken.names)
         #expect(frame["maxWidth"] == ["fill"])
         #expect(frame["maxHeight"] == ["fill"])
+        #expect(frame["width"] == [] && frame["height"] == [])
+        #expect(GeneratedContract.styleModifiers["border"] == ColorToken.names)
+        let border = GeneratedContract.styleModifierFields["border"] ?? [:]
+        #expect(border.keys.sorted() == ElementStyle.borderKeys.sorted())
+        #expect(border["color"] == ColorToken.names)
+        #expect(border["width"] == BorderWidthToken.names)
+        #expect(GeneratedContract.styleModifiers["shadow"] == ShadowToken.names)
+        let aspectRatio = GeneratedContract.styleModifierFields["aspectRatio"] ?? [:]
+        #expect(aspectRatio.keys.sorted() == ElementStyle.aspectRatioKeys.sorted())
+        #expect(aspectRatio["contentMode"] == ["fit", "fill"])
+        let offset = GeneratedContract.styleModifierFields["offset"] ?? [:]
+        #expect(offset.keys.sorted() == ElementStyle.offsetKeys.sorted())
+        #expect(offset.values.allSatisfy { $0 == SpacingToken.names })
+        #expect(BorderWidthToken.allCases.map(\.rawValue) == GeneratedContract.borderWidthTokens)
+        #expect(ShadowToken.allCases.map(\.rawValue) == GeneratedContract.shadowTokens)
+        #expect(GeneratedContract.frameSize == 0...Double(ElementStyle.maxDimension))
+        #expect(GeneratedContract.borderWidth == 0...Double(ElementStyle.maxBorderWidth))
+        #expect(GeneratedContract.aspectRatio == ElementStyle.aspectRatioRange)
+        #expect(GeneratedContract.offset == -Double(ElementStyle.maxOffset)...Double(ElementStyle.maxOffset))
 
         #expect(SpacingToken.allCases.map(\.rawValue) == GeneratedContract.spacingTokens)
         #expect(CornerRadiusToken.allCases.map(\.rawValue) == GeneratedContract.cornerRadiusTokens)
         #expect(ColorToken.allCases.map(\.rawValue) == GeneratedContract.colorTokens)
         #expect(AlignmentToken.allCases.map(\.rawValue) == GeneratedContract.alignmentTokens)
+        #expect(AnimationCurveToken.allCases.map(\.rawValue) == GeneratedContract.animationTokens)
+        #expect(TransitionToken.allCases.map(\.rawValue) == GeneratedContract.transitionTokens)
+        #expect(AnimationSpec.durationRange == GeneratedContract.animationDuration)
+        #expect(GeneratedContract.styleModifiers["transition"] == TransitionToken.names)
+        #expect(GeneratedContract.styleModifiers["animation"] == AnimationCurveToken.names)
+        let animation = GeneratedContract.styleModifierFields["animation"] ?? [:]
+        #expect(animation.keys.sorted() == ["curve", "duration"])
+        #expect(animation["curve"] == AnimationCurveToken.names)
     }
 
     /// Chart rows for the catalog examples' `$state` data.
@@ -86,6 +118,8 @@ struct ContractTests {
         "Tab": ["title", "systemImage", "badge", "value"],
         "ToolbarItem": ["placement"],
         "NavigationLink": ["params", "stack"],
+        // Read by the List row the group is attached to (``InteractionAttachments``).
+        "SwipeActions": ["edge", "allowsFullSwipe"],
     ]
 
     /// Compatibility: the chart model every chart shares has always read these BarChart-only

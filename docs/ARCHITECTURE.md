@@ -44,6 +44,7 @@ Contents: [Overview](#overview) · [Spec model](#spec-model) · [Expressions and
 | `src/screen-schema.ts` | screen prompt template, rules and JSONL example |
 | `src/screen-navigation.ts` | app-structure components (stack, tabs, split view, sheet, toolbar, menu) and the screen actions |
 | `src/navigation-validate.ts` | navigation warnings (code `navigation`) for the screen catalog |
+| `src/interaction-validate.ts` | context menu, swipe action and long press placement (code `interaction`) for the screen catalog |
 | `src/prompt-sections.ts`, `src/prompt-format.ts` | prompt sections and prop formatting shared by the templates |
 | `src/pdf.ts`, `src/pdf-forms.ts`, `src/pdf-forms-validate.ts` | PDF schema and catalog (upstream `@json-render/react-pdf` definitions) and its form-field checks |
 | `src/validate.ts` | catalog-generic spec validation and autofix; lists every issue `code` |
@@ -204,7 +205,7 @@ is hidden. An element hidden by its own or an ancestor's `visible` takes no part
 |---|---|---|
 | `maxDepth` | 16 | levels that render, the root's included |
 | `maxElements` | 10,000 | element instances counted depth-first from the root, hidden ones included, an element once per place it appears; the same number bounds child references that render nothing (repeated, missing or cyclic keys) |
-| `maxNestedFrames` | 8 | `frame` style modifiers applied along one path (screen registry); a frame nested deeper is ignored and logged at debug level in DEBUG builds |
+| `maxNestedFrames` | 8 | `frame` and `aspectRatio` style modifiers applied along one path (screen registry), an element with both counting once; one nested deeper is ignored and logged at debug level in DEBUG builds |
 | `maxCascadeRuns` | 1,000 | watcher runs one cascade may start in total (see [Watchers](#watchers)) |
 
 The first three are traversal ceilings; `maxCascadeRuns` bounds work. All are normalized on every write (`maxDepth`,
@@ -699,6 +700,62 @@ A container's lifecycle event (`endReached`) runs as a `ContainerChain`: one at 
 newer run supersedes a running one, and it stops once the container's instance leaves the plan or a new root loads.
 Its params resolve against the container's repeat item, like an event's.
 
+### Lifecycle events
+
+Elements that bind `appear` or `disappear` carry a `LifecycleTrigger` (elements without one get no modifier; gaining
+the first binding rebuilds the subtree once, as a first context menu does). The trigger only tells the session that
+one of its views is on screen (`lifecycleViewAppeared`, keyed by a per-view id held in a `LifecycleViewRegistration`
+that remembers the session it reported to, moves over when the view is given another session, and withdraws on
+`onDisappear` or when its state is released). Whether an instance is shown is the session's call
+(`isLifecycleShown`): a view of its live lifetime is on screen in a `JSONRenderView` still committed to the session,
+it mounts (it and its ancestors visible), every `Tab` on its path is its tab view's shown tab, it is the top of every
+stack on its path (root content while the path is empty, the last path entry otherwise), and every `Sheet` on its
+path is presented. A retained view in an unselected tab, a covered screen or a removal transition decides nothing.
+
+```mermaid
+sequenceDiagram
+  participant V as LifecycleTrigger
+  participant S as FormSession
+  participant C as LifecycleCascade
+  V->>S: lifecycleViewAppeared / Disappeared (coalesced to the next turn)
+  Note over S: a state change or re-plan reconciles at once
+  S->>S: reconcileLifecycle: shown = views on screen and isLifecycleShown
+  S->>S: exits first (disappear), then entries (appear)
+  S->>C: admit(path, event) on the next main-actor turn
+  C-->>S: within maxRunsPerInstance and maxCascadeRuns
+  S->>S: actions.run(bindings, origin, trigger: path)
+```
+
+`reconcileLifecycle` runs after state changes that can change what shows (a re-plan, a shown lifetime that ended, or
+a write related, in a `PointerIndex` rebuilt once per plan, to a pointer a `visible` condition, a stack path, a tab
+selection or a sheet presentation reads; item-scoped conditions add the repeated arrays), after unbound writes of
+`selection`, `path`, `isPresented` or `item` (`localValueDidChange`), after re-plans, and on the next main-actor turn
+after views change (so a view replaced by another in one update is no exit and entry). One pass memoizes mounts and
+each tab view's shown tab. Exits run before entries. A presented `Sheet` stops the walk up the path: it and its
+content show until dismissed, whatever the tab or stack that presented it does. A view that leaves the screen after
+the state already stopped showing its instance (or a sheet's placeholder) stays registered, dormant, until its
+lifetime ends, so state decides when the instance shows again. Split-view columns are not modelled; they follow the
+platform's callbacks.
+
+Causality follows state, not time: a change a lifecycle chain makes passes its cascade to the exits and entries
+reconciled with it. Entries whose views come later are noted per element (`PendingLifecycleCause`: a count and a
+lifetime-id watermark): one per shown lifetime the change retired (even when its replacement has the same path) and
+one per instance a re-plan added to the element. The next that many lifetimes of the element made after the change
+enter in that cascade; records are bounded by the elements with lifecycle bindings. View-driven entries otherwise
+start new cascades. A cascade admits each `(path, event)` `maxRunsPerInstance` (4) times and `maxCascadeRuns` runs in
+all. `streaming(_:)` counts its running calls and restores `isStreaming` when the last ends; the stream-end flush
+reconciles holding entries, then runs every waiting `appear` in plan order.
+
+Chains run on the next main-actor turn after checking the root generation, the binding, and that the
+`JSONRenderView` is still committed; each step rechecks the generation and the view (`lifecycleRendererWithdrawn`
+also drops the view's reports without running anything). An `appear` asked for before a stream started waits:
+`isStreaming` is checked when it dispatches, and the record stays for `streamDidEnd()`. An `appear` chain stops when
+its lifetime ends; a `disappear` chain's origin has `outlivesLifetimes`, so after a removal, pop or dismissal it runs
+with the item's last snapshot, and state built-ins with a computed destination stop it. Each lifecycle chain bumps
+its slot's epoch (`LifecycleSlot`: element, parent instance, item index; epochs come from one counter, and a slot's
+record is removed when its latest chain ends); a `disappear` chain stops at its next step once the epoch moved, so an
+exit that awaited never overwrites what the replacing entry set up.
+
 ## Validation
 
 Field props `checks: [{ type, args?, message }]`, `validateOn: "change" | "blur" | "submit"` (default `"submit"`) and
@@ -897,6 +954,36 @@ code `navigation`: as errors (`valid: false`) a push or link naming a literal st
   `endReached`. Sheets hang off the parent's background; toolbar items go in the parent's `.toolbar` (a
   `NavigationStack` and a `Sheet` put theirs inside the navigation they create). `Sheet.style` is `sheet`,
   `fullScreenCover` (iOS) or `popover`; `detents` apply on iOS.
+- `ContextMenu` and `SwipeActions` children are attachments too. They are planned like any child, so inside a repeat
+  their buttons are planned per item and resolve `$item` and `$index` against the row. Neither switches
+  `AttachedChildren` on (it is applied for `Sheet` and `ToolbarItem` children only, `presentationTypes`).
+  - A `List` row's `ListRowModifier` always applies the row's `ContextMenuAttachment` (an empty menu while there is
+    none) and both `.swipeActions` edges (empty when unused), so a row's first menu or swipe group streaming in
+    doesn't rebuild the row. The row's element (`jsonRenderListRowPath` names it) gets no menu of its own.
+  - Elsewhere `ElementView` applies `ContextMenuAttachment` only to elements listing a `ContextMenu` child, and so
+    rebuilds such an element once when its first menu arrives. Applying an empty menu everywhere would be stable but
+    is not neutral: on iOS the innermost `.contextMenu` takes a long press even when it is empty, so a stack inside a
+    Card would hide the Card's menu over its area, and an empty one on a `List` hides every row's menu.
+  - `InteractionAttachments` resolves each swipe group's `edge` and `allowsFullSwipe` in the group's scope and takes
+    the first visible group per edge; a value that doesn't resolve turns full swipe off. The trailing edge holds the
+    list's Delete first, then the group's buttons, under the group's full-swipe policy.
+  - Menu and swipe items are not rendered as elements: `AttachedButton` resolves each visible `Button` (and
+    `Divider`) into a plain SwiftUI `Button` carrying only the tint and disabled state, because on iOS a button with
+    other modifiers around it (an element's, or even `accessibilityLabel`) shows in a swipe action or menu but never
+    runs, or leaves the menu empty. Its activation checks again that the item is mounted (its plan instance, with
+    the group and every ancestor visible, through `MountResolver`), enabled and not running
+    (`ButtonComponent.isRunning`), and from an accessibility action that it isn't `accessibilityHidden`; then it
+    reserves its host actions synchronously (`AttachedActivations`) until its chain ends, so two activations in one
+    turn can't both pass the busy check. A swipe button's `accessibilityLabel` goes on its title `Text` (still a
+    `Text`, which the platform reads and names the swipe action by); the platform exposes every swipe button, so
+    `accessibilityHidden` can't hide one. The menu's accessibility actions are separate buttons named by
+    `accessibilityLabel` (else `label`), without disabled or `accessibilityHidden` items.
+- `longPress` (`LongPressAction`) is a `LongPressGesture` sequenced before a `DragGesture`, recognised beside the
+  view's own gestures, with a light haptic and a "Long press" accessibility action. `LongPressGate` follows each touch
+  sequence: going down clears it, recognising the hold marks it, and the sequence ending (lifted, dragged off,
+  cancelled; seen when the gesture's `@GestureState` resets) clears it shortly after, unless a newer touch began. The
+  button's tap asks it, so the tap ending a held touch runs nothing however long the hold was, and a cancelled hold
+  never swallows the next tap. Toolbar items become system bar buttons, which ignore the gesture.
 - Presentation content (a pushed destination, a sheet, a tab) resets the `jsonRenderInsideForm` and list-row
   environment.
 - The session's alerts and confirmations are presented by one presenter, chosen by one rule
@@ -977,8 +1064,12 @@ component. Components:
 - every forms and chart component, with their forms props;
 - layout: `ScrollView`, `ZStack`, `Grid`/`GridRow` (native SwiftUI grid), `Spacer`, `Card` (`press`),
   `DisclosureGroup` (bindable `isExpanded`);
-- display: `Markdown` (inline; links run the `openURL` action when the `JSONRenderURLPolicy` allows them), `Label`,
-  `Icon`, `Image` (SF Symbol or bundled asset name only), `Badge`, `ProgressView`;
+- display: `Markdown` (inline; links run the `openURL` action when the `JSONRenderURLPolicy` allows them), `Link`
+  (the same for one link; disabled when a scheme-based policy rejects its URL), `Label`,
+  `Icon`, `Image` (SF Symbol, bundled asset name or `https` URL), `Badge`, `ProgressView`, `WebView` (an `https` page or
+  fixed HTML behind `JSONRenderWebViewPolicy`; see [Web content](#web-content)), `Map` (SwiftUI MapKit; see
+  [Maps](#maps));
+- actions: `Button`, `ShareLink` (one `url` or `text` to the system share sheet; also a `ContextMenu` item), `ContextMenu`, `SwipeActions`;
 - collections: `List` (`style`, bindable `selection`; `press`, `delete`, `refresh`, `endReached`), `LazyVStack`,
   `LazyHStack` and `LazyVGrid` (fixed `columns` 1 to 6, or adaptive `minColumnWidth`), each with `endReached`;
 - app structure: `NavigationStack` (bindable `path`), `NavigationDestination`, `NavigationLink` (`press`),
@@ -986,42 +1077,229 @@ component. Components:
   `ToolbarItem` and `Menu` (see [Navigation](#navigation)).
 
 Screen-only props: `VStack`/`HStack` `spacing` takes tokens, `Text` gains `weight`/`alignment`/`lineLimit` and drops
-`color` (colour it with `foreground`), `Button` gains `fullWidth`. Screen-only actions: `push`, `pop`, `popToRoot`,
+`color` (colour it with `foreground`), `Button` gains `fullWidth`. `Picker` options gain `systemImage` (a symbol before the label;
+alone in a segment, with the label as its VoiceOver label), and a segmented `Picker` outside a `Form` shows no title
+(the forms catalog always shows it, since its pickers are in a `Form`). Screen-only actions: `push`, `pop`, `popToRoot`,
 `selectTab`, `present`, `dismiss`; `submit` takes `scope`. They act as such in a session with
 [screen semantics](#screen-semantics), which rendering with `ComponentRegistry.screen` gives.
 
 ### Styling
 
 Styling is a fixed token set (spacing `none, xs, sm, md, lg, xl`; corner radius `none, sm, md, lg, xl, full`; colours
-`primary, secondary, accent, success, warning, danger, background, surface, surfaceSecondary`) and eight modifier props
-every screen component accepts, applied by the renderer outside the component in this order: `padding`, `frame`
-(min/max points or `"fill"`, alignment), `background`, `cornerRadius` (clips), `foreground`, `opacity`,
-`accessibilityLabel`, `accessibilityHidden`. Values resolve through `JSONRenderTheme` (environment, host-themeable);
-`full` is always a capsule. Unknown tokens and malformed values read as absent; sizes are clamped to finite,
-non-negative points. The prompt describes the modifiers once; `docs/system-prompt-screen.sample.txt` is checked in and
-tested for freshness.
+`primary, secondary, accent, success, warning, danger, background, surface, surfaceSecondary, separator`; border widths
+`thin, regular, thick`; shadows `none, sm, md, lg`) and fourteen modifier props every screen component accepts. Twelve
+are applied by the renderer outside the component in this order: `padding`, `aspectRatio` (a ratio box),
+`frame` (fixed `width`/`height`, min/max points or `"fill"`, alignment), `background`, `border`, `cornerRadius`
+(clips), `shadow`, `offset`, `foreground`, `opacity`, `accessibilityLabel`, `accessibilityHidden`; `animation` and
+`transition` wrap the whole element (see [Animation](#animation)). Values resolve through `JSONRenderTheme`
+(environment, host-themeable); `full` is always a capsule. Unknown tokens and malformed values read as absent; sizes
+are clamped to finite, non-negative points, ratios to 0.1–10 and offsets to ±1,000. The `border`, `aspectRatio` and
+`offset` objects are strict like the validator's: an unknown member (or, for `border`, a width outside 0–20) drops
+the prop. The
+prompt describes the modifiers once; `docs/system-prompt-screen.sample.txt` is checked in and tested for freshness.
 
-Padding, background, clip, opacity and accessibility are always applied, with a neutral value when unset (zero
-padding, no fill, unbounded clip, full opacity, disabled accessibility overrides), so they never change the element's
-structural identity. `frame` and `foreground` have no neutral form (an always-on flexible frame makes nested stacks
+The order decides what each layer covers:
+
+```mermaid
+flowchart LR
+  P[padding] --> AR[aspectRatio box] --> F[frame] --> B[background] --> BD[border] --> R[cornerRadius clip] --> SH[shadow] --> OF[offset] --> FG[foreground] --> O[opacity] --> A[accessibility]
+```
+
+- The aspect ratio box (`AspectRatioLayout`) holds the padded content and the frame sizes the box, so `maxHeight`
+  bounds a ratio and a fixed frame fixes it. The box, not the content, sets the size, so an `Image` keeps its size
+  through loading, loaded and failed states; the content is proposed the box and clipped to it. With nothing offered
+  on either axis the box takes the content's ideal width, except for a remote `Image`, whose ideal size changes with
+  its phase: that box is a fixed 100 points wide.
+- `width`/`height` become the axis's min and max of the one flexible frame, so min/max/fixed combinations always
+  satisfy min ≤ max and count as one frame.
+- Background and border are drawn in the corner radius shape (`ElementShape`, an insettable rounded rectangle or
+  capsule) inside the clip; the border is the ring between the shape and the shape inset by the width
+  (`BorderRing`, filled even-odd) over the content, inside the edge, so it never changes size and the clip never
+  cuts it. A width of half the short side or more fills the shape, where a stroke would collapse to nothing.
+- The shadow comes after the clip, so it shows outside the rounded shape. The offset comes after the shadow, so the
+  shadow moves with the element; it changes drawing only, never layout.
+
+Padding, background, border, clip, shadow, offset, opacity and accessibility are always applied, with a neutral value
+when unset (zero padding, no fill, no stroke, unbounded clip, a clear zero-radius shadow, a zero offset, full
+opacity, disabled accessibility overrides), so they never change the element's structural identity. `aspectRatio`,
+`frame` and `foreground` have no neutral form (an always-on flexible frame or ratio box makes nested stacks
 re-measure exponentially; any foreground, `.primary` included, replaces an inherited hierarchical style such as
 `.secondary`), so each is applied only while it resolves to a valid value. Gaining or losing one rebuilds the
 element's subtree once; values survive because bound values live in state and unbound ones in the session, and only
-focus and scroll position reset. Only applied frames count towards `RenderLimits.maxNestedFrames`; an unset
-expression, `null` or a value without a valid size is no frame.
+focus and scroll position reset. Applied frames and ratio boxes share `RenderLimits.maxNestedFrames` (an element with
+both counts once); an unset expression, `null` or a value without a valid size or ratio is none.
+
+### Animation
+
+`animation` (a curve token `default, smooth, snappy, bouncy, easeInOut, linear, none`, or `{ curve?, duration? }` with
+0.05–2 s) and `transition` (`opacity, scale, slide, moveTop, moveBottom, moveLeading, moveTrailing`) animate state
+changes only. The mechanism is a custom transaction key, not `.animation(_:value:)`, which would need a value covering
+everything the subtree reads:
+
+- `StateStore` runs every commit (the write, the session hook's re-plan and the host observers) inside
+  `withTransaction(\.jsonRenderStateChange, true)`. The key-path form keeps the enclosing transaction, so a host's
+  `withAnimation { store.set(…) }` keeps its animation. `StateStore.withoutAnimation(_:)` sets a task-local
+  (`StateStore.animatesWrites`) under which commits run with the key cleared to `false` (not just unset, since the write
+  may sit inside another commit's marked transaction). Being task-local, it reaches the chains started inside it:
+  continuous input (`ComponentContext.binding(…, animates: false)`, used by text fields and `Slider`) wraps the write,
+  its validation and its `change` emit, so the `change` chain and the watchers the commit starts don't animate either.
+- Spec assignment (the assignment and the whole reconciliation, seeding included) runs in a transaction with every
+  relevant key set explicitly: no animation, `disablesAnimations`, not a state change, animation off. An empty
+  `Transaction()` would not do: keys it leaves unset are taken from the enclosing transaction.
+- `ElementView` (screen registries) applies `ElementMotionModifier` and `.transition(…)` to every rendered element,
+  with neutral values when the props are unset (no transaction change; `.opacity`, SwiftUI's default transition), so
+  neither prop changes structural identity. The modifier's `.transaction` sets the element's curve on marked
+  transactions, and records `none` as `jsonRenderAnimationOff` (a curve clears it). `none` applies whatever Reduce
+  Motion says, and also strips a host animation from unmarked changes. It is mirrored in the environment
+  (`EnvironmentValues.jsonRenderAnimationOff`) for animations views add themselves. Ancestors' transaction closures run
+  first, so the nearest `animation` wins. Nothing is injected when the transaction has `disablesAnimations`.
+- A view being inserted has no transaction of its own to change (its `.transaction` closures don't run, and modifiers
+  on a `Group` are copied onto the inserted child), so a `transition` without an animated ancestor is the parent's
+  job. `transitionWatch(of:)` lists the planned children with a `transition` prop that render now (visibility only,
+  without reading their items). `TransitionFallback` keeps the previous list in `@State` and counts the updates in
+  which a child entered or left with a transition: an entering child's `transition` is resolved then (with its item
+  when the expression reads `$item` or `$index`; a literal token needs no state), a leaving child's is what it last
+  rendered with (`renderedTransitions`, recorded by the child's `ElementView`). Children that stay shown never count,
+  so reordering or a `transition` changing on a mounted child does nothing. A `.transaction(value:)` on that count sets
+  `.default` on a marked transaction with no animation, no `jsonRenderAnimationOff` and no `disablesAnimations`.
+  `transitionParents` (the planned containers with such a child) is collected in `refreshNodes` from the plan's own
+  children, so the work is bounded by the render limits and unreachable elements cost nothing. `JSONRenderView` does
+  the same for a root with `visible` and `transition`.
+- `FieldContainer` fades its validation message in with `ValidationMessageAnimation`: `.default` unless the
+  transaction is continuous input (`jsonRenderContinuousInput`, set on commits under `withoutAnimation`, so a
+  `validateOn: "change"` error appears at once while typing), inside `none`, under Reduce Motion or with
+  `disablesAnimations`. A curve already on the transaction is kept.
+- Reduce Motion: the element's curve is not applied (changes jump unless the host animates them; `none` still removes
+  the host's animation) and every transition becomes `.opacity`.
+- `Text` `contentTransition: "numericText"` applies `.contentTransition(.numericText(value:))` when the content
+  resolves to a number, `.numericText()` otherwise (SwiftUI's default roll, counting up; no direction guessed from formatted text), only when set (on a leaf
+  Text, so switching it rebuilds nothing below).
+
+```mermaid
+flowchart TD
+  W["StateStore commit"] -->|"marked unless withoutAnimation"| T["Transaction<br/>jsonRenderStateChange"]
+  T --> E1["ancestor ElementMotionModifier:<br/>its curve"]
+  E1 --> E2["parent: default curve if a<br/>transitioning child changed"]
+  E2 --> E3["nearer animation:<br/>its curve wins"]
+  E3 --> V["inserted / removed views<br/>use their .transition"]
+```
 
 ### URLs and images
 
-URLs from specs are untrusted. `JSONRenderURLPolicy` (environment, `.jsonRenderURLPolicy(_:)`) decides each one by
-`Source` (`markdownLink`, links tapped in `Markdown`) as `allow`, `reject` (inert, a warning is logged) or `handled` (the
-host took it). Default: `http`, `https`, `mailto`, case-insensitive. The explicit `openURL` action is not filtered: a
+URLs from specs are untrusted. `JSONRenderURLPolicy` (environment, `.jsonRenderURLPolicy(_:)`) decides each link by
+`Source` (`markdownLink`, links tapped in `Markdown`; `link`, a tapped `Link`, which `standard` limits to `linkSchemes`,
+`https` and `mailto`; `webView`, a link tapped in a `WebView`) as `allow`,
+`reject` (inert, a warning is logged) or `handled` (the
+host took it). Default: `http`, `https`, `mailto`, case-insensitive. `ShareLink`s don't use it: the system sheet
+opens without a callback, so the share is decided when the button is drawn, by `JSONRenderSharePolicy`
+(`.jsonRenderSharePolicy(_:)`), a pure `(Request) -> Bool` or `allowedSchemes` / `allowsText` (default `https` with a
+host, and text; `.disabled`). Limits come first and count Unicode scalars with a ceiling of three UTF-8 bytes per scalar,
+as the TS validator does: text 4,000, subject 200, message 1,000. A context menu draws a `ShareLink` item with the
+registry's renderer (`ShareItem`: built-in with the share policy, the host's override, or left out when unregistered). The explicit `openURL` action is not filtered: a
 host handler or `FormSession.urlOpener` decides what it opens. `Source` is an open struct, so more sources can be added;
 `switch` over it with a `default`.
 
-`Image` loads only SF Symbols (`systemName`) and images bundled with the app (`name`, looked up in
-`jsonRenderImageBundle`, the main bundle by default). Names shaped like paths or URLs (a leading `/` or `~`, a `..`
-segment, `\` or `:`) are refused; asset-catalog folder namespaces (`Icons/star`) are allowed. A missing asset falls back
-to `systemName`, then to a placeholder symbol. Remote images are not supported.
+`Image` shows SF Symbols (`systemName`), images bundled with the app (`name`, looked up in
+`jsonRenderImageBundle`, the main bundle by default) and remote images (`url`). Names shaped like paths or URLs (a
+leading `/` or `~`, a `..` segment, `\` or `:`) are refused; asset-catalog folder namespaces (`Icons/star`) are allowed.
+A missing asset falls back to `systemName`, then to a placeholder symbol. An element with both `name` and `url` shows
+`name` and never fetches.
+
+Image URLs have their own policy, `JSONRenderImagePolicy` (`.jsonRenderImagePolicy(_:)`): showing an image contacts its
+server without a tap, so link policies, which may route URLs on `handled`, never see them. Default: `https` with a host,
+any host unless `allowedHosts` is set. URLs over 2,048 UTF-8 bytes, as written or once percent-encoded, are refused
+first.
+
+`RemoteImage` loads in a `.task(id:)` keyed by the URL, the policy's id, the loader's id and timeout, and the laid-out
+size in pixels (rounded up to 64). A change of URL, policy or loader cancels the running load and hides the previous
+result. A change of size or content mode decodes again from the source bytes the view kept (sources up to 4 MB), or loads
+them again; the current image stays meanwhile and stays if that fails. Loads and decodes go through a shared limiter
+(four at a time). There is no shared decoded-image cache: a loader's answer can depend on the policy and on the user it
+authenticates as, so pixels live only in the view that loaded them (at most 2,048 × 2,048 pixels each).
+
+```mermaid
+flowchart LR
+    url["Image url"] --> policy{"JSONRenderImagePolicy"}
+    policy -- reject --> failed["failure state:<br/>systemName or photo symbol"]
+    policy -- allow --> limiter["limiter<br/>(4 at a time)"]
+    limiter --> loader["JSONRenderImageLoader<br/>(off the main actor, timeout)"]
+    loader -- "redirect" --> policy
+    loader -- "error / timeout" --> failed
+    loader -- bytes --> decode["ImageIO: ≤ 40 MP,<br/>decoded at the shown size, ≤ 2,048 px"]
+    decode -- "not an image" --> failed
+    decode --> shown["resizable Image,<br/>contentMode fit / fill"]
+```
+
+The built-in loader uses its own `URLSession` (ephemeral, no cookie or credential storage, cookies neither sent nor
+accepted, its own memory `URLCache`) and a per-task delegate that asks the image policy about each redirect and refuses
+authentication challenges other than server trust. While loading, the frame shows a `ProgressView` on
+`surfaceSecondary`. The validator reports `name` together with `url` as an error, and warns about an `Image` with no
+source and about a literal `url` that is not `https`.
+
+### Web content
+
+`WebView` (`url` or `html`, `height`) wraps WebKit's SwiftUI `WebView(page)` around a `WebPage` built per element
+(`WebPageFactory`), rebuilt when the content or the policy's id changes. `JSONRenderWebViewPolicy`
+(`.jsonRenderWebViewPolicy(_:)`) decides which pages load: `https` with a host by default, `allowedHosts`, a closure, or
+`.disabled` (a placeholder, no `WebPage` at all); `allowsHTML` and `allowsJavaScript` opt in or out. JavaScript runs only on
+`url` pages (`WebViewComponent.runsJavaScript`): fixed `html` never runs scripts, since WebRTC and other script APIs can
+open connections a content rule list doesn't see.
+
+The page's configuration is fixed: `WKWebsiteDataStore.nonPersistent()` per page, `deviceSensorAuthorization` denying
+everything, `allowsContentJavaScript` from `runsJavaScript` (with it on, a document-start user script replaces
+`navigator.geolocation` and makes `getUserMedia` / `getDisplayMedia` reject), and for `html` no subresource loads and an
+`about:blank` base URL. `WebContentRules` adds a content rule list, compiled once per rule set (identified by an FNV-1a
+hash of its JSON, concurrent first requests waiting on the one compile in flight) and awaited before the `WebPage` exists, so nothing loads unprotected; a compile error is the failure
+state. Fixed `html` blocks `^https?://` and `^wss?://`; a `url` page under `allowedHosts` blocks the same and then
+`ignore-previous-rules` for each host and its subdomains, matching the whole authority (`host/` or `host:<digits>/`,
+subdomain labels without `/:@?#`), then blocks any URL with `@` in its authority again; other pages get none. The
+navigation policy refuses URLs with credentials too. Tapped links go to the page's `WebPageLinks`, created with each
+`WebPage` and invalidated when the page is replaced or its view disappears (withdrawing its pending confirmation with
+`FormSession.cancelConfirmation(_:)`). It reads the element's `WebLinkRouter`, updated on each render (context, current
+`JSONRenderURLPolicy`): it drops links once the page is invalid, the element's lifetime ended or its key left the spec,
+throttles to one a second, and when the page runs JavaScript asks `requestConfirmationIfIdle` (which never replaces a
+pending confirmation; the link is dropped then). A cancelled confirmation mutes the page for its lifetime. Then the URL
+policy (`.webView`) and `openURL`. A `SilentDialogs` presenter
+drops alerts and cancels confirms, prompts and file pickers; the SwiftUI view turns off link previews, back/forward
+gestures and element fullscreen.
+
+```mermaid
+flowchart TD
+    action["navigation action"] --> dl{"download, or no URL?"}
+    dl -- yes --> cancel["cancel"]
+    dl -- no --> link{"link activated?"}
+    link -- yes --> open["cancel; page links: live page and element,<br/>≤ 1 per second, confirm if JS (never replacing one),<br/>current URL policy (.webView), openURL"]
+    link -- no --> win{"new window or form?"}
+    win -- yes --> cancel
+    win -- no --> blank{"about:blank / about:srcdoc?"}
+    blank -- yes --> allow["allow"]
+    blank -- no --> html{"html content?"}
+    html -- yes, any frame --> cancel
+    html -- no --> policy{"JSONRenderWebViewPolicy"}
+    policy -- allow --> allow
+    policy -- reject --> cancel
+```
+
+Responses WebKit can't show are cancelled. The element is `height` points tall (default 300, clamped to 50-2,000),
+shows a `ProgressView` until the load's events finish, and "Couldn't load this page" when the load throws (a refused
+redirect included). `html` is capped at 100,000 UTF-8 bytes and a `url` at 2,048. The validator reports both or neither
+of `url` and `html` and oversized html as errors, a literal non-`https` url and `<script>` in html as warnings.
+
+### Maps
+
+`Map` (`MapComponent`) is a SwiftUI MapKit `Map(position:interactionModes:selection:)`. The camera is a region around
+the centre with `span` degrees both ways (default 0.05, clamped to 0.0005-180), or `.automatic` (framing the markers)
+when the centre is out of range; with neither the element shows "Map unavailable". The position is view state set on
+appear and reset whenever the spec's camera changes, so an interactive map the user panned moves back when the spec moves
+it. `interactive` (default `false`) switches `interactionModes` between `[]` and `.all`.
+
+`markers` resolve like any prop (usually `$state`); `MapComponent.pins` keeps objects with finite coordinates in range
+and stops at 100. Each pin is a `Marker` identified and tagged by its unique `id` (string or number), else by its
+position (`PinID`), so reordering keeps annotations and selection; with an existing SF Symbol glyph and a
+colour-token tint. When the element has `on.press`, the map's selection is bound: a selected marker emits `press` with
+`datum` = the marker object plus `index` (read with `$datum`, as for chart presses), and the selection is cleared so the
+same marker can be tapped again. No `UserAnnotation` is added unless `jsonRenderMapShowsUserLocation` is set; nothing
+requests location authorization.
 
 ### Component registries
 

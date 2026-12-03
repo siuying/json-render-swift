@@ -22,6 +22,7 @@ struct ElementView: View, Equatable {
     @Environment(FormSession.self) private var session
     @Environment(\.jsonRenderRegistry) private var registry
     @Environment(\.jsonRenderDialogRoot) private var dialogRoot
+    @Environment(\.jsonRenderListRowPath) private var listRowPath
 
     init(key: String, parent: InstancePath) {
         self.key = key
@@ -57,7 +58,21 @@ struct ElementView: View, Equatable {
                 itemScope: itemScope,
                 dialogRoot: dialogRoot
             )
-            component(context, type: element.type)
+            if registry.appliesStyleModifiers {
+                // Always applied (neutral without motion props), so they never change identity.
+                // The lifecycle trigger is applied only with lifecycle bindings (``LifecycleTrigger``).
+                let motion = ElementMotion(props: context.props.values)
+                let _ = element.props["transition"].map { _ in
+                    session.noteRenderedTransition(motion.transition != nil, at: context.path)
+                }
+                component(context, type: element.type)
+                    .modifier(ElementMotionModifier(motion: motion))
+                    .modifier(TransitionFallback(watch: session.transitionWatch(of: context.path)))
+                    .modifier(ElementTransition(motion: motion))
+                    .modifier(OptionalLifecycleTrigger(trigger: context.lifecycleTrigger()))
+            } else {
+                component(context, type: element.type)
+            }
         }
     }
 
@@ -76,9 +91,20 @@ struct ElementView: View, Equatable {
         }
     }
 
-    /// `view` with the element's sheets and toolbar items attached (``AttachedChildren``).
+    /// `view` with the element's sheets and toolbar items attached (``AttachedChildren``), and in
+    /// a screen registry its context menu (``ContextMenuAttachment``).
     @ViewBuilder
     private func attached(_ view: some View, _ context: ComponentContext) -> some View {
+        if registry.hasScreenSemantics && ContextMenuAttachment.applies(to: context, isRow: listRowPath == context.path) {
+            presentations(view, context)
+                .modifier(ContextMenuAttachment(parent: context.path))
+        } else {
+            presentations(view, context)
+        }
+    }
+
+    @ViewBuilder
+    private func presentations(_ view: some View, _ context: ComponentContext) -> some View {
         if let attachments = AttachedChildren.modifier(for: context, screenSemantics: registry.hasScreenSemantics || session.hasScreenSemantics) {
             view.modifier(attachments)
         } else {
@@ -236,5 +262,94 @@ extension FormSession {
               itemFilter.map({ Visibility.evaluate($0, state: store, scope: repeatScope) }) ?? true
         else { return nil }
         return VisibleInstance(element: element, itemScope: itemScope, repeatScope: repeatScope)
+    }
+}
+
+extension FormSession {
+    /// What the instance at `path` watches for ``TransitionFallback``: its planned children with a
+    /// `transition` prop that render now. Reads nothing, and so observes nothing, unless the plan
+    /// lists such a child under it (``transitionParents``); then it checks only those children,
+    /// within the render limits, without reading their items. Whether a child has a transition
+    /// is resolved only when it enters (with its item, when the expression reads it) or leaves
+    /// (as it last rendered).
+    func transitionWatch(of path: InstancePath) -> TransitionWatch {
+        guard transitionParents.contains(path), let spec = storedSpecValue, let node = planNode(at: path) else { return .none }
+        var shown: Set<InstancePath.Step> = []
+        var planned: [InstancePath.Step: PlannedChild] = [:]
+        for child in node.children where spec.elements[child.key]?.props["transition"] != nil {
+            #if DEBUG
+            transitionMembershipChecks += 1
+            #endif
+            if visibleInstance(key: child.key, item: child.item, scope: child.scope, itemFilter: child.itemFilter,
+                               parent: path, readsItem: false) != nil {
+                shown.insert(child.id)
+                planned[child.id] = child
+            }
+        }
+        return TransitionWatch(
+            shown: shown,
+            entersWithTransition: { [weak self] id in
+                guard let self, let child = planned[id] else { return false }
+                return self.resolvesTransition(of: child.key, item: child.item, scope: child.scope,
+                                               itemFilter: child.itemFilter, parent: path)
+            },
+            leavesWithTransition: { [weak self] id in
+                self?.renderedTransitions[path]?.removeValue(forKey: id) ?? false
+            }
+        )
+    }
+
+    /// The root's watch (``JSONRenderView``), when it has a `transition` prop: shown while it
+    /// renders.
+    func rootTransitionWatch() -> TransitionWatch {
+        guard let spec = storedSpecValue, let root = spec.root, spec.elements[root]?.props["transition"] != nil
+        else { return .none }
+        let shown = visibleInstance(key: root, item: nil, scope: nil, itemFilter: nil, parent: .empty, readsItem: false) != nil
+        return TransitionWatch(
+            shown: shown ? [InstancePath.Step(key: root)] : [],
+            entersWithTransition: { [weak self] _ in
+                self?.resolvesTransition(of: root, item: nil, scope: nil, itemFilter: nil, parent: .empty) ?? false
+            },
+            leavesWithTransition: { [weak self] id in
+                self?.renderedTransitions[.empty]?.removeValue(forKey: id) ?? false
+            }
+        )
+    }
+
+    /// Records whether the instance at `path` (an element with a `transition` prop) rendered
+    /// with a transition, for its parent to read when it leaves.
+    func noteRenderedTransition(_ hasTransition: Bool, at path: InstancePath) {
+        guard let step = path.steps.last else { return }
+        let parent = InstancePath(scope: path.scope, steps: Array(path.steps.dropLast()))
+        guard parent == .empty || transitionParents.contains(parent) else { return }
+        renderedTransitions[parent, default: [:]][step] = hasTransition
+    }
+
+    /// Whether the child's `transition` resolves to a token now; a literal token needs no state,
+    /// an expression reading `$item` or `$index` reads the item.
+    private func resolvesTransition(
+        of key: String, item: ItemIdentity?, scope: RenderPlan.ItemScope?, itemFilter: JSONValue?, parent: InstancePath
+    ) -> Bool {
+        guard let raw = storedSpecValue?.elements[key]?.props["transition"] else { return false }
+        if case .string(let token) = raw { return TransitionToken(rawValue: token) != nil }
+        guard let visible = visibleInstance(key: key, item: item, scope: scope, itemFilter: itemFilter, parent: parent,
+                                            readsItem: Self.readsItem(raw)) else { return false }
+        let resolved = Expressions.resolveProps(["transition": raw], state: store, scope: visible.repeatScope)
+        return ElementMotion(props: resolved).transition != nil
+    }
+
+    /// Whether an expression reads the repeat item (`$item`, `$index`, `$bindItem` anywhere).
+    static func readsItem(_ value: JSONValue) -> Bool {
+        switch value {
+        case .object(let members):
+            if members["$item"] != nil || members["$index"] != nil || members["$bindItem"] != nil { return true }
+            return members.values.contains(where: readsItem)
+        case .array(let items):
+            return items.contains(where: readsItem)
+        case .string(let string):
+            return string.contains("${")
+        default:
+            return false
+        }
     }
 }

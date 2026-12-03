@@ -30,7 +30,7 @@ This page describes the screen and the code. [Life of a Prompt](/json-render-swi
 | Bridge catalog (`catalog`) | `.swiftui` | `.pdf` | `.screen` |
 | Custom prompt rules (`customRules`) | One rule announcing the `log` action | None | Rules announcing the demo's host actions (`ScreenHost.promptRules`) |
 | Host actions for validation (`hostActions`) | `["log"]` | None | `log`, `loadMore`, `refresh`, `refreshInbox`, `signOut`, `openAlbum` |
-| Offline examples | Chart data options, Tap a chart, Composition and trends, Live chart updates, Registration, Event RSVP, Feedback Survey, Shipping Address, Sales Review (charts) | Invoice, Quarterly Report, Resume, Business Letter, Bank Statement, Rental Application (fillable), Sales Report (charts) | The 13 specs in `fixtures/screens`: dashboard, profile, onboarding, settings, feed, gallery, todos, inbox, contacts, and the apps tabbed-app, master-detail, drilldown and settings-flow |
+| Offline examples | Chart data options, Tap a chart, Composition and trends, Live chart updates, Registration, Event RSVP, Feedback Survey, Shipping Address, Sales Review (charts) | Invoice, Quarterly Report, Resume, Business Letter, Bank Statement, Rental Application (fillable), Sales Report (charts) | The 17 specs in `fixtures/screens`: dashboard, profile, onboarding, settings, feed, gallery, todos, inbox, contacts, delivery (animation), help (appear, links), and the apps tabbed-app, master-detail, drilldown, settings-flow, mailbox (swipe actions, context menu, long press) and store (segmented filter, share, web view and map) |
 | Recorded streams (`replays`) | Replay registration (`registration.jsonl`) | Replay bank statement (`statement.jsonl`), Replay fillable application (`application-form.jsonl`) | Dashboard (default), tabbed app, master-detail, drill-down, settings flow, feed, to-dos |
 | Spec held as | A `FormSession` (spec plus live state) | A bare `Spec` | A `FormSession` |
 | UI tab | `JSONRenderView` | `DocumentPreview`, a PDFKit `PDFView` you can fill in | `JSONRenderView` with `ComponentRegistry.screen`, or the full-screen runner |
@@ -55,8 +55,9 @@ The first entry of `replays` is the mode's default stream, which **Replay stream
 |---|---|
 | `submit` | Records the data and shows "Submitted"; the spec's `onSuccess` (such as `dismiss` or `pop`) then runs. |
 | `loadMore` | After 0.7 s, appends 3 items to the list being paged: the array named by `statePath`, else the one repeated by (or inside) the element whose `endReached` runs `loadMore`. The items are copies of the first ones with keys no other item has (`p1-p2`, or `p1-p2-2` when a short list copies an item twice). A boolean `loading` next to the array is `true` while the load runs and `false` again when it ends or is cancelled; lists that share the flag keep it `true` until the last of their loads ends. `cursor`, `nextPage` and `hasMore` next to the list are updated where they exist. One load per list at a time, and a load started before a new screen never writes to it. A list has four pages, the spec's items being the first. Used by the feed and inbox examples. |
+| `loadArticles` | Sets the boolean `loading` next to the array named by `statePath` to `true`, waits 0.7 s, appends four help articles (`id`, `title`, `summary`, `seen`) the array doesn't have yet and sets `loading` back to `false`. Used by the help example's `appear`. |
 | `refresh`, `refreshInbox` | Waits 0.8 s, so the pull-to-refresh indicator shows. |
-| `openURL` | Opens `http`, `https` and `mailto` URLs and logs any other URL as rejected. `Markdown` links that the `JSONRenderURLPolicy` rejects are logged too. |
+| `openURL` | Opens `http`, `https` and `mailto` URLs and logs any other URL as rejected. `Markdown` links and `Link`s that the `JSONRenderURLPolicy` rejects are logged too. |
 | `log`, `signOut`, `openAlbum` | Recorded, with a toast. |
 
 The navigation actions are not intercepted: the library's built-ins perform them, so a screen behaves as in any host, and they don't appear in the log. Validation issues show in the same banner as in Form mode, and a warning banner appears when `FormSession.isRenderTruncated` is `true`. [Hosting Screens](/json-render-swift/screens/hosting/) explains the decisions a host makes.
@@ -399,7 +400,7 @@ flowchart LR
   - FormDemoTests/ Swift Testing suites
 </FileTree>
 
-The app has no copy of the fixtures: `project.yml` adds `../fixtures/specs` (nine form specs and `registration.jsonl`), `../fixtures/pdf` (seven document specs, `statement.jsonl` and `application-form.jsonl`, excluding `reference/`) and `../fixtures/screens` (13 screen specs and seven recorded streams) as resources, so they are bundled straight from the repository.
+The app has no copy of the fixtures: `project.yml` adds `../fixtures/specs` (nine form specs and `registration.jsonl`), `../fixtures/pdf` (seven document specs, `statement.jsonl` and `application-form.jsonl`, excluding `reference/`) and `../fixtures/screens` (14 screen specs and seven recorded streams) as resources, so they are bundled straight from the repository.
 
 ### Types
 

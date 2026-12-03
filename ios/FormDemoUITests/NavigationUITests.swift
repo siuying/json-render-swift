@@ -39,6 +39,32 @@ final class NavigationUITests: XCTestCase {
         )
     }
 
+    /// Remote `Image`s the image policy refuses show their failure state, read by VoiceOver with
+    /// the element's `accessibilityLabel`: the `systemName` fallback, and the `photo` placeholder
+    /// when there is no fallback. The URLs are refused before any request, so no network is used.
+    @MainActor
+    func testRefusedRemoteImagesShowTheirLabelledFallback() throws {
+        let app = try launch([
+            "root": "root",
+            "elements": [
+                "root": ["type": "VStack", "props": ["spacing": "lg"], "children": ["title", "fallback", "placeholder"]],
+                "title": text("Remote images"),
+                "fallback": ["type": "Image", "props": [
+                    "url": "http://example.com/insecure.png", "systemName": "person.crop.circle.fill",
+                    "frame": ["maxWidth": 96, "maxHeight": 96], "accessibilityLabel": "Refused avatar",
+                ], "children": []],
+                "placeholder": ["type": "Image", "props": [
+                    "url": "file:///etc/hosts", "frame": ["maxWidth": 96, "maxHeight": 96],
+                    "accessibilityLabel": "Refused photo",
+                ], "children": []],
+            ],
+        ])
+        waitFor(app.staticTexts["Remote images"], in: app)
+        let labels = { app.images.allElementsBoundByIndex.map(\.label).joined(separator: " | ") }
+        XCTAssertTrue(app.images["Refused avatar"].waitForExistence(timeout: 5), "images: \(labels())")
+        XCTAssertTrue(app.images["Refused photo"].waitForExistence(timeout: 5), "images: \(labels())")
+    }
+
     /// The sheet's content shows; a field in it takes typing; its button's confirmation is shown and
     /// confirming runs the action; swiping the sheet away writes `isPresented` back.
     @MainActor
@@ -356,5 +382,100 @@ final class NavigationUITests: XCTestCase {
         waitFor(app.staticTexts["detail of b"], in: app)
         app.navigationBars["Detail"].buttons.element(boundBy: 0).tap()
         waitFor(app.staticTexts["entries=|"], in: app)
+    }
+
+    /// Holding a NavigationLink in a selectable List runs the link's longPress only: nothing is
+    /// pushed or selected, and the tap ending the hold doesn't press the row.
+    @MainActor
+    func testHeldLinkInASelectableListRunsOnlyItsLongPress() throws {
+        let app = try launch([
+            "root": "stack",
+            "state": [
+                "nav": ["path": [] as [Any]], "ui": ["selected": NSNull(), "status": "idle"],
+                "rows": [["id": "a", "title": "Alpha"], ["id": "b", "title": "Beta"]],
+            ],
+            "elements": [
+                "stack": ["type": "NavigationStack", "props": ["path": ["$bindState": "/nav/path"], "title": "Links"], "children": ["list", "detail"]],
+                "list": ["type": "List", "props": ["selection": ["$bindState": "/ui/selected"]], "children": ["status-row", "rows"],
+                         "on": ["press": ["action": "setState", "params": ["statePath": "/ui/status", "value": "row pressed"]]]],
+                "status-row": text("Status: ${/ui/status}, selected: ${/ui/selected}"),
+                "rows": ["type": "Section", "props": [:], "repeat": ["statePath": "/rows", "key": "id"], "children": ["link"]],
+                "link": ["type": "NavigationLink", "props": ["route": "detail", "label": ["$item": "title"]], "children": [],
+                         "on": ["longPress": ["action": "setState", "params": ["statePath": "/ui/status", "value": ["$template": "held ${title}"]]]]],
+                "detail": ["type": "NavigationDestination", "props": ["route": "detail", "title": "Detail"], "children": ["detail-text"]],
+                "detail-text": text("Detail screen"),
+            ],
+        ])
+        let beta = app.buttons["Beta"].firstMatch
+        waitFor(beta, in: app)
+        beta.press(forDuration: 1.5)
+        // The status row is part of a pressable row, so it reads as a button's label.
+        let held = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Status: held Beta")).firstMatch
+        waitFor(held, in: app)
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "row pressed")).firstMatch.exists,
+                       "the tap ending the hold doesn't press the row")
+        XCTAssertFalse(app.staticTexts["Detail screen"].exists, "nothing is pushed")
+    }
+
+    /// A full swipe on a row whose trailing group turns full swipe off through state doesn't run the
+    /// list's Delete; swiping only reveals the buttons.
+    @MainActor
+    func testStateBoundFullSwipePolicyIsHonoured() throws {
+        let app = try launch([
+            "root": "list",
+            "state": [
+                "ui": ["fullSwipe": false, "edge": "trailing", "status": "idle"],
+                "rows": [["id": "a", "title": "Alpha"], ["id": "b", "title": "Beta"]],
+            ],
+            "elements": [
+                "list": ["type": "List", "props": [:], "children": ["status-row", "rows"],
+                         "on": ["delete": ["action": "setState", "params": ["statePath": "/ui/status", "value": "deleted"]]]],
+                "status-row": text("Status: ${/ui/status}"),
+                "rows": ["type": "Section", "props": [:], "repeat": ["statePath": "/rows", "key": "id"], "children": ["row"]],
+                "row": ["type": "HStack", "props": [:], "children": ["title", "swipe"]],
+                "title": ["type": "Text", "props": ["content": ["$item": "title"]], "children": []],
+                "swipe": ["type": "SwipeActions", "props": ["edge": ["$state": "/ui/edge"], "allowsFullSwipe": ["$state": "/ui/fullSwipe"]], "children": ["flag"]],
+                "flag": ["type": "Button", "props": ["label": "Flag", "tint": "warning"], "children": [],
+                         "on": ["press": ["action": "setState", "params": ["statePath": "/ui/status", "value": "flagged"]]]],
+            ],
+        ])
+        let alpha = app.cells.containing(.staticText, identifier: "Alpha").firstMatch
+        waitFor(alpha, in: app)
+        // Drag from the trailing edge across the whole row, fast: a full swipe.
+        let start = alpha.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5))
+        let end = alpha.coordinate(withNormalizedOffset: CGVector(dx: -0.6, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+        waitFor(app.buttons["Delete"], in: app)
+        XCTAssertTrue(app.staticTexts["Status: idle"].exists, "a full swipe doesn't delete when the policy is off")
+        XCTAssertTrue(app.buttons["Flag"].exists, "the row's buttons show beside Delete")
+    }
+
+    /// A Card's context menu inside stacks of a pushed-free NavigationStack opens and runs its item
+    /// with the card's repeat item; the containers around it have no menu of their own.
+    @MainActor
+    func testCardContextMenuInsideStacksOpens() throws {
+        let app = try launch([
+            "root": "stack",
+            "state": ["nav": ["path": [] as [Any]], "ui": ["status": "idle"], "cards": [["id": "a", "title": "First card"], ["id": "b", "title": "Second card"]]],
+            "elements": [
+                "stack": ["type": "NavigationStack", "props": ["path": ["$bindState": "/nav/path"], "title": "Cards"], "children": ["scroll"]],
+                "scroll": ["type": "ScrollView", "props": [:], "children": ["content"]],
+                "content": ["type": "VStack", "props": ["padding": "lg", "spacing": "md"], "children": ["status", "cards"]],
+                "status": text("Status: ${/ui/status}"),
+                "cards": ["type": "VStack", "props": ["spacing": "md"], "repeat": ["statePath": "/cards", "key": "id"], "children": ["card"]],
+                "card": ["type": "Card", "props": [:], "children": ["card-title", "card-menu"]],
+                "card-title": ["type": "Text", "props": ["content": ["$item": "title"]], "children": []],
+                "card-menu": ["type": "ContextMenu", "props": [:], "children": ["card-share"]],
+                "card-share": ["type": "Button", "props": ["label": "Share card", "systemImage": "square.and.arrow.up"], "children": [],
+                               "on": ["press": ["action": "setState", "params": ["statePath": "/ui/status", "value": ["$template": "shared ${title}"]]]]],
+            ],
+        ])
+        let second = app.staticTexts["Second card"]
+        waitFor(second, in: app)
+        second.press(forDuration: 1.2)
+        let share = app.buttons["Share card"]
+        waitFor(share, in: app)
+        share.tap()
+        waitFor(app.staticTexts["Status: shared Second card"], in: app)
     }
 }

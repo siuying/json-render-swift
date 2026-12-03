@@ -64,6 +64,55 @@ struct OrderScreen: View {
 }
 ```
 
+State changes in a screen can animate. `"animation": "smooth"` on an element animates what changes
+inside it (values, rows added or removed, children shown or hidden), `"transition": "moveTop"` sets how an
+element appears and disappears, and `Text` takes `"contentTransition": "numericText"`. Only state changes
+after the screen renders animate: never the first render, a streaming spec, typing or a slider drag. Reduce
+Motion turns the curves off and the transitions into fades. A host write wrapped in `withAnimation` animates
+too. See `fixtures/screens/delivery.json` and the docs' Screens › Animation page.
+
+Screen elements take `border` (a colour token, or `{ color, width }`), `shadow` (`none` to `lg`), a fixed
+`frame` `width` and `height`, `aspectRatio` (a ratio, or `{ ratio, contentMode }`) and `offset` (`{ x, y }`, a
+visual nudge that doesn't change layout). The border and background follow `cornerRadius`, the shadow shows
+outside its clip, and border widths and shadows come from `JSONRenderTheme`. See the avatar and About card in
+`fixtures/screens/profile.json` and the docs' Screens › Layout and Styling page.
+
+Items can have more than one action. A `ContextMenu` child (Buttons and Dividers) is the parent's menu, shown
+when it is held down; `SwipeActions` children of a `List` row add leading or trailing swipe buttons (after the
+list's Delete on the trailing edge); `Button`, `Card`, `NavigationLink` and `List` rows take `on.longPress`.
+Inside a repeat the menu and swipe buttons resolve `$item` against the row, and they are also the row's
+accessibility actions. See `fixtures/screens/mailbox.json` and the docs' Screens › Lists and Repeat page.
+
+Every screen element except `ContextMenu` and `SwipeActions` takes `on.appear` and `on.disappear`: run when it
+comes on screen and when it leaves (scrolled in or out, `visible` toggled, a tab selected, a screen pushed or popped,
+a sheet presented or dismissed). Use `appear` to load what a screen shows; inside a repeat `$item` and `$index`
+are the row's. Each runs once per appearance, as the resolved state shows the element (selected tab, top screen, presented
+sheet), never while `session.isStreaming` is set (`session.streaming { }`; the elements on screen run theirs when
+it ends), and a cascade budget stops an `appear` that keeps re-showing its own element.
+`Link` (`label`, `url`, `systemImage`, `style` `inline`, `bordered` or `borderedProminent`) opens its `https` or `mailto` URL
+through `JSONRenderURLPolicy` (source `.link`) and the `openURL` action, like a `Markdown` link; a URL the policy can't
+open renders disabled. See `fixtures/screens/help.json` and the docs' Actions page.
+
+`ShareLink` (`url` or `text`, `subject`, `message`) opens the system share sheet, from a stack, a toolbar, a `Menu`
+or a `ContextMenu`. `JSONRenderSharePolicy` (pure; `https` URLs and text by default, `.disabled` for none) decides each
+share when the button is drawn; text is capped at 4,000 Unicode scalars. A share it can't make renders disabled.
+
+`WebView` (`url` or `html`, `height`, default 300 points) shows an `https` page or fixed HTML. What it loads is
+`JSONRenderWebViewPolicy`'s to decide (`https` pages and HTML without JavaScript by default; `.disabled` turns web views
+off). Each one has its own non-persistent data store; fixed HTML loads nothing over `http(s)` or `ws(s)` (a WebKit content
+rule list), and `allowedHosts` also blocks subresources from other hosts. A tapped link goes through the current
+`JSONRenderURLPolicy` (source `.webView`) and the `openURL` action instead of navigating, after the user confirms it
+when the page runs JavaScript (only `url` pages can; fixed HTML never runs scripts).
+
+`Map` (`latitude`, `longitude`, `span`, `markers`, `interactive`, `style`, `height`, default 220 points) shows Apple Maps
+around a place with up to 100 markers, usually bound to state. It is a still preview unless `interactive`, `on.press`
+runs for a tapped marker with the marker as `$datum`, and it never asks for or shows the user's location unless the host
+opts in with `.jsonRenderMapShowsUserLocation()`.
+
+A screen `Picker` with `style: "segmented"` bound to UI state switches what a screen shows, such as a filter above
+a list: outside a `Form` it has no title (VoiceOver still reads its label), and an option's `systemImage` makes an
+icon segment, read by the option's label. See `fixtures/screens/store.json` and the docs' Screen Components page.
+
 Four of the screen fixtures in `fixtures/screens` (`tabbed-app`, `master-detail`, `drilldown`, `feed`):
 
 <p>
@@ -71,6 +120,17 @@ Four of the screen fixtures in `fixtures/screens` (`tabbed-app`, `master-detail`
   <img src="../../docs/screenshots/screens/master-detail.png" width="190" alt="A contacts list that opens a detail screen">
   <img src="../../docs/screenshots/screens/drilldown.png" width="190" alt="A Tasks list with an add button in the toolbar">
   <img src="../../docs/screenshots/screens/feed.png" width="190" alt="A team feed of posts with like buttons">
+</p>
+
+Four more show the newer components and props: `store` (a segmented filter, a Map with store markers, a
+ShareLink and a WebView with fixed HTML), `mailbox` (swipe actions, context menus and long press), `delivery`
+(animated progress and transitions) and `profile` (a remote avatar with a border, shadow and fixed size):
+
+<p>
+  <img src="../../docs/screenshots/screens/store.png" width="190" alt="A Stores screen: a segmented filter, a map of London with three store markers, store cards with opening hours and visiting notes">
+  <img src="../../docs/screenshots/screens/mailbox.png" width="190" alt="A Mailbox list with a Compose button, unread dots and a pinned message">
+  <img src="../../docs/screenshots/screens/delivery.png" width="190" alt="An order screen with a delivery progress bar, a Packed, Shipped, Delivered segmented control and a bag counter">
+  <img src="../../docs/screenshots/screens/profile.png" width="190" alt="A profile with a round avatar, a verified badge, an About card and Message and Follow buttons">
 </p>
 
 ## Streaming from an LLM
@@ -120,10 +180,14 @@ or rebound) lose their validation state; hidden-but-present fields keep it.
 | Type | Purpose |
 |---|---|
 | `FormSession` (`@Observable`, `@MainActor`; also named `JSONRenderSession`) | Owns `store`, `validation`, `actions`. Holds `spec`, `initialState`, `alert`, `confirmation`, `runningActions`. Methods: `validateAll()`, `validate(_:)`, `visibleFields` (one field per repeat item inside a `repeat`), `isRenderTruncated`, `fieldDidBlur(_:)`, `resetForm(statePath:value:)`, `emit(_:from:)`, `perform(_:params:)`, `navigate(_:params:)` (performs a navigation action, for host handlers that intercept one), `resolveConfirmation(_:)`, `hasScreenSemantics`. `validators:` adds custom check types; `screenSemantics: true` gives screen semantics from the start (see below). |
-| `RenderLimits` (`session.renderLimits`) | `maxDepth` (16), `maxElements` (10,000), `maxNestedFrames` (8): what is past them isn't rendered, validated or watched; `isRenderTruncated` reports it, DEBUG builds draw a placeholder and every build logs a warning. `maxCascadeRuns` (1,000): watcher runs one change can set off in total. |
-| `JSONRenderTheme`, `TokenValues`, `SpacingToken`, `CornerRadiusToken`, `ColorToken` | The values of the screen style tokens; install with `.jsonRenderTheme(_:)`, read with `@Environment(\.jsonRenderTheme)`. |
-| `JSONRenderURLPolicy` | Decides what happens to links tapped in `Markdown` (default: `http`, `https`, `mailto` only); install with `.jsonRenderURLPolicy(_:)`. The `openURL` action itself is not filtered: override it with a handler. |
-| `.jsonRenderImageBundle(_:)` | The bundle `Image` looks up named images in (the main bundle by default). `Image` never loads URLs or files. |
+| `RenderLimits` (`session.renderLimits`) | `maxDepth` (16), `maxElements` (10,000), `maxNestedFrames` (8, applied `frame` and `aspectRatio` modifiers along one path): what is past them isn't rendered, validated or watched; `isRenderTruncated` reports it, DEBUG builds draw a placeholder and every build logs a warning. `maxCascadeRuns` (1,000): watcher runs one change can set off in total. |
+| `JSONRenderTheme`, `TokenValues`, `SpacingToken`, `CornerRadiusToken`, `ColorToken`, `BorderWidthToken`, `ShadowToken` | The values of the screen style tokens (spacing, corner radii, colours, border widths and shadows); install with `.jsonRenderTheme(_:)`, read with `@Environment(\.jsonRenderTheme)`. |
+| `JSONRenderURLPolicy` | Decides what happens to links tapped in `Markdown`, `Link` and `WebView` (default: `http`, `https`, `mailto` only); install with `.jsonRenderURLPolicy(_:)`. The `openURL` action itself is not filtered: override it with a handler. |
+| `JSONRenderSharePolicy` | Decides what `ShareLink` elements may share (default: `https` URLs and text; `.disabled` for none); pure, asked when the button is drawn; install with `.jsonRenderSharePolicy(_:)`. |
+| `JSONRenderWebViewPolicy` | Decides what `WebView` elements show (default: `https` pages and fixed HTML, JavaScript off; `.disabled` for none); install with `.jsonRenderWebViewPolicy(_:)`. |
+| `JSONRenderImagePolicy` | Decides which `Image` URLs load (default: `https` only; `allowedHosts` limits the hosts); install with `.jsonRenderImagePolicy(_:)`. Also applied to every redirect the built-in loader follows. |
+| `JSONRenderImageLoader` | Fetches the bytes of an allowed `Image` `url`; install with `.jsonRenderImageLoader(_:)`. `.default` uses its own `URLSession` (no cookies or credentials, its own 20 MB memory cache, 15 s request timeout, 10 MB per image); `.disabled` loads nothing. The renderer loads four images at a time, gives up after the loader's `timeout` (20 s), refuses images over 40 megapixels, decodes at the displayed size (at most 2,048 pixels, about 16 MB per image) and shares no decoded images between views. |
+| `.jsonRenderImageBundle(_:)` | The bundle `Image` looks up named images in (the main bundle by default). `Image` never loads files. |
 | `NavigationError` | Thrown by the navigation actions (`push`, `pop`, `popToRoot`, `selectTab`, `present`, `dismiss`) when they can't act: an unknown route or tab, no stack or sheet, a path at 64 entries. |
 | `JSONRenderView(session:)` | Renders the spec and presents `showAlert` and `confirm` dialogs. |
 | `.onJSONRenderAction(_:perform:)` | Host handler for an action name (`submit` or a custom action). Signature: `(params: [String: JSONValue], session: FormSession) async throws`. Environment handlers attach when the `JSONRenderView` first renders; for actions performed before that (e.g. `session.perform` in tests) register on the session with `session.actions.register`. |

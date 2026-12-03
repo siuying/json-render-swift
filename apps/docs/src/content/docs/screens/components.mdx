@@ -1,11 +1,11 @@
 ---
 title: Screen Components
-description: Props, events and rendering of the swiftui-screen components - NavigationStack, TabView, NavigationSplitView, Sheet, toolbars, ScrollView, stacks, Grid, Card, DisclosureGroup, List, lazy stacks, LazyVGrid, Text, Markdown, Label, Icon, Image, Badge, ProgressView and Button.
+description: Props, events and rendering of the swiftui-screen components - NavigationStack, TabView, NavigationSplitView, Sheet, toolbars, ScrollView, stacks, Grid, Card, DisclosureGroup, List, lazy stacks, LazyVGrid, Text, Markdown, Link, Label, Icon, Image, Badge, ProgressView, WebView, Map, Button, ShareLink, ContextMenu, SwipeActions and the screen Picker.
 ---
 
 import ComponentTable from "../../../components/ComponentTable.astro";
 
-Each component below is rendered by `ComponentRegistry.screen`. Every component also accepts the [style modifiers](/json-render-swift/screens/styling/) (`padding`, `frame`, `background`, …), which are left out of the tables. Spacing props take a spacing token (`"none"`, `"xs"`, `"sm"`, `"md"`, `"lg"`, `"xl"`) or a number of points.
+Each component below is rendered by `ComponentRegistry.screen`. Every component also accepts the [style modifiers](/json-render-swift/screens/styling/) (`padding`, `frame`, `background`, …), which are left out of the tables. Every component except `ContextMenu` and `SwipeActions` also emits the [`appear` and `disappear` events](/json-render-swift/actions/#appear-and-disappear), which are left out of the event lists too. Spacing props take a spacing token (`"none"`, `"xs"`, `"sm"`, `"md"`, `"lg"`, `"xl"`) or a number of points.
 
 ## App structure
 
@@ -112,9 +112,9 @@ Flexible space in a `VStack` or `HStack` that pushes its siblings apart, e.g. a 
 
 <ComponentTable catalog="swiftui-screen" name="Card" />
 
-Groups related content. It stacks its children vertically (`alignment` `"leading"` and `spacing` `"sm"` by default), fills the available width, and draws a `"surface"` background with `"md"` padding and an `"lg"` corner radius. The `padding`, `background` and `cornerRadius` modifiers replace those defaults.
+Groups related content. It stacks its children vertically (`alignment` `"leading"` and `spacing` `"sm"` by default), fills the available width, and draws a `"surface"` background with `"md"` padding and an `"lg"` corner radius. The `padding`, `background` and `cornerRadius` modifiers replace those defaults. Add `border` and `shadow` to set a card apart from the page; both follow the card's corner radius.
 
-With an `on.press` binding the whole card, padding included, is a single button (plain style). Don't put `Button`s or inputs inside a tappable card.
+With an `on.press` binding the whole card, padding included, is a single button (plain style). Don't put `Button`s or inputs inside a tappable card. `on.longPress` runs when the card is held down; a [`ContextMenu`](#contextmenu) child shows a menu instead.
 
 ```json
 {
@@ -152,7 +152,10 @@ A SwiftUI `List`. It scrolls by itself, so it is a screen's root, never inside a
 | Style | `"automatic"` (the default), `"inset"`, `"plain"` or `"grouped"` (inset grouped on iOS, inset on macOS). |
 | Tap a row | `on.press`: each row becomes a plain button, and `$item` / `$index` in the params are the tapped row's. Don't put buttons or inputs in the rows of a tappable list. |
 | Selection | Bind `selection` with `$bindState`. Tapping a row stores its value and highlights it with an `accent` tint: the item's `repeat.key` field as it is in state (`7` stays a number), the index for an item without a key, or the element key of a row outside a repeat. At most one visible row is highlighted. Rows whose value equals the stored one exactly come first (`1` does not match `"1"`); only when none does, a row whose value converts to the same text matches (`"7"` selects a row keyed `7`). When several rows match (a row keyed `1` and a row without a key at index 1, or duplicate keys), the row the user tapped stays highlighted, otherwise the first in list order. |
+| Hold a row | `on.longPress` runs when a row is held down, with the row's `$item` / `$index`, and is also a "Long press" accessibility action. Not with rows that have a `ContextMenu`. |
 | Swipe to delete | `on.delete` adds a trailing destructive swipe action (and a "Delete" accessibility action); `$index` is the swiped row's, so `removeState` with `{ "$index": true }` deletes it. |
+| More swipe buttons | [`SwipeActions`](#swipeactions) children of the row element add leading or trailing buttons. Delete comes first on the trailing edge. |
+| Row menu | A [`ContextMenu`](#contextmenu) child of the row element is the whole row's menu. |
 | Pull to refresh | `on.refresh`: the refresh indicator stays until the action chain finishes. Also a "Refresh" accessibility action. |
 | Load more | `on.endReached`: see [Loading more](/json-render-swift/screens/lists/#loading-more). |
 
@@ -182,7 +185,7 @@ A grid that fills rows left to right and creates its cells as they scroll into v
 
 <ComponentTable catalog="swiftui-screen" name="Text" />
 
-A SwiftUI `Text` with the text style `style`, the weight `weight`, `alignment` for wrapped lines and `lineLimit`. Colour it with the `foreground` modifier; without one it uses the surrounding foreground style. Unlike the forms catalog's `Text`, the screen `Text` has no `color` prop.
+A SwiftUI `Text` with the text style `style`, the weight `weight`, `alignment` for wrapped lines and `lineLimit`. Colour it with the `foreground` modifier; without one it uses the surrounding foreground style. Unlike the forms catalog's `Text`, the screen `Text` has no `color` prop. `contentTransition: "numericText"` rolls the digits of a changing number (a counter, a total) when the change animates; see [Animation](/json-render-swift/screens/animation/#numbers-and-progress).
 
 ### Markdown
 
@@ -197,6 +200,25 @@ JSONRenderView(session: session)
     .jsonRenderRegistry(.screen)
     .jsonRenderURLPolicy(JSONRenderURLPolicy(allowedSchemes: ["https", "myapp"]))
 ```
+
+### Link
+
+<ComponentTable catalog="swiftui-screen" name="Link" />
+
+A tappable link that opens `url`: the label (after the SF Symbol `systemImage`, when set) as tinted text with `style` `"inline"` (the default), or as a button with `"bordered"` or `"borderedProminent"`. Use it for a link on its own line, such as terms, a help page or a support address; a link inside a sentence is a `Markdown` link.
+
+```json
+{
+  "type": "Link",
+  "props": { "label": "Terms of service", "url": "https://example.com/terms", "systemImage": "doc.text" }
+}
+```
+
+A tap works like a tapped `Markdown` link. The URL goes through the environment's [`JSONRenderURLPolicy`](/json-render-swift/api/swift/json-render-view/#jsonrenderurlpolicy) with the source `.link`, and an allowed URL runs the `openURL` action, so a host `openURL` handler or `FormSession.urlOpener` decides what opens. With the default policy a `Link` opens only `https` and `mailto` URLs (`Markdown` links also open `http`); a policy you set decides for both.
+
+A `url` that is missing, isn't an absolute URL, is an `http` or `https` URL without a host (`https:`, `https:/help`), is longer than 2,048 bytes, or has a scheme the policy doesn't allow renders disabled: an inline link as plain secondary text, a button style as a disabled button. Nothing opens and nothing fails. A custom policy (`JSONRenderURLPolicy { url, source in … }`) can act on a URL when it decides, so it is asked only when the link is tapped; until then the link looks enabled.
+
+VoiceOver reads a link as a link, not a button, with a hint saying where it goes ("Opens example.com", "Writes an email to help@example.com"). The validator warns about a literal `url` that isn't `https` or `mailto`.
 
 ### Label
 
@@ -214,7 +236,7 @@ A standalone SF Symbol, sized like text of the given `style`. Colour it with `fo
 
 <ComponentTable catalog="swiftui-screen" name="Image" />
 
-A resizable image that scales to the frame it gets: `contentMode` `"fit"` (default) shows all of it, `"fill"` covers the frame. Size it with the `frame` modifier and round it with `cornerRadius`:
+A resizable image that scales to the frame it gets: `contentMode` `"fit"` (default) shows all of it, `"fill"` covers the frame. Size it with the `frame` modifier (or a fixed `width` and `height`), give it a shape with `aspectRatio`, and round it with `cornerRadius`:
 
 ```json
 {
@@ -230,7 +252,36 @@ A resizable image that scales to the frame it gets: `contentMode` `"fit"` (defau
 }
 ```
 
+An image has one source: `systemName` (an SF Symbol), `name` (a bundled image) or `url` (a remote image). `systemName` can accompany `name` or `url` as the symbol to show when the image can't be shown. Setting both `name` and `url` is a validation error, and an `Image` with no source gets a warning. If a spec renders with both anyway (a streamed spec isn't validated first), the image shows `name` and never fetches `url`.
+
 `name` is an image in the app's asset catalog or bundle, looked up in `EnvironmentValues.jsonRenderImageBundle` (the main bundle unless set with `.jsonRenderImageBundle(_:)`). Names that start with `/` or `~`, contain `..`, `\` or `:`, or are longer than 200 characters are refused, so a spec can't name a file path or URL. When the asset is missing or refused, `systemName` is used, and when that is missing or unknown too, the `photo` symbol.
+
+#### Remote images
+
+`url` loads an image over the network:
+
+```json
+{
+  "type": "Image",
+  "props": {
+    "url": { "$state": "/user/avatarURL" },
+    "systemName": "person.crop.circle.fill",
+    "contentMode": "fill",
+    "frame": { "width": 96, "height": 96 },
+    "aspectRatio": 1,
+    "cornerRadius": "full",
+    "accessibilityLabel": "Profile photo"
+  }
+}
+```
+
+- Only `https` URLs load by default. The URL goes through the environment's `JSONRenderImagePolicy` first, which can limit images to some hosts or allow other schemes, and then loads with the environment's `JSONRenderImageLoader` ([Hosting screens](/json-render-swift/screens/hosting/#remote-images)). The validator warns about a literal `url` that isn't `https`.
+- While the image loads, the frame shows a spinner on the `surfaceSecondary` colour. With an `aspectRatio`, the image is the same size while it loads, once it loads and when it fails.
+- When the URL is refused or longer than 2,048 bytes, the load fails or takes longer than the loader's timeout (20 seconds by default), or the data is not an image, it shows `systemName` (sized like a symbol `Image`), or else a `photo` symbol on the `surface` colour.
+- The image is decoded at the size it is shown, at most 2,048 pixels on its longest side; images over 40 million pixels are refused before decoding. The default loader reads at most 10 MB per image and sends no cookies or credentials.
+- The image loads again when `url`, the image policy or the loader changes, and the previous image is not shown meanwhile. A load is cancelled when the image leaves the screen.
+
+Give a remote image a `frame`: until it loads, the placeholder has no size of its own. `contentMode`, `frame` and `cornerRadius` work as for other images. `accessibilityLabel` is what VoiceOver reads for the image in every state; set `accessibilityHidden: true` on decorative ones.
 
 ### Badge
 
@@ -242,7 +293,66 @@ A one-line capsule tag in the caption font, semibold: text in the `tone` colour 
 
 <ComponentTable catalog="swiftui-screen" name="ProgressView" />
 
-A SwiftUI `ProgressView`. With a numeric `value` it shows `value` out of `total` (default 1), clamped to that range; without one it is an indeterminate spinner. `style` picks `"linear"` or `"circular"`; by default SwiftUI picks (a bar with a value, a spinner without).
+A SwiftUI `ProgressView`. With a numeric `value` it shows `value` out of `total` (default 1), clamped to that range; without one it is an indeterminate spinner. `style` picks `"linear"` or `"circular"`; by default SwiftUI picks (a bar with a value, a spinner without). Inside an element with `animation`, a new `value` moves the bar smoothly instead of jumping.
+
+### WebView
+
+<ComponentTable catalog="swiftui-screen" name="WebView" />
+
+A web page (`url`) or fixed HTML (`html`) in a box `height` points tall, built on WebKit's SwiftUI `WebView`. Use it rarely: for formatted notes that only exist as HTML, or a page the user or the data names. Everything else is better as native components.
+
+```json
+{
+  "type": "WebView",
+  "props": { "html": "<h3>Parking</h3><p>Free after 6 pm on <b>Canal Street</b>.</p>", "height": 160 }
+}
+```
+
+It doesn't size to its content: it is `height` points tall (300 by default, clamped to 50-2,000) and as wide as it is offered, and the page scrolls inside it. While the page's content rules compile and the page loads, a spinner shows. A page that fails to load, or that the policy refuses, shows "Couldn't load this page"; with web views turned off by the host it shows "Web content is turned off". Set exactly one of `url` and `html`; with both or neither it shows the failure state.
+
+What it may show is decided by the host's `JSONRenderWebViewPolicy` (see [Hosting](/json-render-swift/screens/hosting/#web-content)):
+
+- `url`: by default an `https` page with a host, from any host. Each redirect and frame is checked too.
+- `html`: at most 100,000 bytes. It loads with an `about:blank` base URL, so it can't reach files or app resources, and a content rule list blocks every `http`, `https`, `ws` and `wss` load: no images, styles, scripts, fonts, prefetches or remote frames. No frame of it goes anywhere but `about:blank` or `about:srcdoc`.
+- `url` with a host policy (`allowedHosts`): subresources from other hosts are blocked too, matching the whole host (and port), and URLs with credentials are blocked.
+- Scripts in `html` never run. A `url` page runs JavaScript only when the host allows it.
+- A link tapped inside it doesn't navigate the web view. It goes through the host's current URL policy with the source `.webView`, and an allowed URL runs the `openURL` action (at most once a second, and only while the element is in the spec). When a page runs JavaScript, the user confirms each link first; a page whose link the user cancelled asks no more.
+- Its cookies, storage and cache are its own, in a non-persistent store; it never sees the app's.
+- It shows no link previews, popups, dialogs or file pickers, starts no downloads, and gets no camera, microphone, motion or location access.
+
+The validator reports both or neither of `url` and `html`, or `html` over 100,000 bytes, as an error, and warns about a literal `url` that isn't `https` and about `<script>` in `html`.
+
+### Map
+
+<ComponentTable catalog="swiftui-screen" name="Map" />
+
+An Apple Maps map (SwiftUI MapKit) centred on `latitude` / `longitude`, showing `span` degrees of latitude and longitude around it: 0.05 (the default) is a few streets, 0.5 a city. It is `height` points tall (220 by default, clamped to 80-2,000) and as wide as it is offered.
+
+```json
+{
+  "type": "Map",
+  "props": {
+    "latitude": 51.5155,
+    "longitude": -0.1,
+    "span": 0.06,
+    "markers": { "$state": "/stores" },
+    "height": 220
+  },
+  "on": {
+    "press": { "action": "setState", "params": { "statePath": "/ui/selectedStore", "value": { "$datum": "/id" } } }
+  }
+}
+```
+
+`markers` is an array of `{ latitude, longitude, title?, systemImage?, tint?, id? }`, usually bound to state. Each is a MapKit marker: `systemImage` is its glyph, `tint` a colour token (accent by default). Only the first 100 markers with valid coordinates (latitude -90 to 90, longitude -180 to 180) are shown; the others are skipped. A centre out of range frames the markers instead, and with neither the map shows "Map unavailable".
+
+The map is a still preview unless `interactive` is `true`, so inside a `ScrollView` it doesn't take the scroll's drags. With `interactive: true` it pans, zooms and rotates; a changed centre or span moves it back. `style` is `"standard"` (the default), `"hybrid"` or `"imagery"`.
+
+With `on.press`, tapping a marker runs it, and `$datum` in the params is the tapped marker: its fields as the spec gave them plus `index`, its position in `markers` when it was tapped (`{ "$datum": "/id" }`, `{ "$datum": "/title" }`). Markers aren't repeat rows, so `$item` doesn't apply.
+
+Give markers a unique `id` (a string or number): it is the marker's identity on the map, so a marker keeps its place when the array is reordered or items are added before it. A marker without one, or with an `id` an earlier marker already has, is identified by its position.
+
+The map never asks for the user's location and doesn't show it. A host that already has location permission can show it with `.jsonRenderMapShowsUserLocation()`. The validator checks literal coordinates and at most 100 literal markers, and warns when markers bound to seeded state are over 100 or have invalid coordinates.
 
 ### LabeledContent
 
@@ -256,7 +366,130 @@ A label with its value on the trailing side, e.g. "Total" and "$42.00".
 
 <ComponentTable catalog="swiftui-screen" name="Button" />
 
-The forms `Button` plus `fullWidth`: `true` stretches the label, and the bordered background with it, across the available width. Use it for a call to action at the bottom of a screen.
+The forms `Button` plus `fullWidth`, `tint` and `on.longPress`. `fullWidth: true` stretches the label, and the bordered background with it, across the available width; use it for a call to action at the bottom of a screen. `tint` is a colour token for the button: the fill of a prominent button, or the background of a swipe button. `on.longPress` runs when the button is held down for half a second, with a light haptic. Tap and hold are decided per touch: the touch that was held doesn't also run `on.press` when it lifts, however long it lasted, and a touch held and then dragged off the button runs nothing more. The next touch starts fresh. `on.longPress` is also a "Long press" accessibility action.
+
+Buttons in a toolbar, a `Menu`, a `ContextMenu` or `SwipeActions` are shown by the system as plain buttons: holding them runs `on.press`, never `on.longPress`, and the validator warns about it.
+
+### ShareLink
+
+<ComponentTable catalog="swiftui-screen" name="ShareLink" />
+
+A button that opens the system share sheet with one item: a `url` or a piece of `text`, never both. `subject` and `message` go with it where the receiving app uses them, such as the subject and body of an email. The label defaults to "Share" with the `square.and.arrow.up` symbol.
+
+```json
+{
+  "type": "ShareLink",
+  "props": { "label": "Share store", "url": "https://example.com/stores/harbour", "subject": "Northside Coffee" }
+}
+```
+
+Put it in a `ToolbarItem` for the screen's share, in a `Menu`, or in a `ContextMenu` for a row's share (inside a repeat, `{ "$item": "url" }` is the row's). It works in a stack too. Swipe actions don't take it.
+
+The share sheet opens without asking the app, so what is shared is decided when the button is drawn, by the host's [`JSONRenderSharePolicy`](/json-render-swift/api/swift/json-render-view/#jsonrendersharepolicy). The button renders disabled, and shares nothing, when:
+
+- the share policy refuses it (the default shares `https` URLs with a host, and text);
+- the url is missing, isn't an absolute URL, or is longer than 2,048 bytes;
+- `text` is over 4,000 Unicode scalars (code points) or 12,000 UTF-8 bytes, `subject` over 200 or 600, or `message` over 1,000 or 3,000;
+- both `url` and `text` are set, or neither is.
+
+The validator reports a ShareLink with both or neither as an error, a literal `url` that isn't `https` as a warning, and literal text over a limit as an error. See [Hosting](/json-render-swift/screens/hosting/#sharing) for what the host controls.
+
+### ContextMenu
+
+<ComponentTable catalog="swiftui-screen" name="ContextMenu" />
+
+A menu shown when its parent is held down. Put it as a child of the element it belongs to (a `Card`, a stack, a `NavigationLink`, or the row element of a `List`); it is not laid out there. Its children are `Button`s, `ShareLink`s and `Divider`s. Inside a repeat, `$item` and `$index` in the buttons are the row's item. A `ShareLink` item opens the share sheet; it has no `on.press`, and it is not one of the parent's accessibility actions (VoiceOver reaches it in the menu).
+
+Menu items (and swipe buttons) are drawn by the system, so they use only some of the `Button` props:
+
+| Used | Ignored |
+|---|---|
+| `label`, `systemImage`, `role: "destructive"` (red), `tint` (swipe buttons), `disabled`, `visible`, `accessibilityLabel`, `accessibilityHidden` (menu items only), `on.press` | `style`, `fullWidth`, `role: "cancel"`, `on.longPress` and the layout and style modifiers (`padding`, `frame`, `background`, `foreground`, …) |
+
+A disabled item, or one whose `on.press` host action is still running, is greyed out and runs nothing, whether it is picked from the menu or run as an accessibility action. An item is checked again when it runs: it does nothing if it, its menu or swipe group, or any element around them has been hidden or disabled since the menu opened, or (run as an accessibility action) if it has become `accessibilityHidden`. Its host actions are taken as running from the moment it is activated, so activating it twice in a row runs them once.
+
+```json
+{
+  "message": { "type": "VStack", "props": {}, "children": ["subject", "message-menu"] },
+  "message-menu": { "type": "ContextMenu", "props": {}, "children": ["menu-pin", "menu-divider", "menu-delete"] },
+  "menu-pin": {
+    "type": "Button",
+    "props": { "label": "Pin", "systemImage": "pin" },
+    "visible": { "$item": "pinned", "not": true },
+    "on": { "press": { "action": "setState", "params": { "statePath": { "$item": "pinned" }, "value": true } } }
+  },
+  "menu-divider": { "type": "Divider", "props": {} },
+  "menu-delete": {
+    "type": "Button",
+    "props": { "label": "Delete", "systemImage": "trash", "role": "destructive" },
+    "on": { "press": { "action": "removeState", "params": { "statePath": "/mail/messages", "index": { "$index": true } } } }
+  }
+}
+```
+
+The menu's enabled buttons are also the parent's accessibility actions, so VoiceOver users reach them by name: the `accessibilityLabel` if set, else the `label`. Items with `accessibilityHidden: true` are left out of the actions. A menu opens on a long press, so its parent (or a `List` whose rows have one) has no `on.longPress`. The parent needs children of its own to hold the menu: a `Text` can't, so wrap it in a stack. Only the first `ContextMenu` child is used. A menu preview is not supported.
+
+When a spec streams in, an element other than a `List` row is rebuilt once when its first `ContextMenu` arrives, like an element gaining its first `Sheet`. Values bound to state and the values of inputs stay, but SwiftUI view-local state inside it resets: focus, scroll position, and state kept by host components. A `List` row always carries its menu slot, so a row's first menu or swipe group changes nothing.
+
+### SwipeActions
+
+<ComponentTable catalog="swiftui-screen" name="SwipeActions" />
+
+Buttons revealed by swiping a `List` row. Put it as a child of the row element (the element repeated in the `List` or in a `Section` of it); it is not laid out there.
+
+| Prop | Meaning |
+|---|---|
+| `edge` | `"trailing"` (the default; swipe left) or `"leading"` (swipe right). |
+| `allowsFullSwipe` | Whether a full swipe runs the first button. Defaults to `true` when not set. |
+
+Both props can come from state or the row's item (`{ "$state": "/ui/fullSwipe" }`, `{ "$item": "swipeEdge" }`); they are read for each row when it draws. A value that doesn't resolve to a valid edge or a boolean turns full swipe off for that group (an invalid `edge` puts it on the trailing edge), so a full swipe never runs a button by accident. On the trailing edge this policy covers the list's Delete too.
+
+Its children are `Button`s: `label`, `systemImage`, `tint` (the button's background, e.g. `"warning"`), `role: "destructive"` and `visible`. The first button is the outermost one. When the `List` has `on.delete`, its Delete button comes first on the trailing edge and the group's buttons follow it. One group per edge is used: the first visible one.
+
+Only `List` rows can be swiped. A `Section` in a `List` is a group of rows, not a row, so its own `SwipeActions` child is ignored; put the group on the element the `Section` repeats. In a `LazyVStack`, `VStack` or grid use a `ContextMenu` instead. The validator reports `SwipeActions` anywhere else as an error, including on a row element (or a `Section` of rows) that a `List` and a stack both list. The buttons are also the row's accessibility actions, named by their `accessibilityLabel` when set. The system exposes every swipe button to VoiceOver, so `accessibilityHidden` has no effect on one (the validator warns).
+
+## Pickers and segmented controls
+
+### Picker
+
+<ComponentTable catalog="swiftui-screen" name="Picker" />
+
+The forms [`Picker`](/json-render-swift/catalog/#picker), with two additions for screens. Each option can have a `systemImage` (an SF Symbol), and a segmented picker outside a `Form` has no title.
+
+A segmented control (`style: "segmented"`) switches between 2-4 views of the same content: All / Cafés / Roasteries above a list, or List / Map. Bind `selection` to UI state and hide or show what it filters with `visible`:
+
+```json
+{
+  "filter": {
+    "type": "Picker",
+    "props": {
+      "label": "Show",
+      "selection": { "$bindState": "/ui/filter" },
+      "style": "segmented",
+      "options": [
+        { "label": "All", "value": "all" },
+        { "label": "Cafés", "value": "cafe" },
+        { "label": "Roasteries", "value": "roastery" }
+      ]
+    }
+  },
+  "stores": {
+    "type": "VStack",
+    "props": { "spacing": "sm" },
+    "repeat": { "statePath": "/stores", "key": "id" },
+    "children": ["store"]
+  },
+  "store": {
+    "type": "LabeledContent",
+    "props": { "label": { "$item": "name" }, "value": { "$item": "hours" } },
+    "visible": { "$or": [{ "$state": "/ui/filter", "eq": "all" }, { "$item": "kind", "eq": { "$state": "/ui/filter" } }] }
+  }
+}
+```
+
+Put the picker above what it filters: the first child of the screen's stack, or the first row of a `List`. Outside a `Form` the label is not shown, since the segments say what the control does; VoiceOver still reads it. Inside a `Form` the label is shown above the control, as for text fields.
+
+An option's `systemImage` shows before its label in the menu, inline, wheel and navigation link styles. A segment holds an image or a title, not both, so a segmented control shows only the symbol, and VoiceOver reads the option's label. Use symbols in segments only when they are unambiguous, such as `list.bullet` and `map`. The forms catalog ignores `systemImage`.
 
 ## Next
 

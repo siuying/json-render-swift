@@ -6,6 +6,7 @@ import AppKit
 #endif
 import Observation
 import OSLog
+import SwiftUI
 
 /// The runtime for one rendered spec: state, validation, actions and presentation.
 ///
@@ -75,13 +76,32 @@ public final class FormSession {
             let oldSpec = storedSpec
             if let newValue, let oldSpec, newValue.hasSameContent(as: oldSpec) { return }
             if newValue == nil, oldSpec == nil { return }
-            // Not the generated setter: it would compare the specs structurally to decide
-            // whether to notify, walking the whole element map.
-            withMutation(keyPath: \.spec) { storedSpec = newValue }
-            specDidChange(from: oldSpec)
+            // A spec update never animates, even when it is made from a store observer (inside
+            // the commit's marked transaction) or in a host's `withAnimation`: the assignment and
+            // the reconciliation run in a transaction of their own, unmarked and unanimated.
+            withTransaction(Self.specUpdateTransaction) {
+                // Not the generated setter: it would compare the specs structurally to decide
+                // whether to notify, walking the whole element map.
+                withMutation(keyPath: \.spec) { storedSpec = newValue }
+                specDidChange(from: oldSpec)
+            }
         }
     }
     @ObservationIgnored private var storedSpec: Spec?
+    /// The transaction spec updates run in: no animation, animations disabled, not a state change.
+    /// Each set explicitly, so none is taken from an enclosing transaction.
+    private static var specUpdateTransaction: Transaction {
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        transaction.jsonRenderStateChange = false
+        transaction.jsonRenderAnimationOff = true
+        return transaction
+    }
+    /// The planned containers with a child whose element has a `transition` prop, found while
+    /// refreshing the plan's nodes (``transitionWatch(of:)``).
+    @ObservationIgnored var transitionParents: Set<InstancePath> = []
+    /// Per such container, whether each child last rendered with a transition (read when it leaves).
+    @ObservationIgnored var renderedTransitions: [InstancePath: [InstancePath.Step: Bool]] = [:]
     /// The spec without observing it.
     var storedSpecValue: Spec? { storedSpec }
 
@@ -180,6 +200,36 @@ public final class FormSession {
     @ObservationIgnored var containerTasks: [ContainerChain: ChainTask] = [:]
     /// The last child each container ran `endReached` for.
     @ObservationIgnored var endReachedTokens: [InstancePath: EndReachedToken] = [:]
+    /// The instances the session counts as shown, by lifetime id (``reconcileLifecycle(cause:previous:)``).
+    @ObservationIgnored var shownInstances: [UInt64: ShownInstance] = [:]
+    /// The views on screen that render an instance with lifecycle bindings, by view id.
+    @ObservationIgnored var lifecycleViews: [UUID: LifecycleView] = [:]
+    /// Instances a lifecycle chain's change started showing before any view showed them: their
+    /// entry belongs to that chain's cascade (``LifecycleCascade``).
+    @ObservationIgnored var pendingLifecycleCauses: [String: PendingLifecycleCause] = [:]
+    @ObservationIgnored var lifecycleReconcileScheduled = false
+    /// Per slot, the epoch of the latest lifecycle chain running there (a `disappear` chain stops
+    /// once another one started); removed when that chain ends.
+    @ObservationIgnored var lifecycleSlotEpochs: [LifecycleSlot: UInt64] = [:]
+    @ObservationIgnored var nextLifecycleEpoch: UInt64 = 0
+    /// The element keys with lifecycle bindings, for the spec with this digest.
+    @ObservationIgnored var lifecycleKeysCache: (digest: Spec.Digest, keys: [String])?
+    /// What decides visibility and navigation, by pointer, for a plan revision.
+    @ObservationIgnored var lifecycleReadsCache: (revision: Int, index: PointerIndex<Bool>)?
+    /// Running ``streaming(_:)`` calls, and ``isStreaming`` before the first of them.
+    @ObservationIgnored var streamingScopes = 0
+    @ObservationIgnored var streamingWasSet = false
+    /// Set while a state change is reconciled (its re-plan doesn't reconcile lifecycle on its own).
+    @ObservationIgnored var reconcilingStateChange = false
+
+    /// Whether the spec is still streaming in. Set it while you assign a stream's partial specs
+    /// and clear it when the stream ends (or fails): meanwhile no `appear` bindings run, since the
+    /// state or the elements they rely on may not have arrived yet. When it turns `false`, every
+    /// element with `on.appear` that is on screen then runs it, in render order; one that came and
+    /// went during the stream runs neither `appear` nor `disappear`. `false` by default.
+    @ObservationIgnored public var isStreaming = false {
+        didSet { if oldValue, !isStreaming { streamDidEnd() } }
+    }
     @ObservationIgnored var renderPlanCache: RenderPlan?
     /// ``RenderPlan/repeatSources`` by pointer, for the plan of ``planRevision``.
     @ObservationIgnored var repeatSourceIndexCache: (revision: Int, index: PointerIndex<Int>)?
@@ -193,11 +243,23 @@ public final class FormSession {
     /// Plan instances whose visibility watcher dispatch and currentness checks evaluated
     /// (instrumentation for the scaling tests, DEBUG builds only).
     @ObservationIgnored var watcherMountChecks = 0
+    /// Children checked for ``transitionWatch(of:)`` (instrumentation for the tests).
+    @ObservationIgnored var transitionMembershipChecks = 0
+    /// Planned children looked at to find ``transitionParents`` (instrumentation for the tests).
+    @ObservationIgnored var transitionIndexChecks = 0
     /// Plans built (instrumentation for the scaling tests, DEBUG builds only).
     @ObservationIgnored var planBuilds = 0
     /// Watchers and watch entries watcher dispatch looked at (instrumentation for the scaling
     /// tests, DEBUG builds only).
     @ObservationIgnored var watcherDispatchSteps = 0
+    /// Lifecycle events asked for, runs started (element key, event, instance path) and runs
+    /// refused by their cascade (``LifecycleCascade``; instrumentation for tests).
+    @ObservationIgnored var lifecycleEventsRequested = 0
+    @ObservationIgnored var lifecycleRuns: [(key: String, event: String, path: InstancePath)] = []
+    @ObservationIgnored var refusedLifecycleRuns = 0
+    /// Lifecycle reconcile passes, and instances whose shown state they resolved.
+    @ObservationIgnored var lifecycleReconciles = 0
+    @ObservationIgnored var lifecycleShownChecks = 0
     /// Cascades that ran out of watcher runs (``RenderLimits/maxCascadeRuns``; instrumentation for
     /// tests, DEBUG builds only).
     @ObservationIgnored var exhaustedCascades = 0
@@ -256,6 +318,7 @@ public final class FormSession {
             cancelWatchers { _ in true }
             cancelContainerChains { _ in true }
             endReachedTokens = [:]
+            forgetShownInstances()
             initialState = newSeed
             validation.reset()
             validation.removeRecords { key in
@@ -319,6 +382,7 @@ public final class FormSession {
         for field in issuedFields(mounts: &mounts) where validation.field(for: field).validated {
             validate(field)
         }
+        if !reconcilingStateChange { reconcileLifecycle(cause: LifecycleCascade.current) }
     }
 
     /// Where the repeat item of the instance at `path` was in `plan`, with its value in `state`.
@@ -440,6 +504,11 @@ public final class FormSession {
     /// repeated array) re-plans first, so validation and watchers see the new items.
     private func stateDidChange(_ change: StateStore.Change) {
         guard spec != nil else { return }
+        let planBefore = renderPlanCache
+        let revisionBefore = planRevision
+        let outerReconciling = reconcilingStateChange
+        reconcilingStateChange = true
+        defer { reconcilingStateChange = outerReconciling }
         // Lifetimes ended while reconciling with this change are ended by its commit.
         let outer = localValues.endingCommit
         localValues.endingCommit = change.commit
@@ -460,6 +529,10 @@ public final class FormSession {
             }
         }
         if !suppressWatchers { fireWatchers(change) }
+        let replanned = planRevision != revisionBefore
+        if replanned || lifecycleMayChange(change) {
+            reconcileLifecycle(cause: LifecycleCascade.current, previous: replanned ? planBefore : nil)
+        }
     }
 
     private func withoutFieldValidation(_ body: () -> Void) {
@@ -470,7 +543,7 @@ public final class FormSession {
 
     private func seeding(_ body: () -> Void) {
         suppressWatchers = true
-        withoutFieldValidation(body)
+        store.withoutAnimation { withoutFieldValidation(body) }
         suppressWatchers = false
     }
 
@@ -595,6 +668,35 @@ public final class FormSession {
             noteDialogOrigin(request.id)
             confirmation = request
         }
+    }
+
+    /// Asks for a confirmation only while none is pending: `nil`, asking nothing, when one is (it is
+    /// never replaced). `onRequest` receives the request's id before the dialog shows, so the caller
+    /// can withdraw it with ``cancelConfirmation(_:)``.
+    func requestConfirmationIfIdle(
+        title: String, message: String, confirmLabel: String?, cancelLabel: String?, isDestructive: Bool,
+        onRequest: (UUID) -> Void
+    ) async -> Bool? {
+        guard confirmation == nil else { return nil }
+        return await withCheckedContinuation { continuation in
+            let request = ConfirmationRequest(
+                title: title,
+                message: message,
+                confirmLabel: confirmLabel ?? "Confirm",
+                cancelLabel: cancelLabel ?? "Cancel",
+                isDestructive: isDestructive,
+                continuation: continuation
+            )
+            onRequest(request.id)
+            noteDialogOrigin(request.id)
+            confirmation = request
+        }
+    }
+
+    /// Withdraws the confirmation `id` (resolving it as cancelled) if it is still the pending one.
+    func cancelConfirmation(_ id: UUID) {
+        guard confirmation?.id == id else { return }
+        resolveConfirmation(false)
     }
 
     /// Completes the pending confirmation (`true` runs the action).

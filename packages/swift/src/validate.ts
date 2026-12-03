@@ -5,6 +5,8 @@ import {
 } from "@json-render/core";
 import type { Catalog, Spec, UIElement } from "@json-render/core";
 import type { z } from "zod";
+import { hasInteractions, interactionIssues } from "./interaction-validate";
+import { lifecycleIssues } from "./lifecycle-validate";
 import { hasNavigation, navigationIssues } from "./navigation-validate";
 import { hasPdfFormFields } from "./pdf-forms";
 import { pdfFormFieldIssues } from "./pdf-forms-validate";
@@ -17,7 +19,7 @@ export interface SwiftUISpecIssue {
   /**
    * core SpecIssue code, or "schema" | "props" | "expression" | "unsupported_expression" |
    * "unknown_prop" | "unknown_event" | "unknown_action" | "unknown_check" | "action_params" |
-   * "invalid_repeat" | "navigation" | form fields: "duplicate_field_name" | "invalid_field_name" |
+   * "invalid_repeat" | "navigation" | "interaction" | "lifecycle" | form fields: "duplicate_field_name" | "invalid_field_name" |
    * "repeated_field_name" | "duplicate_option" | "invalid_option_value"
    */
   code?: string;
@@ -250,6 +252,40 @@ function startsWith(path: readonly PropertyKey[], prefix: readonly Segment[]) {
   return prefix.every((segment, i) => String(path[i]) === String(segment));
 }
 
+interface ZodIssueLike {
+  code?: string;
+  path: PropertyKey[];
+  message: string;
+  errors?: ZodIssueLike[][];
+}
+
+/**
+ * The issues of `issue` that don't come from an expression (`opaque` paths, whose type is
+ * only known at runtime). A union that fails only because a member of one of its options is
+ * an expression (`border: { width: { "$state": "/w" } }`) is expanded into that option's
+ * member issues: none when the expressions were its only problem, otherwise the issues of
+ * the option that fits best, at their member paths (fewest issues, then the deepest paths).
+ */
+function memberIssues(issue: ZodIssueLike, opaque: readonly Segment[][]): ZodIssueLike[] {
+  if (opaque.some((o) => startsWith(issue.path, o))) return [];
+  const below = opaque.some((o) => o.length > issue.path.length && startsWith(o, issue.path as Segment[]));
+  if (issue.code !== "invalid_union" || !below || !issue.errors?.length) return [issue];
+  let best: ZodIssueLike[] | undefined;
+  let bestDepth = -1;
+  for (const option of issue.errors) {
+    const found = option.flatMap((sub) =>
+      memberIssues({ ...sub, path: [...issue.path, ...sub.path] }, opaque),
+    );
+    if (found.length === 0) return [];
+    const depth = Math.min(...found.map((f) => f.path.length));
+    if (!best || found.length < best.length || (found.length === best.length && depth > bestDepth)) {
+      best = found;
+      bestDepth = depth;
+    }
+  }
+  return best ?? [issue];
+}
+
 /** Map a Zod issue path on the substituted value back to the spec (inserting $then/$else). */
 function specPath(
   path: readonly PropertyKey[],
@@ -291,9 +327,7 @@ function validateDynamic(
       ...(parsed.success
         ? []
         : parsed.error.issues
-            .filter(
-              (issue) => !sub.opaque.some((o) => startsWith(issue.path, o)),
-            )
+            .flatMap((issue) => memberIssues(issue, sub.opaque))
             .map((issue) => {
               const path = pointer([
                 ...basePath,
@@ -454,6 +488,225 @@ function structuralView(spec: Record<string, unknown>, profile: Profile): Spec {
  *    declare; errors for a push or link naming a literal stack without the literal route, and a
  *    selectTab naming a literal TabView without the literal tab
  */
+/**
+ * The source props of a screen `Image`: `name` and `url` are alternatives (the renderer would
+ * ignore `name`), an Image with no source shows a placeholder, and a literal `url` that isn't
+ * https never loads with the default URL policy. `systemName` may accompany either as the
+ * fallback symbol.
+ */
+function imageSourceIssues(key: string, props: Record<string, unknown>): SwiftUISpecIssue[] {
+  const has = (prop: string) => props[prop] !== undefined && props[prop] !== null;
+  const issues: SwiftUISpecIssue[] = [];
+  if (has("name") && has("url")) {
+    issues.push({
+      severity: "error",
+      message: `Element "${key}" (Image) sets both name and url; use one (add systemName for a fallback symbol).`,
+      path: pointer(["elements", key, "props", "url"]),
+      code: "props",
+    });
+  }
+  if (!has("systemName") && !has("name") && !has("url")) {
+    issues.push({
+      severity: "warning",
+      message: `Element "${key}" (Image) has no systemName, name or url; it shows a placeholder symbol.`,
+      path: pointer(["elements", key, "props"]),
+      code: "props",
+    });
+  }
+  const url = props.url;
+  if (typeof url === "string" && !/^https:\/\/[^/?#\s]+/i.test(url)) {
+    issues.push({
+      severity: "warning",
+      message: `Element "${key}" (Image) url "${url.slice(0, 80)}" is not an https URL; only https images load by default, so it shows the failure state.`,
+      path: pointer(["elements", key, "props", "url"]),
+      code: "props",
+    });
+  }
+  return issues;
+}
+
+/**
+ * A screen `Link`'s literal `url`: one that isn't https (with a host) or mailto renders disabled
+ * with the default URL policy.
+ */
+function linkURLIssues(key: string, props: Record<string, unknown>): SwiftUISpecIssue[] {
+  const url = props.url;
+  if (typeof url !== "string" || /^(https:\/\/[^/?#\s]+|mailto:\S)/i.test(url)) return [];
+  return [
+    {
+      severity: "warning",
+      message: `Element "${key}" (Link) url "${url.slice(0, 80)}" is not an https or mailto URL (with a host); with the default URL policy it renders disabled.`,
+      path: pointer(["elements", key, "props", "url"]),
+      code: "props",
+    },
+  ];
+}
+
+/**
+ * The limits a `ShareLink` renders within, in Unicode scalars (code points), each with a ceiling of
+ * three UTF-8 bytes per scalar (`ShareLinkComponent.Limit` in Swift counts the same way).
+ */
+export const shareLimits = { text: 4000, subject: 200, message: 1000 } as const;
+
+/**
+ * The UTF-8 length of `value` in bytes, counted without `TextEncoder` (JavaScriptCore, which runs the
+ * bridge, has none). A lone surrogate counts as the 3-byte replacement character.
+ */
+export function utf8Length(value: string): number {
+  let bytes = 0;
+  for (const char of value) {
+    const code = char.codePointAt(0) ?? 0;
+    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+  }
+  return bytes;
+}
+
+/** Whether `value` is within a share limit of `scalars` code points and `3 * scalars` UTF-8 bytes. */
+export function withinShareLimit(value: string, scalars: number): boolean {
+  return [...value].length <= scalars && utf8Length(value) <= scalars * 3;
+}
+
+/**
+ * A `ShareLink`'s props: exactly one of `url` and `text`, a literal url that is https, and literal
+ * text, subject and message within `shareLimits`. A ShareLink outside them renders disabled.
+ */
+function shareLinkIssues(key: string, props: Record<string, unknown>): SwiftUISpecIssue[] {
+  const issues: SwiftUISpecIssue[] = [];
+  const at = (prop: string) => pointer(["elements", key, "props", prop]);
+  const has = (prop: string) => props[prop] !== undefined && props[prop] !== null;
+  if (has("url") === has("text")) {
+    issues.push({
+      severity: "error",
+      message: `Element "${key}" (ShareLink) needs exactly one of url and text; with ${has("url") ? "both" : "neither"} it renders disabled.`,
+      path: pointer(["elements", key, "props"]),
+      code: "props",
+    });
+  }
+  const url = props.url;
+  if (typeof url === "string" && !/^https:\/\/[^/?#\s]+/i.test(url)) {
+    issues.push({
+      severity: "warning",
+      message: `Element "${key}" (ShareLink) url "${url.slice(0, 80)}" is not an https URL. With the default share policy only https URLs are shared; others render the button disabled.`,
+      path: at("url"),
+      code: "props",
+    });
+  }
+  for (const [prop, limit] of Object.entries(shareLimits)) {
+    const value = props[prop];
+    if (typeof value === "string" && !withinShareLimit(value, limit)) {
+      issues.push({
+        severity: "error",
+        message: `Element "${key}" (ShareLink) ${prop} is ${[...value].length} code points (${utf8Length(value)} UTF-8 bytes); the limit is ${limit} code points and ${limit * 3} bytes, and a longer one renders the button disabled.`,
+        path: at(prop),
+        code: "props",
+      });
+    }
+  }
+  return issues;
+}
+
+/** The largest `html` a `WebView` shows, in UTF-8 bytes (`WebViewComponent.maxHTMLLength` in Swift). */
+export const webViewMaxHTMLBytes = 100_000;
+
+/**
+ * A `WebView`'s props: exactly one of `url` and `html`, a literal url that is https, and literal
+ * html within `webViewMaxHTMLBytes`. Outside them the web view shows its failure state.
+ */
+function webViewIssues(key: string, props: Record<string, unknown>): SwiftUISpecIssue[] {
+  const issues: SwiftUISpecIssue[] = [];
+  const has = (prop: string) => props[prop] !== undefined && props[prop] !== null;
+  if (has("url") === has("html")) {
+    issues.push({
+      severity: "error",
+      message: `Element "${key}" (WebView) needs exactly one of url and html; with ${has("url") ? "both" : "neither"} it shows nothing.`,
+      path: pointer(["elements", key, "props"]),
+      code: "props",
+    });
+  }
+  const url = props.url;
+  if (typeof url === "string" && !/^https:\/\/[^/?#\s]+/i.test(url)) {
+    issues.push({
+      severity: "warning",
+      message: `Element "${key}" (WebView) url "${url.slice(0, 80)}" is not an https URL. With the default web view policy only https pages load.`,
+      path: pointer(["elements", key, "props", "url"]),
+      code: "props",
+    });
+  }
+  const html = props.html;
+  if (typeof html === "string" && utf8Length(html) > webViewMaxHTMLBytes) {
+    issues.push({
+      severity: "error",
+      message: `Element "${key}" (WebView) html is over ${webViewMaxHTMLBytes} bytes, so it is not shown. Keep web content short.`,
+      path: pointer(["elements", key, "props", "html"]),
+      code: "props",
+    });
+  }
+  if (typeof html === "string" && /<script\b/i.test(html)) {
+    issues.push({
+      severity: "warning",
+      message: `Element "${key}" (WebView) html has a <script>; scripts in fixed html never run, and it loads nothing from the network.`,
+      path: pointer(["elements", key, "props", "html"]),
+      code: "props",
+    });
+  }
+  return issues;
+}
+
+/** The most markers a `Map` shows (`MapComponent.maxMarkers` in Swift). */
+export const mapMaxMarkers = 100;
+
+/** The value at JSON Pointer `path` in `state`, or undefined. */
+function stateAt(state: unknown, path: string): unknown {
+  if (path === "") return state;
+  if (!path.startsWith("/")) return undefined;
+  let value: unknown = state;
+  for (const raw of path.slice(1).split("/")) {
+    const token = raw.replace(/~1/g, "/").replace(/~0/g, "~");
+    if (Array.isArray(value)) value = value[Number(token)];
+    else if (isRecord(value)) value = value[token];
+    else return undefined;
+  }
+  return value;
+}
+
+/**
+ * A `Map`'s markers bound to state (`{ "$state": "/places" }`): the seeded array's length and each
+ * marker's coordinates. The runtime shows the first `mapMaxMarkers` valid ones and skips the rest.
+ */
+function mapIssues(key: string, props: Record<string, unknown>, state: unknown): SwiftUISpecIssue[] {
+  const markers = props.markers;
+  if (!isRecord(markers) || typeof markers.$state !== "string") return [];
+  const seeded = stateAt(state, markers.$state);
+  if (seeded === undefined) return [];
+  const path = pointer(["elements", key, "props", "markers"]);
+  if (!Array.isArray(seeded)) {
+    return [{ severity: "warning", message: `Element "${key}" (Map) markers read ${markers.$state}, which is not an array, so no markers show.`, path, code: "props" }];
+  }
+  const issues: SwiftUISpecIssue[] = [];
+  if (seeded.length > mapMaxMarkers) {
+    issues.push({
+      severity: "warning",
+      message: `Element "${key}" (Map) markers read ${seeded.length} items from ${markers.$state}; only the first ${mapMaxMarkers} show.`,
+      path,
+      code: "props",
+    });
+  }
+  const inRange = (value: unknown, limit: number) => typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= limit;
+  const invalid = seeded
+    .map((marker, index) => ({ marker, index }))
+    .filter(({ marker }) => !isRecord(marker) || !inRange(marker.latitude, 90) || !inRange(marker.longitude, 180))
+    .map(({ index }) => index);
+  if (invalid.length > 0) {
+    issues.push({
+      severity: "warning",
+      message: `Element "${key}" (Map) markers at ${markers.$state} indexes ${invalid.slice(0, 10).join(", ")} have no valid latitude (-90 to 90) and longitude (-180 to 180) numbers, so they are skipped.`,
+      path,
+      code: "props",
+    });
+  }
+  return issues;
+}
+
 export function validateSpecForCatalog(
   catalog: Catalog,
   spec: unknown,
@@ -652,6 +905,21 @@ export function validateSpecForCatalog(
         ),
       );
       const known = shapeKeys(def.props);
+      if (element.type === "Image" && known?.includes("url")) {
+        issues.push(...imageSourceIssues(key, props));
+      }
+      if (element.type === "Link" && known?.includes("url")) {
+        issues.push(...linkURLIssues(key, props));
+      }
+      if (element.type === "ShareLink" && known?.includes("text")) {
+        issues.push(...shareLinkIssues(key, props));
+      }
+      if (element.type === "WebView" && known?.includes("html")) {
+        issues.push(...webViewIssues(key, props));
+      }
+      if (element.type === "Map" && known?.includes("markers")) {
+        issues.push(...mapIssues(key, props, spec.state));
+      }
       if (known) {
         for (const prop of Object.keys(props)) {
           if (!known.includes(prop)) {
@@ -692,6 +960,18 @@ export function validateSpecForCatalog(
 
   if (hasNavigation(catalog.componentNames)) {
     issues.push(...navigationIssues({ elements: spec.elements }));
+  }
+
+  if (Object.values(components).some((def) => def.events?.includes("appear"))) {
+    issues.push(...lifecycleIssues({ elements: spec.elements }));
+  }
+
+  if (hasInteractions(catalog.componentNames)) {
+    const rendersChildren = (type: string) => {
+      const def = components[type] as { slots?: string[] } | undefined;
+      return def === undefined || (def.slots?.length ?? 0) > 0;
+    };
+    issues.push(...interactionIssues({ elements: spec.elements }, rendersChildren));
   }
 
   return {

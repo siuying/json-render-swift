@@ -22,11 +22,19 @@ struct ToggleComponent: View {
     }
 }
 
-/// `Picker` — `label`, `selection`, `options` (`[{label, value}]`), `style`, `disabled`,
-/// `checks`, `validateOn`; emits `change`. A selection matching no option (e.g. `""`)
-/// shows a "Select…" placeholder row in list-like styles.
+/// `Picker` — `label`, `selection`, `options` (`[{label, value}]`; in the screen catalog also
+/// `systemImage`), `style`, `disabled`, `checks`, `validateOn`; emits `change`. A selection
+/// matching no option (e.g. `""`) shows a "Select…" placeholder row in list-like styles.
+///
+/// Screen catalog only: an option's `systemImage` (SF Symbol) shows before its label in menu and
+/// list styles; a segmented control shows the symbol alone in its segment (a segment holds an
+/// image or a title, not both), with the label as its VoiceOver label. A segmented picker
+/// outside a `Form` (a filter above a list, a row of a `List`) has no title above it; its label
+/// is still its VoiceOver label.
 struct PickerComponent: View {
     let context: ComponentContext
+    var variant: CatalogVariant = .forms
+    @Environment(\.jsonRenderInsideForm) private var insideForm
 
     nonisolated static let contract = ComponentContract(
         props: [
@@ -37,9 +45,11 @@ struct PickerComponent: View {
         bindable: ["selection"]
     )
 
-    private struct Option {
+    struct Option {
         let label: String
         let value: JSONValue
+        /// An SF Symbol shown with (or, in a segment, instead of) the label; screen catalog only.
+        let systemImage: String?
     }
 
     var body: some View {
@@ -55,7 +65,8 @@ struct PickerComponent: View {
                     Text("Select…").tag(current)
                 }
                 ForEach(options.indices, id: \.self) { index in
-                    Text(options[index].label).tag(options[index].value)
+                    OptionLabel(option: options[index], segmented: style == "segmented")
+                        .tag(options[index].value)
                 }
             }
             .modifier(PickerStyleModifier(style: style))
@@ -65,14 +76,42 @@ struct PickerComponent: View {
     }
 
     /// Segmented pickers don't display their label (notably inside a Form), so a title is
-    /// shown above them like text fields.
-    var showsFieldTitle: Bool { context.props.string("style") == "segmented" }
+    /// shown above them like text fields: always in the forms catalog, and inside a `Form` in the
+    /// screen catalog. Elsewhere on a screen a segmented control is a filter or a view switch,
+    /// whose options say what it does.
+    var showsFieldTitle: Bool {
+        guard context.props.string("style") == "segmented" else { return false }
+        return variant == .forms || insideForm
+    }
 
-    private var options: [Option] {
+    var options: [Option] {
         (context.props.array("options") ?? []).compactMap { option in
             guard let value = option["value"], value.stringValue != nil || value.doubleValue != nil else { return nil }
             let label = option["label"].map { JS.toString($0) } ?? JS.toString(value)
-            return Option(label: label, value: value)
+            let symbol = variant == .screen ? option["systemImage"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 } : nil
+            return Option(label: label, value: value, systemImage: symbol)
+        }
+    }
+
+    /// One option: its label, with its symbol before it; a segment shows the symbol alone.
+    private struct OptionLabel: View {
+        let option: Option
+        let segmented: Bool
+
+        var body: some View {
+            if let symbol = option.systemImage {
+                if segmented {
+                    SymbolImage(name: symbol).accessibilityLabel(option.label)
+                } else {
+                    Label {
+                        Text(option.label)
+                    } icon: {
+                        SymbolImage(name: symbol)
+                    }
+                }
+            } else {
+                Text(option.label)
+            }
         }
     }
 }

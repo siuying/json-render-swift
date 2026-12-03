@@ -48,7 +48,7 @@ What belongs to an item follows its key when items are inserted, removed or reor
 | Validation errors | Kept per item (see [Editing items](#editing-items)). |
 | Bindings | A `$bindItem` binding writes to the item's field wherever the item is when the edit happens. Once the item is gone, a binding from its row writes nothing (`$bindItem`, `$bindState` or unbound alike), even after an item with the same key is added again, and doesn't dispatch `change`. |
 | Fields | A repeated `FormField` from `visibleFields` or `ComponentContext.field` validates and marks the row it was issued for, and nothing once that row is gone. (A field outside a `repeat` validates its pointer whenever it is used.) |
-| Action chains | `$item` and `$index` in params resolve when each action of the chain runs (after its `confirm` dialog, and after the host handler before it returns), against where the item is then. Once the item is gone because of anything other than the chain's own action (the user, your code, another chain, a streamed update), the chain stops: nothing more of it runs, not even a write to a literal path. When the chain's own `setState`, `pushState`, `removeState` or `resetForm` removed or replaced the item, the rest of the chain uses the item's last value from just before it went, so `[removeState, save]` on a row saves that row's data and `[removeState, setState /lastRemoved]` still writes. An item pointer (a top-level `$item` param) no longer resolves then, and `setState`, `pushState`, `removeState` or `resetForm` whose destination (`statePath`, `index`, `clearStatePath`) is an expression (`$item`, `$index`, `$bindItem`, `$state`, …) rather than a literal stop the chain rather than change whichever item took its place. A chain that has stopped shows no further `confirm` dialog. The same holds for `watch` chains and `endReached` chains of a row. Events from a row that was already removed do nothing, inside a `repeat` or not. |
+| Action chains | `$item` and `$index` in params resolve when each action of the chain runs (after its `confirm` dialog, and after the host handler before it returns), against where the item is then. Once the item is gone because of anything other than the chain's own action (the user, your code, another chain, a streamed update), the chain stops: nothing more of it runs, not even a write to a literal path. When the chain's own `setState`, `pushState`, `removeState` or `resetForm` removed or replaced the item, the rest of the chain uses the item's last value from just before it went, so `[removeState, save]` on a row saves that row's data and `[removeState, setState /lastRemoved]` still writes. An item pointer (a top-level `$item` param) no longer resolves then, and `setState`, `pushState`, `removeState` or `resetForm` whose destination (`statePath`, `index`, `clearStatePath`) is an expression (`$item`, `$index`, `$bindItem`, `$state`, …) rather than a literal stop the chain rather than change whichever item took its place. A chain that has stopped shows no further `confirm` dialog. The same holds for `watch` chains and `endReached` chains of a row. A row's [`disappear`](/json-render-swift/actions/#appear-and-disappear) chain is the exception: the row going away is what starts it, so it runs with the item's last value and index from the start. Nested `$item` values resolve from that snapshot, while a top-level `$item` param (a state pointer) is absent. Events from a row that was already removed do nothing, inside a `repeat` or not. |
 | `watch` chains | One chain per item (see [Watchers](#watchers)). |
 
 An item that leaves the array drops its unbound values and validation state. So does an item that moves past the render limits, an item whose repeat is pointed at another array or another `key` field by a spec update, an item whose key changes, and an item whose whole slot is written (for example `setState` of `/todos/3`, or clearing it), even with the same key: that write puts a new item there. A single `store.update` with more than one write that moves or replaces items (two arrays rewritten, or an array rewritten and then a slot in it) ends what belongs to every item in the arrays it touched. A row writing its own item in place, such as a text field bound with `{ "$bindItem": "" }` in a list of strings or an action of the row writing `{ "$item": "" }`, keeps what belongs to it.
@@ -72,7 +72,7 @@ Add and remove items with the state actions:
 
 `"$id"` becomes a unique string. In action params a top-level `{ "$item": "done" }` is the field's state path (`/todos/3/done`), which is what `setState` needs: `{ "action": "setState", "params": { "statePath": { "$item": "done" }, "value": true } }`. To pass the item's value instead, nest it: `{ "id": { "$item": "id" } }`.
 
-A `List` adds row taps, selection and swipe-to-delete; see [List](/json-render-swift/screens/components/#list). Its `press` and `delete` params resolve against the tapped or swiped row.
+A `List` adds row taps, selection and swipe-to-delete; see [List](/json-render-swift/screens/components/#list). Its `press`, `longPress` and `delete` params resolve against the tapped, held or swiped row, and so do the buttons of a row's [context menu and swipe actions](#context-menus-and-swipe-actions).
 
 ## Tap, select, swipe and refresh
 
@@ -86,6 +86,19 @@ A `List` turns its rows into controls through its own events and props, so the r
 - `selection` with `$bindState` highlights the tapped row and stores its key (the `repeat.key` field), as the contacts fixture does with `"selection": { "$bindState": "/ui/selectedContact" }`. In a `NavigationSplitView` sidebar, selection drives the detail column ([Sidebar](/json-render-swift/screens/navigation/#sidebar)).
 
 The exact rules for which row a selection highlights are in [List](/json-render-swift/screens/components/#list).
+
+## Context menus and swipe actions
+
+Actions on a single item go in a menu or behind a swipe, so the row's tap keeps doing one thing. The `mailbox` fixture has both:
+
+<RepoFile path="fixtures/screens/mailbox.json" elements={["list", "message", "message-menu", "menu-pin", "message-leading", "swipe-pin", "message-trailing", "swipe-archive"]} />
+
+- A `ContextMenu` child of the row element (`message`) is the row's menu, shown when the row is held down. Its `Button`s run their `on.press` with the held row's `$item` and `$index`, and `visible` on a button reads the item, so a pinned message offers Unpin and an unpinned one Pin.
+- `SwipeActions` children of the row element add swipe buttons: `"edge": "leading"` for a swipe to the right, the default `"trailing"` for a swipe to the left. `tint` colours each button.
+- The list's `on.delete` still adds Delete. On the trailing edge it comes first, then the row's own buttons (here Archive). `allowsFullSwipe` on a group decides whether a full swipe runs the first button of that edge; it and `edge` may be bound to state or the item, and a value that doesn't resolve turns full swipe off.
+- `on.longPress` on the `List` runs when a row is held down, like `on.press` with the row's `$item`. A row with a `ContextMenu` can't also have it, because the menu opens on the same gesture.
+
+Swipe actions work only on `List` rows (not on a `Section`, which groups rows); SwiftUI has no swipe in a `LazyVStack` or grid. There, give the item a `ContextMenu`. Every menu item and swipe button is also an accessibility action on the row.
 
 ## Filtered lists
 

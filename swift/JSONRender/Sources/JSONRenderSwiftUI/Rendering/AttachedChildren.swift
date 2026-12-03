@@ -28,7 +28,9 @@ extension PlannedChild {
 }
 
 /// Attaches an element's `Sheet` children (presentations, anchored in its background) and
-/// `ToolbarItem` children (its screen's toolbar) to the element's view. Applied only to elements
+/// `ToolbarItem` children (its screen's toolbar) to the element's view. A `ContextMenu` child is
+/// attached by ``ContextMenuAttachment``, applied to every element that can have one, and
+/// `SwipeActions` children only by a `List` row (``ListRowModifier``). Applied only to elements
 /// whose `children` name such an element, so it doesn't change the identity of any other element;
 /// an element gaining its first attachment while streaming rebuilds its subtree once (values live in
 /// state and in the session, so only focus and scroll position reset). A `NavigationStack` and a
@@ -41,7 +43,7 @@ struct AttachedChildren: ViewModifier {
     @MainActor
     static func modifier(for context: ComponentContext, screenSemantics: Bool) -> AttachedChildren? {
         guard screenSemantics, let spec = context.session.storedSpecValue, context.rendersChildren,
-              context.element.children.contains(where: { spec.elements[$0].map { NavigationElements.attachmentTypes.contains($0.type) } ?? false })
+              context.element.children.contains(where: { spec.elements[$0].map { NavigationElements.presentationTypes.contains($0.type) } ?? false })
         else { return nil }
         let ownToolbar: Set<String> = [NavigationElements.stack, NavigationElements.sheet]
         return AttachedChildren(parent: context.path, toolbar: !ownToolbar.contains(context.element.type))
@@ -87,5 +89,6 @@ struct ScreenEnvironment: ViewModifier {
             .environment(\.jsonRenderInsideForm, false)
             .environment(\.jsonRenderListRows, nil)
             .environment(\.jsonRenderInListRow, false)
+            .environment(\.jsonRenderListRowPath, nil)
     }
 }

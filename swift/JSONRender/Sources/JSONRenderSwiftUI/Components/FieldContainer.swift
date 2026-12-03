@@ -29,7 +29,8 @@ public struct FieldContainer<Control: View>: View {
                     .transition(.opacity)
             }
         }
-        .animation(.default, value: error)
+        // Fades in, but not while typing, inside `"animation": "none"` or under Reduce Motion.
+        .modifier(ValidationMessageAnimation(value: error))
         .accessibilityElement(children: .contain)
     }
 }
@@ -53,8 +54,9 @@ public struct FieldTitle: View {
 
 extension ComponentContext {
     /// String binding for text inputs: non-strings display JavaScript-style, writes are strings.
+    /// Typing never animates (``binding(_:emitsChange:finishesEditing:animates:)``).
     func textBinding(_ prop: String) -> Binding<String> {
-        let value = binding(prop)
+        let value = binding(prop, animates: false)
         return Binding(
             get: {
                 switch value.wrappedValue {

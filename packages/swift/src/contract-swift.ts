@@ -8,14 +8,28 @@ import {
   objectPropContract,
   type ComponentContract,
 } from "./contract";
-import { screenBindableProps, screenComponentDefinitions } from "./screen-catalog";
+import {
+  componentsWithoutLifecycle,
+  lifecycleEvents,
+  screenBindableProps,
+  screenComponentDefinitions,
+} from "./screen-catalog";
 import {
   alignmentTokens,
+  animationDurationRange,
+  animationTokens,
+  aspectRatioRange,
+  borderWidthRange,
+  borderWidthTokens,
   colorTokens,
   cornerRadiusTokens,
+  frameSizeRange,
+  offsetRange,
+  shadowTokens,
   spacingTokens,
   styleModifierNames,
   styleModifierProps,
+  transitionTokens,
 } from "./screen-style";
 
 /** A Swift string literal (ASCII JSON escapes, with Swift's \u{…} form). */
@@ -58,7 +72,12 @@ function catalogLiteral(contracts: ComponentContract[]): string {
 export function swiftContractSource(): string {
   const forms = componentContracts(componentDefinitions, bindableProps);
   const modifiers = new Set<string>(styleModifierNames);
-  const screen = componentContracts(screenComponentDefinitions, screenBindableProps, modifiers);
+  const screen = componentContracts(
+    screenComponentDefinitions,
+    screenBindableProps,
+    modifiers,
+    new Set<string>(lifecycleEvents),
+  );
   const modifierContracts = styleModifierNames.map((name) =>
     objectPropContract(name, styleModifierProps[name]),
   );
@@ -74,8 +93,15 @@ enum GeneratedContract {
     /// The \`swiftui\` (forms) catalog.
     static let swiftui: [String: ComponentContract] = ${catalogLiteral(forms)}
 
-    /// The \`swiftui-screen\` catalog, without the style modifiers every component also accepts.
+    /// The \`swiftui-screen\` catalog, without the style modifiers every component also accepts
+    /// and the lifecycle events every component but \`lifecycleExceptions\` also emits.
     static let screen: [String: ComponentContract] = ${catalogLiteral(screen)}
+
+    /// The lifecycle events of the screen components.
+    static let lifecycleEvents: [String] = ${list(lifecycleEvents)}
+
+    /// The screen components without lifecycle events.
+    static let lifecycleExceptions: Set<String> = ${list(componentsWithoutLifecycle)}
 
     /// The screen style modifier props, in application order.
     static let styleModifierOrder: [String] = ${list(styleModifierNames)}
@@ -104,6 +130,20 @@ enum GeneratedContract {
     static let cornerRadiusTokens: [String] = ${list(cornerRadiusTokens)}
     static let colorTokens: [String] = ${list(colorTokens)}
     static let alignmentTokens: [String] = ${list(alignmentTokens)}
+    static let animationTokens: [String] = ${list(animationTokens)}
+    static let transitionTokens: [String] = ${list(transitionTokens)}
+    static let borderWidthTokens: [String] = ${list(borderWidthTokens)}
+    static let shadowTokens: [String] = ${list(shadowTokens)}
+    /// Bounds of a frame's fixed \`width\` and \`height\`, in points.
+    static let frameSize: ClosedRange<Double> = ${frameSizeRange.min}...${frameSizeRange.max}
+    /// Bounds of a border width in points.
+    static let borderWidth: ClosedRange<Double> = ${borderWidthRange.min}...${borderWidthRange.max}
+    /// Bounds of an aspect ratio.
+    static let aspectRatio: ClosedRange<Double> = ${aspectRatioRange.min}...${aspectRatioRange.max}
+    /// Bounds of an offset along each axis, in points.
+    static let offset: ClosedRange<Double> = ${offsetRange.min}...${offsetRange.max}
+    /// Bounds of an \`animation\` duration, in seconds.
+    static let animationDuration: ClosedRange<Double> = ${animationDurationRange.min}...${animationDurationRange.max}
 
     /// Per forms component, its catalog example over a sample value for every prop, as JSON.
     static let swiftuiSampleProps: [String: String] = ${dictionary(

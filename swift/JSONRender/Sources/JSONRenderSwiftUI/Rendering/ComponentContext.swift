@@ -100,6 +100,17 @@ public struct ComponentContext {
     ///   - finishesEditing: treat each write as the end of editing (validates
     ///     `validateOn: "blur"` fields); use for controls without a focus state.
     public func binding(_ prop: String, emitsChange: Bool = true, finishesEditing: Bool = false) -> Binding<JSONValue?> {
+        binding(prop, emitsChange: emitsChange, finishesEditing: finishesEditing, animates: true)
+    }
+
+    /// ``binding(_:emitsChange:finishesEditing:)`` that can opt out of animation.
+    ///
+    /// - Parameter animates: `false` for continuous input (typing, dragging): the write, the
+    ///   validation it runs and the `change` action and watchers it starts don't animate inside an
+    ///   element with `animation`, so the screen follows the input without lag.
+    public func binding(
+        _ prop: String, emitsChange: Bool = true, finishesEditing: Bool = false, animates: Bool
+    ) -> Binding<JSONValue?> {
         let renderedPointer = bindings[prop]
         let session = session
         let props = props
@@ -120,16 +131,21 @@ public struct ComponentContext {
                 return pointer().map { session.store.value(at: $0) } ?? props[prop]
             },
             set: { newValue in
-                guard lifetime.isLive else { return }
-                if let local {
-                    guard local.set(newValue ?? .null, for: prop) else { return }
-                } else if let pointer = pointer() {
-                    session.write(as: lifetime) { session.store.set(newValue, at: pointer) }
-                } else {
-                    return
+                let write = {
+                    guard lifetime.isLive else { return }
+                    if let local {
+                        guard local.set(newValue ?? .null, for: prop) else { return }
+                        session.localValueDidChange(prop)
+                    } else if let pointer = pointer() {
+                        session.write(as: lifetime) { session.store.set(newValue, at: pointer) }
+                    } else {
+                        return
+                    }
+                    if finishesEditing { didFinishEditing() }
+                    if emitsChange { emit("change") }
                 }
-                if finishesEditing { didFinishEditing() }
-                if emitsChange { emit("change") }
+                // The `change` chain and the watchers start inside, so they inherit the policy.
+                if animates { write() } else { session.store.withoutAnimation(write) }
             }
         )
     }

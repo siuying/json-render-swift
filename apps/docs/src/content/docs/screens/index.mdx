@@ -8,7 +8,7 @@ import ComponentTable from "../../../components/ComponentTable.astro";
 import Screenshot from "../../../components/Screenshot.astro";
 import Screenshots from "../../../components/Screenshots.astro";
 
-The `swiftui-screen` catalog generates whole SwiftUI screens rather than forms: dashboards, detail and summary pages, profiles, onboarding, settings and empty states. A screen is laid out from stacks, scroll views, grids and cards, shows text, Markdown, symbols, bundled images, badges and progress, and runs the same actions as a form. Every forms and chart component is part of it too, so a screen can hold inputs, a `Form` or a chart. Screens combine into apps: a `TabView`, a `NavigationStack` that pushes screens, a `NavigationSplitView` with a sidebar, and `Sheet`s, all in one spec with navigation kept in state ([Navigation and Presentation](/json-render-swift/screens/navigation/)).
+The `swiftui-screen` catalog generates whole SwiftUI screens rather than forms: dashboards, detail and summary pages, profiles, onboarding, settings and empty states. A screen is laid out from stacks, scroll views, grids and cards, shows text, Markdown, symbols, bundled and remote images, badges and progress, and runs the same actions as a form. Every forms and chart component is part of it too, so a screen can hold inputs, a `Form` or a chart. Screens combine into apps: a `TabView`, a `NavigationStack` that pushes screens, a `NavigationSplitView` with a sidebar, and `Sheet`s, all in one spec with navigation kept in state ([Navigation and Presentation](/json-render-swift/screens/navigation/)).
 
 <Screenshots>
   <Screenshot name="screens/dashboard.png" alt="A dashboard titled Today: four stat cards in a 2 by 2 grid, a bar chart of revenue by region in a card, and an expanded recent activity list" caption="fixtures/screens/dashboard.json" width={220} />
@@ -75,14 +75,14 @@ The screen catalog's own components:
 
 <ComponentTable catalog="swiftui-screen" />
 
-It also includes `Form`, `Section`, every input (`TextField`, `SecureField`, `Toggle`, `Picker`, `DatePicker`, `Stepper`, `Slider`) and every chart (`BarChart`, `LineChart`, `AreaChart`, `PieChart`), with the props documented in the [forms catalog](/json-render-swift/catalog/) and [Charts](/json-render-swift/charts/). [Screen components](/json-render-swift/screens/components/) documents each screen component.
+It also includes `Form`, `Section`, every input (`TextField`, `SecureField`, `Toggle`, `Picker`, `DatePicker`, `Stepper`, `Slider`) and every chart (`BarChart`, `LineChart`, `AreaChart`, `PieChart`), with the props documented in the [forms catalog](/json-render-swift/catalog/) and [Charts](/json-render-swift/charts/). The screen `Picker` adds option symbols and a segmented style without a title outside a `Form`. [Screen components](/json-render-swift/screens/components/) documents each screen component.
 
 ## Data, actions and validation
 
-Screens use the forms runtime: `$state`, `$bindState`, `$template` and `$cond` [dynamic values](/json-render-swift/data-binding/), `repeat` with `$item`, `$index` and `$bindItem` for lists ([Lists and Repeat](/json-render-swift/screens/lists/)), element-level [visibility](/json-render-swift/visibility/), [actions](/json-render-swift/actions/) (`setState`, `submit`, `openURL`, host actions, …), [watchers](/json-render-swift/watchers/) and [validation](/json-render-swift/validation/) for inputs. Tappable `Card`s and `Button`s emit `press`; `DisclosureGroup` binds `isExpanded` to state; a `List` binds `selection` and emits `press`, `delete`, `refresh` and `endReached`, and the lazy stacks and `LazyVGrid` emit `endReached`.
+Screens use the forms runtime: `$state`, `$bindState`, `$template` and `$cond` [dynamic values](/json-render-swift/data-binding/), `repeat` with `$item`, `$index` and `$bindItem` for lists ([Lists and Repeat](/json-render-swift/screens/lists/)), element-level [visibility](/json-render-swift/visibility/), [actions](/json-render-swift/actions/) (`setState`, `submit`, `openURL`, host actions, …), [watchers](/json-render-swift/watchers/) and [validation](/json-render-swift/validation/) for inputs. Tappable `Card`s and `Button`s emit `press`; `DisclosureGroup` binds `isExpanded` to state; a `List` binds `selection` and emits `press`, `delete`, `refresh` and `endReached`, and the lazy stacks and `LazyVGrid` emit `endReached`. Every element also emits [`appear` and `disappear`](/json-render-swift/actions/#appear-and-disappear), for loading data when a screen opens.
 
 <Aside type="note" title="Images">
-`Image` shows an SF Symbol or an image bundled with the app, looked up by name in `EnvironmentValues.jsonRenderImageBundle` (the main bundle by default). It never loads URLs or files: names that look like paths or URLs are refused and render a placeholder symbol.
+`Image` shows an SF Symbol, an image bundled with the app (looked up by name in `EnvironmentValues.jsonRenderImageBundle`, the main bundle by default) or a remote image from an `https` URL. It never loads files: names that look like paths or URLs are refused and render a placeholder symbol. Remote URLs go through the environment's `JSONRenderImagePolicy` and load with its `JSONRenderImageLoader` ([Remote images](/json-render-swift/screens/hosting/#remote-images)).
 </Aside>
 
 ## Render limits

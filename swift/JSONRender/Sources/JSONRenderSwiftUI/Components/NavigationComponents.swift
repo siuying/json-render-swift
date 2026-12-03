@@ -184,17 +184,18 @@ struct NavigationDestinationComponent: View {
 }
 
 /// `NavigationLink` — `route` (required), `params`, `stack`, `label`, `systemImage`; emits
-/// `press`. Tapping it runs its `press` bindings, then pushes `route` with `params` (resolved like
+/// `press` and `longPress` (held down: its bindings run, nothing is pushed). Tapping it runs its `press` bindings, then pushes `route` with `params` (resolved like
 /// action params, so `{ "id": { "$item": "id" } }` passes a row's id) onto `stack`, or the nearest
 /// stack. Its children, when it has any, are its label. In a `List` row it shows a disclosure
 /// indicator on iOS.
 struct NavigationLinkComponent: View {
     let context: ComponentContext
     @Environment(\.jsonRenderInListRow) private var inListRow
+    @State private var gate = LongPressGate()
 
     nonisolated static let contract = ComponentContract(
         props: ["route": [], "params": [], "stack": [], "label": [], "systemImage": []],
-        events: ["press"],
+        events: ["press", "longPress"],
         acceptsChildren: true
     )
 
@@ -204,6 +205,7 @@ struct NavigationLinkComponent: View {
         let label = props.string("label") ?? ""
         let systemImage = props.string("systemImage")
         Button {
+            guard !gate.absorbsTap() else { return }
             follow()
         } label: {
             HStack(spacing: 8) {
@@ -230,6 +232,7 @@ struct NavigationLinkComponent: View {
         }
         .buttonStyle(inListRow ? AnyPrimitiveButtonStyle(.plain) : AnyPrimitiveButtonStyle(.automatic))
         .disabled(route == nil)
+        .longPressAction(context.element.on["longPress"] != nil, gate: gate) { context.emit("longPress") }
     }
 
     /// `press` bindings, then a `push` with the link's raw props as its params.

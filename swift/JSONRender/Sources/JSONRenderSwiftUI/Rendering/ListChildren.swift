@@ -95,6 +95,7 @@ private struct ListRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ElementView(child: child, parent: parent)
+                .environment(\.jsonRenderListRowPath, parent.appending(child.key, item: child.item))
         }
         .environment(\.jsonRenderListRows, nil)
         .environment(\.jsonRenderInListRow, true)

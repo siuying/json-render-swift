@@ -51,9 +51,9 @@ export const navigationComponentDefinitions = {
       systemImage: z.string().nullish(),
     }),
     slots: ["default"],
-    events: ["press"],
+    events: ["press", "longPress"],
     description:
-      'Pushes route onto the nearest NavigationStack (or the stack whose key is stack) with params, e.g. a List row: { "route": "message", "params": { "id": { "$item": "id" }, "subject": { "$item": "subject" } } }. Its children are its label (else label / systemImage); in a List it shows a disclosure chevron. on.press runs before the push.',
+      'Pushes route onto the nearest NavigationStack (or the stack whose key is stack) with params, e.g. a List row: { "route": "message", "params": { "id": { "$item": "id" }, "subject": { "$item": "subject" } } }. Its children are its label (else label / systemImage); in a List it shows a disclosure chevron. on.press runs before the push; on.longPress runs instead of the push when it is held down.',
     example: { route: "message", label: "Open", params: { id: { $item: "id" } } },
   },
 
@@ -113,7 +113,7 @@ export const navigationComponentDefinitions = {
     }),
     slots: ["default"],
     description:
-      'Puts its child (a Button or Menu) in the toolbar of the screen it is a child of (a NavigationStack root, NavigationDestination or Sheet), e.g. placement "trailing" for an Add button, "cancellation" / "confirmation" for a sheet\'s Cancel / Save.',
+      'Puts its child (a Button, ShareLink or Menu) in the toolbar of the screen it is a child of (a NavigationStack root, NavigationDestination or Sheet), e.g. placement "trailing" for an Add button, "cancellation" / "confirmation" for a sheet\'s Cancel / Save.',
     example: { placement: "trailing" },
   },
 
@@ -124,7 +124,7 @@ export const navigationComponentDefinitions = {
     }),
     slots: ["default"],
     description:
-      'A button that opens a menu of its children (Buttons, Dividers), e.g. in a ToolbarItem: { "label": "More", "systemImage": "ellipsis.circle" }.',
+      'A button that opens a menu of its children (Buttons, ShareLinks, Dividers), e.g. in a ToolbarItem: { "label": "More", "systemImage": "ellipsis.circle" }.',
     example: { label: "More", systemImage: "ellipsis.circle" },
   },
 };

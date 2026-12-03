@@ -216,7 +216,7 @@ The catalogs differ in which element fields they declare, and the validator foll
 | `$item`, `$index`, `$bindItem` | `unsupported_expression` warning. | Accepted; malformed ones are `expression` errors. | Accepted; malformed ones are `expression` errors. |
 | `on`, `watch` | Validated against events and actions. | Validated against events and actions. | Ignored (a PDF has no events). |
 | `slots` | Ignored. | Ignored. | Ignored. |
-| Extra checks | | Navigation warnings (`navigation`). | Form-field names and options. |
+| Extra checks | | Navigation warnings (`navigation`); context menu and swipe placement (`interaction`). | Form-field names and options. |
 
 In every catalog, an omitted prop whose schema is `.nullable()` is checked as `null`, because the prompts present nullable props as optional. Every optional prop of the PDF components is nullable, so a PDF element only needs its required props.
 
@@ -312,6 +312,7 @@ public struct SpecValidation: Sendable, Hashable, Decodable {
 | `unknown_action` | warning | Bindings | An action that isn't in the catalog. The path points at the `action` string. Filtered by `hostActions`. |
 | `action_params` | error | Bindings | A binding that isn't `{ "action": "<name>", ... }`, `params` that aren't an object, or params that don't match the action's schema. Applies to `on` and `watch` bindings. |
 | `navigation` | warning, error | Navigation | Screen only. Structure the runtime would ignore or refuse, see [Navigation checks](/json-render-swift/api/typescript/swift/#navigation-checks). |
+| `interaction` | warning, error | Interactions | Screen only. Misplaced `ContextMenu` and `SwipeActions`, and `longPress` where it can't run, see [Context menu and swipe checks](/json-render-swift/api/typescript/swift/#context-menu-and-swipe-checks). |
 | `duplicate_field_name`, `invalid_field_name`, `reserved_value`, `duplicate_option` | error | Form fields | PDF only. See [Fillable forms](/json-render-swift/pdf/forms/#validation). |
 | `repeated_field_name`, `invalid_option_value` | warning | Form fields | PDF only. See [Fillable forms](/json-render-swift/pdf/forms/#validation). |
 

@@ -43,6 +43,9 @@ final class ActionOrigin {
     private(set) var retiredItself = false
     /// One of the chain's own state built-ins is running.
     private(set) var isRunningOwnStep = false
+    /// The chain runs on once every lifetime ended, whoever ended them, as if its own step had
+    /// (a `disappear` chain, which the end of its instance starts): it never halts for that.
+    var outlivesLifetimes = false
 
     init(lifetimes: [InstanceLifetime], store: StateStore, locate: @escaping (InstanceLifetime) -> RenderPlan.ItemScope??) {
         self.lifetimes = lifetimes
@@ -94,7 +97,7 @@ final class ActionOrigin {
             if let last = current?.lastScope { snapshot = last }
         }
         return ActionTarget(
-            scope: snapshot.map { RepeatScope(item: $0.item, index: $0.index, basePath: nil) }, isDetached: true, halts: !retiredItself
+            scope: snapshot.map { RepeatScope(item: $0.item, index: $0.index, basePath: nil) }, isDetached: true, halts: !retiredItself && !outlivesLifetimes
         )
     }
 }

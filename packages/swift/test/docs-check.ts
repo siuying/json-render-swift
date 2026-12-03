@@ -85,6 +85,7 @@ export const hostActions = [
   "log",
   "checkAvailability",
   "refreshInbox",
+  "loadOrders",
   "save",
   "saveDraft",
   "contactSupport",

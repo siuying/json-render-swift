@@ -31,7 +31,7 @@ struct ExampleSpec: Identifiable, Hashable, Sendable {
         ExampleSpec(id: "application-form", title: "Rental Application (fillable)", systemImage: "pencil.and.list.clipboard"),
     ]
 
-    /// The screen fixtures. The last four bring their own navigation (tabs, a split view, stacks)
+    /// The screen fixtures. The last six bring their own navigation (tabs, a split view, stacks)
     /// and run full screen.
     static let screens: [ExampleSpec] = [
         ExampleSpec(id: "dashboard", title: "Dashboard", systemImage: "gauge.with.dots.needle.33percent"),
@@ -43,10 +43,14 @@ struct ExampleSpec: Identifiable, Hashable, Sendable {
         ExampleSpec(id: "todos", title: "To-dos", systemImage: "checklist"),
         ExampleSpec(id: "inbox", title: "Inbox (refresh, load more)", systemImage: "tray"),
         ExampleSpec(id: "contacts", title: "Contacts", systemImage: "person.2"),
+        ExampleSpec(id: "delivery", title: "Delivery (animation)", systemImage: "shippingbox"),
+        ExampleSpec(id: "help", title: "Help centre (appear, links)", systemImage: "questionmark.circle"),
         ExampleSpec(id: "tabbed-app", title: "Tabbed app", systemImage: "square.split.bottomrightquarter"),
         ExampleSpec(id: "master-detail", title: "Master-detail", systemImage: "sidebar.left"),
         ExampleSpec(id: "drilldown", title: "Drill-down", systemImage: "list.bullet.indent"),
         ExampleSpec(id: "settings-flow", title: "Settings flow", systemImage: "chevron.forward.square"),
+        ExampleSpec(id: "mailbox", title: "Mailbox (swipe, context menu)", systemImage: "envelope"),
+        ExampleSpec(id: "store", title: "Stores (filter, share, web view, map)", systemImage: "storefront"),
     ]
 
     static func named(_ id: String, kind: GenerationKind) -> ExampleSpec? {

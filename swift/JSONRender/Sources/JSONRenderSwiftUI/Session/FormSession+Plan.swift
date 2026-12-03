@@ -88,16 +88,25 @@ extension FormSession {
         guard spec != nil else {
             for node in planNodes.values { node.update(children: [], isCut: false) }
             planNodes = [:]
+            transitionParents = []
+            renderedTransitions = [:]
             return
         }
         let paths = plan.allPaths()
         var live: Set<InstancePath> = []
+        var transitionParents: Set<InstancePath> = []
         for index in plan.containers {
+            var hasTransitionChild = false
             let children = plan.children[index].map { child in
                 let planned = plan.instances[child]
+                #if DEBUG
+                transitionIndexChecks += 1
+                #endif
+                if !hasTransitionChild, spec?.elements[planned.key]?.props["transition"] != nil { hasTransitionChild = true }
                 return PlannedChild(key: planned.key, item: planned.item, scope: planned.scope, itemFilter: plan.itemFilter(of: child))
             }
             let path = paths[index]
+            if hasTransitionChild { transitionParents.insert(path) }
             let node = planNodes[path] ?? PlanNode()
             node.update(children: children, isCut: plan.cut.contains(index))
             planNodes[path] = node
@@ -107,6 +116,8 @@ extension FormSession {
             node.update(children: [], isCut: false)
             planNodes[path] = nil
         }
+        self.transitionParents = transitionParents
+        renderedTransitions = renderedTransitions.filter { $0.key == .empty || transitionParents.contains($0.key) }
     }
 
     /// Where the repeat item of the instance at `path` is now: `.some(nil)` for a planned
@@ -210,6 +221,7 @@ extension FormSession {
     /// validated, watched and kept) at once. When no view remains, the membership is kept, so
     /// values survive the last view going away and coming back.
     func withdrawPolicy(for view: PolicyRegistrationID) {
+        lifecycleRendererWithdrawn(view)
         guard committedPolicies.removeValue(forKey: view) != nil, !committedPolicies.isEmpty else { return }
         reconcileCommittedPolicies()
     }

@@ -252,6 +252,87 @@ final class ScreenModeUITests: XCTestCase {
         waitFor(banner.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "launchRockets")).firstMatch, in: app)
     }
 
+    /// The animated `delivery` example: the Toggle reveals the details card (its `transition`
+    /// runs in an animated transaction) and hides it again; the Stepper's count updates.
+    @MainActor
+    func testDeliveryRevealsAndHidesTheDetailsCard() throws {
+        let app = launch(["-mode", "screen", "-screen-example", "delivery"])
+        waitFor(app.staticTexts["Order #1042"], in: app)
+        let courier = text(containing: "Northwind Express", in: app)
+        XCTAssertFalse(courier.exists)
+
+        let toggle = app.switches["Show delivery details"]
+        waitFor(toggle, in: app)
+        // Tap the switch at the trailing end of the row, not its label.
+        let flip = { toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap() }
+        flip()
+        XCTAssertEqual(toggle.value as? String, "1")
+        waitFor(courier, in: app)
+        screenshot("screens-delivery-details")
+
+        flip()
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: courier)
+        waitForExpectations(timeout: 10)
+
+        app.steppers.buttons["Increment"].firstMatch.tap()
+        waitFor(app.staticTexts["3"], in: app)
+    }
+
+    /// The `mailbox` example: a leading swipe pins a row, a trailing swipe shows Delete and
+    /// Archive (Archive removes the row), holding a row opens its context menu (its items follow
+    /// the row's item), and holding Compose runs its `longPress`, not its `press`.
+    @MainActor
+    func testMailboxSwipeActionsContextMenuAndLongPress() throws {
+        let app = launch(["-mode", "screen", "-screen-example", "mailbox"])
+        waitFor(app.buttons["screen-runner-close"], in: app)
+        waitFor(app.staticTexts["Lunch on Friday?"], in: app)
+        let row = { (sender: String) in app.cells.containing(.staticText, identifier: sender).firstMatch }
+        // The list's own Delete, beside the row's trailing Archive.
+        row("Sam").swipeLeft()
+        waitFor(app.buttons["Delete"], in: app)
+        app.buttons["Delete"].tap()
+        waitFor(app.staticTexts["Deleted Slides for the review"], in: app)
+
+        row("Priya").swipeRight()
+        let pin = app.buttons["Pin"]
+        waitFor(pin, in: app)
+        pin.tap()
+        waitFor(app.staticTexts["Pinned Lunch on Friday?"], in: app)
+
+        row("Billing").swipeLeft()
+        // Archive carries an accessibilityLabel, which names the swipe button.
+        let archive = app.buttons["Archive message"]
+        waitFor(archive, in: app)
+        XCTAssertTrue(app.buttons["Delete"].exists, "the list's Delete comes with the row's trailing buttons")
+        screenshot("screens-mailbox-swipe")
+        archive.tap()
+        waitFor(app.staticTexts["Archived Your invoice is ready"], in: app)
+        XCTAssertFalse(app.staticTexts["Billing"].exists)
+
+        // Held on the sender, inside a nested stack of the row: the row's menu opens.
+        app.staticTexts["Build bot"].press(forDuration: 1.2)
+        let unpin = app.buttons["Unpin"]
+        waitFor(unpin, in: app)
+        XCTAssertTrue(app.buttons["Share"].exists)
+        XCTAssertFalse(app.buttons["Pin"].exists, "a pinned row's menu offers Unpin only")
+        screenshot("screens-mailbox-menu")
+        unpin.tap()
+        waitFor(app.staticTexts["Unpinned main is green again"], in: app)
+
+        // A long hold runs longPress only, however long it lasts.
+        let compose = app.buttons["Compose"].firstMatch
+        compose.press(forDuration: 3)
+        waitFor(app.staticTexts["New message from template"], in: app)
+        XCTAssertFalse(app.staticTexts["New message"].exists, "the tap ending the hold runs nothing")
+
+        // Held, then dragged off: press doesn't run, and the next tap is a new touch that does.
+        compose.press(forDuration: 1, thenDragTo: app.staticTexts["Inbox"])
+        waitFor(app.staticTexts["New message from template"], in: app)
+        XCTAssertFalse(app.staticTexts["New message"].exists, "dragging off after a hold runs nothing")
+        compose.tap()
+        waitFor(app.staticTexts["New message"], in: app)
+    }
+
     /// A bundled stack app (`-screen-example`): push from a link, edit a field on the pushed screen,
     /// Save submits and pops; a confirmed sign out reaches the log too.
     @MainActor

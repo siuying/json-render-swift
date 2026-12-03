@@ -12,8 +12,10 @@ import { catalog as formsCatalog, pdfCatalog, screenCatalog } from "../../../../
 import { screenBindableProps } from "../../../../packages/swift/src/screen-catalog";
 import {
   alignmentTokens,
+  borderWidthTokens,
   colorTokens,
   cornerRadiusTokens,
+  shadowTokens,
   spacingTokens,
   styleModifierDescriptions,
   styleModifierNames,
@@ -215,7 +217,7 @@ const chartNames = Object.keys(chartComponentDefinitions);
  * the forms one (catalog.mdx), which lists every catalog that shares it.
  */
 export const sharedWithForms: Record<Exclude<CatalogId, "swiftui">, readonly string[]> = {
-  "swiftui-screen": ["Form", "Section", "TextField", "SecureField", "Toggle", "Picker", "DatePicker", "Stepper", "Slider", ...chartNames],
+  "swiftui-screen": ["Form", "Section", "TextField", "SecureField", "Toggle", "DatePicker", "Stepper", "Slider", ...chartNames],
   pdf: chartNames,
 };
 
@@ -334,6 +336,8 @@ export const styleTokens = {
   cornerRadius: [...cornerRadiusTokens],
   color: [...colorTokens],
   alignment: [...alignmentTokens],
+  borderWidth: [...borderWidthTokens],
+  shadow: [...shadowTokens],
 };
 
 export interface ActionInfo {
@@ -401,9 +405,10 @@ const groupSpec: Record<CatalogId, { label: string; names: string[] }[]> = {
     { label: "App structure and navigation", names: navigationNames },
     { label: "Layout", names: ["ScrollView", "VStack", "HStack", "ZStack", "Grid", "GridRow", "Spacer", "Card", "DisclosureGroup", "Divider"] },
     { label: "Collections", names: ["List", "LazyVStack", "LazyHStack", "LazyVGrid"] },
-    { label: "Display", names: ["Text", "Markdown", "Label", "Icon", "Image", "Badge", "ProgressView", "LabeledContent"] },
-    { label: "Actions", names: ["Button"] },
-    { label: "Forms (shared with the forms catalog)", names: ["Form", "Section", "TextField", "SecureField", "Toggle", "Picker", "DatePicker", "Stepper", "Slider"] },
+    { label: "Display", names: ["Text", "Markdown", "Link", "Label", "Icon", "Image", "Badge", "ProgressView", "WebView", "Map", "LabeledContent"] },
+    { label: "Actions", names: ["Button", "ShareLink", "ContextMenu", "SwipeActions"] },
+    { label: "Pickers and segmented controls", names: ["Picker"] },
+    { label: "Forms (shared with the forms catalog)", names: ["Form", "Section", "TextField", "SecureField", "Toggle", "DatePicker", "Stepper", "Slider"] },
     { label: "Charts (shared with the forms catalog)", names: chartNames },
   ],
   pdf: [

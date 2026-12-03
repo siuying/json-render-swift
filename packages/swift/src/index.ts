@@ -41,6 +41,7 @@ export {
 export {
   screenComponentDefinitions,
   screenBindableProps,
+  lifecycleEvents,
   type ScreenComponentName,
 } from "./screen-catalog";
 export {
@@ -54,6 +55,15 @@ export {
   cornerRadiusTokens,
   colorTokens,
   alignmentTokens,
+  animationTokens,
+  transitionTokens,
+  borderWidthTokens,
+  shadowTokens,
+  animationDurationRange,
+  frameSizeRange,
+  borderWidthRange,
+  aspectRatioRange,
+  offsetRange,
   styleModifierProps,
   styleModifierNames,
   styleModifierDescriptions,

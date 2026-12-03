@@ -37,9 +37,10 @@ public struct RenderLimits: Sendable, Hashable {
     public var maxElements: Int {
         didSet { if maxElements < 1 { maxElements = 1 } }
     }
-    /// How many `frame` style modifiers apply along one path from the root (screen registry): a
-    /// frame inside this many applied frames is ignored (logged in DEBUG builds). Only frames
-    /// that apply count; an unset expression, `null` or a value without a valid size is no frame.
+    /// How many `frame` and `aspectRatio` style modifiers apply along one path from the root
+    /// (screen registry); an element with both counts once. Inside this many, an element's
+    /// frame and aspect ratio are ignored (logged in DEBUG builds). Only those that apply count;
+    /// an unset expression, `null` or a value without a valid size or ratio is none.
     /// Default 8. Values below 0 are raised to 0 (no frame applies).
     public var maxNestedFrames: Int {
         didSet { if maxNestedFrames < 0 { maxNestedFrames = 0 } }
@@ -52,7 +53,8 @@ public struct RenderLimits: Sendable, Hashable {
     /// diagnostic is logged once); state stays as the last chain left it, and the next change from
     /// outside starts a new cascade. It counts runs, not watchers, so watchers that keep getting
     /// new identities (a pushed screen re-pushing itself) stop too; one change watched by every row
-    /// of a list is one run per row. Default 1,000; values below 1 are raised to 1.
+    /// of a list is one run per row. The same number bounds the `appear` and `disappear` runs of one
+    /// ``LifecycleCascade``. Default 1,000; values below 1 are raised to 1.
     public var maxCascadeRuns: Int {
         didSet { if maxCascadeRuns < 1 { maxCascadeRuns = 1 } }
     }
