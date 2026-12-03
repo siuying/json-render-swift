@@ -47,7 +47,8 @@ struct SeriesChartPress: ViewModifier {
                 let zero = horizontal ? proxy.position(forX: 0.0) : proxy.position(forY: 0.0)
                 let end = horizontal ? proxy.position(forX: scale.plotted(point.value)) : proxy.position(forY: scale.plotted(point.value))
                 guard let band, let zero, let end else { return nil }
-                let inset = (band.upperBound - band.lowerBound) * 0.1
+                let widthRatio = horizontal ? 0.8 : ChartComponent.verticalBarWidthRatio
+                let inset = (band.upperBound - band.lowerBound) * (1 - widthRatio) / 2
                 if horizontal {
                     let empty = point.isMissing || point.value == 0
                     let x = empty ? min(max(zero - 12, 0), max(plot.width - 24, 0)) : min(zero, end)
