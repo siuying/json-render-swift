@@ -8,9 +8,9 @@ struct ChartFrame<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 12) {
             if let title, !title.isEmpty {
-                Text(title).font(.headline)
+                Text(title).font(.title3.weight(.semibold))
             }
             if isEmpty {
                 Text("No data available")
@@ -25,11 +25,13 @@ struct ChartFrame<Content: View>: View {
 }
 
 /// `BarChart` / `LineChart` / `AreaChart` — `title`, `data`, `xKey`, `yKey`, `aggregate`,
-/// `color`, `height`. Swift Charts over ``ChartData``: rounded bars, a smooth 2 pt line
-/// with markers for isolated numeric samples, or that line over a translucent fill down to zero; horizontal
+/// `color`, `height`. Swift Charts over ``ChartData``: rounded bars, a smooth line
+/// with markers for labelled or isolated samples, or that line over a translucent fill down to zero; horizontal
 /// gridlines with value labels, one x-axis label per category.
 struct ChartComponent: View {
     enum Kind { case bar, line, area }
+
+    static let verticalBarWidthRatio: CGFloat = 0.46
 
     let context: ComponentContext
     let kind: Kind
@@ -135,17 +137,12 @@ private struct HorizontalBarChart: View {
                 }
             }
         }
-
-    }
-
-    /// The `color` prop (`#rgb`, `#rrggbb`, `#rrggbbaa`); the app's tint otherwise.
-    private var style: AnyShapeStyle {
-        Color(chartHex: context.props.string("color")).map(AnyShapeStyle.init) ?? AnyShapeStyle(.tint)
     }
 }
 
 private struct VerticalSeriesChart: View {
     @Environment(\.chartEntranceProgress) private var progress
+    @ScaledMetric(relativeTo: .caption) private var labelHeadroom: CGFloat = 24
     let context: ComponentContext
     let kind: ChartComponent.Kind
     let data: ChartData
@@ -153,8 +150,17 @@ private struct VerticalSeriesChart: View {
     var body: some View {
         let labels = Dictionary(uniqueKeysWithValues: data.points.map { (String($0.id), $0.label) })
         let scale = ChartValueScale(data.points.map(\.value))
-        let runs = Dictionary(uniqueKeysWithValues: data.numericSegments.enumerated().flatMap { index, points in points.map { ($0.id, index) } })
-        let isolated = Set(data.numericSegments.filter { $0.count == 1 }.map { $0[0].id })
+        let segments = data.numericSegments
+        let runs = Dictionary(uniqueKeysWithValues: segments.enumerated().flatMap { index, points in points.map { ($0.id, index) } })
+        let isolated = Set(segments.filter { $0.count == 1 }.map { $0[0].id })
+        let labelsBelow = Set(segments.flatMap { run in
+            run.indices.filter { index in
+                let value = run[index].value
+                let previous = index > 0 ? run[index - 1].value : value
+                let next = index + 1 < run.count ? run[index + 1].value : value
+                return run[index].formattedValue != nil && value < previous / 2 + next / 2
+            }.map { run[$0].id }
+        })
         return Chart(data.points) { point in
             // Positions, not labels, on the x axis: repeated labels stay separate points.
             let x = PlottableValue.value("Category", String(point.id))
@@ -166,43 +172,43 @@ private struct VerticalSeriesChart: View {
                     .foregroundStyle(.secondary)
                     .annotation(position: .top) { ChartValueLabel(text: point.valueText, props: context.props) }
             } else if kind == .bar {
-                BarMark(x: x, y: y)
-                    .cornerRadius(4)
-                    .foregroundStyle(chartMarkStyle(context, point: point))
-                    .accessibilityLabel(point.label)
-                .accessibilityValue(point.valueText)
-                    .chartValueAnnotation(point, position: .top, props: context.props)
-            } else if isolated.contains(point.id) {
-                PointMark(x: x, y: y)
-                    .symbolSize(16)
-                    .foregroundStyle(chartMarkStyle(context, point: point))
+                BarMark(x: x, y: y, width: .ratio(ChartComponent.verticalBarWidthRatio))
+                    .cornerRadius(5)
+                    .foregroundStyle(chartMarkStyle(context, point: point, gradient: true))
                     .accessibilityLabel(point.label)
                     .accessibilityValue(point.valueText)
                     .chartValueAnnotation(point, position: .top, props: context.props)
-            } else if kind == .area {
-                AreaMark(x: x, y: y, series: .value("Run", runs[point.id] ?? 0))
-                    .interpolationMethod(.monotone)
-                    .foregroundStyle(chartMarkStyle(context, point: point).opacity(0.25))
-                    .accessibilityHidden(true)
-                LineMark(x: x, y: y, series: .value("Run", runs[point.id] ?? 0))
-                    .interpolationMethod(.monotone)
-                    .lineStyle(StrokeStyle(lineWidth: 2))
-                    .foregroundStyle(chartMarkStyle(context, point: point))
-                    .accessibilityLabel(point.label)
-                .accessibilityValue(point.valueText)
-                    .chartValueAnnotation(point, position: .top, props: context.props)
             } else {
-                LineMark(x: x, y: y, series: .value("Run", runs[point.id] ?? 0))
-                    .interpolationMethod(.monotone)
-                    .lineStyle(StrokeStyle(lineWidth: 2))
-                    .foregroundStyle(chartMarkStyle(context, point: point))
-                    .accessibilityLabel(point.label)
-                .accessibilityValue(point.valueText)
-                    .chartValueAnnotation(point, position: .top, props: context.props)
+                if !isolated.contains(point.id) {
+                    if kind == .area {
+                        AreaMark(x: x, y: y, series: .value("Run", runs[point.id] ?? 0))
+                            .interpolationMethod(.monotone)
+                            .foregroundStyle(chartMarkStyle(context, point: point).opacity(0.18))
+                            .accessibilityHidden(true)
+                    }
+                    LineMark(x: x, y: y, series: .value("Run", runs[point.id] ?? 0))
+                        .interpolationMethod(.monotone)
+                        .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+                        .foregroundStyle(chartMarkStyle(context, point: point))
+                        .accessibilityLabel(point.label)
+                        .accessibilityValue(point.valueText)
+                }
+                // A line is one continuous mark. Anchor each value label to its own sample.
+                if isolated.contains(point.id) || point.formattedValue != nil {
+                    PointMark(x: x, y: y)
+                        .symbolSize(28)
+                        .foregroundStyle(chartMarkStyle(context, point: point))
+                        .accessibilityLabel(point.label)
+                        .accessibilityValue(point.valueText)
+                        .chartValueAnnotation(point, position: labelsBelow.contains(point.id) ? .bottom : .top, props: context.props)
+                }
             }
         }
         .animation(.easeOut(duration: 0.9), value: progress)
-        .modifier(EntranceDomain(values: data.points.map { scale.plotted($0.value) }, active: progress != nil && kind == .bar, horizontal: false))
+        .modifier(EntranceDomain(values: data.points.map { scale.plotted($0.value) },
+            active: progress != nil && kind == .bar, horizontal: false,
+            startPadding: kind != .bar && !labelsBelow.isEmpty ? labelHeadroom : 0,
+            endPadding: data.points.contains { $0.formattedValue != nil || $0.isMissing } ? labelHeadroom : 0))
         .chartPlotStyle { plot in
             if progress != nil && kind != .bar {
                 plot.mask(alignment: .leading) {
@@ -214,14 +220,16 @@ private struct VerticalSeriesChart: View {
         .modifier(SeriesChartPress(context: context, data: data, bars: kind == .bar))
         .chartXAxis {
             AxisMarks { value in
-                AxisValueLabel {
+                AxisValueLabel(verticalSpacing: 6) {
                     Text(value.as(String.self).flatMap { labels[$0] } ?? "")
+                        .font(.caption.weight(.medium))
                 }
             }
         }
         .chartYAxis {
-            AxisMarks { value in
-                AxisGridLine()
+            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
+                AxisGridLine(stroke: StrokeStyle(lineWidth: value.as(Double.self) == 0 ? 0.8 : 0.5))
+                    .foregroundStyle(.secondary.opacity(value.as(Double.self) == 0 ? 0.40 : 0.20))
                 if scale.isScaled {
                     AxisValueLabel { Text(value.as(Double.self).map(scale.label) ?? "") }
                 } else {
@@ -229,11 +237,6 @@ private struct VerticalSeriesChart: View {
                 }
             }
         }
-    }
-
-    /// The `color` prop (`#rgb`, `#rrggbb`, `#rrggbbaa`); the app's tint otherwise.
-    private var style: AnyShapeStyle {
-        Color(chartHex: context.props.string("color")).map(AnyShapeStyle.init) ?? AnyShapeStyle(.tint)
     }
 }
 
@@ -256,7 +259,8 @@ private struct ChartValueLabel: View {
     private var background: Color? { Color(chartHex: props.string("valueLabelBackground")) }
     var body: some View {
         label
-            .font(.caption)
+            .font(.caption.weight(.medium))
+            .monospacedDigit()
             .padding(.horizontal, background == nil ? 0 : 3)
             .padding(.vertical, background == nil ? 0 : 2)
             .background {
@@ -272,9 +276,10 @@ private struct ChartValueLabel: View {
 
 /// Display color has no effect on the numeric axis or grouping identity.
 @MainActor
-private func chartMarkStyle(_ context: ComponentContext, point: ChartData.Point) -> AnyShapeStyle {
+private func chartMarkStyle(_ context: ComponentContext, point: ChartData.Point, gradient: Bool = false) -> AnyShapeStyle {
     let hex = point.isOther ? context.props.string("otherColor") ?? context.props.string("color") : context.props.string("color") ?? point.records.first?["color"]?.stringValue
-    return Color(chartHex: hex).map(AnyShapeStyle.init) ?? AnyShapeStyle(.tint)
+    guard let color = Color(chartHex: hex) else { return AnyShapeStyle(.tint) }
+    return gradient ? AnyShapeStyle(color.gradient) : AnyShapeStyle(color)
 }
 
 /// One divisor for every plotted value of a chart. Swift Charts traps when the value range
@@ -314,10 +319,15 @@ private struct EntranceDomain: ViewModifier {
     let values: [Double]
     let active: Bool
     let horizontal: Bool
+    var startPadding: CGFloat = 0
+    var endPadding: CGFloat = 0
+
     func body(content: Content) -> some View {
         if active {
             if horizontal { content.chartXScale(domain: ChartEntrance(progress: nil).domain(values)) }
-            else { content.chartYScale(domain: ChartEntrance(progress: nil).domain(values)) }
+            else { content.chartYScale(domain: ChartEntrance(progress: nil).domain(values), range: .plotDimension(startPadding: startPadding, endPadding: endPadding)) }
+        } else if startPadding > 0 || endPadding > 0 {
+            content.chartYScale(range: .plotDimension(startPadding: startPadding, endPadding: endPadding))
         } else { content }
     }
 }
